@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+      - name: Ruff lint
+        run: uvx ruff check .
+      - name: Pytest (smoke)
+        run: |
+          # Real Python test suites arrive in T-003. Keep the gate honest and green until then.
+          if git ls-files '*_test.py' 'test_*.py' 'tests/**/*.py' | grep -q .; then
+            uvx --with pytest pytest -q
+          else
+            echo "No Python tests yet; skipping pytest (added in T-003)."
+          fi
+
+  security-scan:
+    name: security-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (secret scan)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+      - name: Semgrep
+        run: uvx semgrep scan --config p/default --error --quiet

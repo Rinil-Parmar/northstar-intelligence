@@ -20,9 +20,9 @@ Default branch, Enforcement Active, and enable:
 3. Require a pull request before merging: ON, Required approvals = 0 (solo repo: GitHub blocks
    self-approval, so my manual Squash & Merge click is the HITL sign-off)
 4. Require linear history: ON (forces clean squash commits)
-5. Require status checks to pass: add in T-002, once `ci.yml` exists. Turning this on now, with no checks
-   running, would block every merge. Then add the jobs `lint-and-test`, `security-scan`, and later
-   `llm-eval-gate`, plus "Require branches to be up to date before merging".
+5. Require status checks to pass: ON as of T-002. Required checks are `lint-and-test` and `security-scan`
+   (from `.github/workflows/ci.yml`), with "Require branches to be up to date before merging". The
+   future `llm-eval-gate` gets added once evals land.
 
 Import via CLI instead of the UI:
 ```powershell

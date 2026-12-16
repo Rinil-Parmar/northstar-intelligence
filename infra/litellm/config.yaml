@@ -1,0 +1,19 @@
+# LiteLLM proxy config: the single inference egress for NorthStar.
+# Navigator and all pillars call this proxy, never an LLM provider SDK directly.
+model_list:
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+litellm_settings:
+  drop_params: true
+  # Token Economics idea: cheap extraction to gpt-4o-mini, deep analysis to gpt-4o.
+  # The routing policy itself is enforced in lighthouse-control (T-004); here we just register models.
+
+general_settings:
+  telemetry: false
