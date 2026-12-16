@@ -1,0 +1,20 @@
+# Normalize line endings so Claude (Windows) and Codex (Linux/macOS) don't churn diffs.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Unix scripts stay LF
+*.sh    text eol=lf
+
+# Treat these as binary (no EOL/÷diff munging)
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pdf   binary
+*.woff  binary
+*.woff2 binary
