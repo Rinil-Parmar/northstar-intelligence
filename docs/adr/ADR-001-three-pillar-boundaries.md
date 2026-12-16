@@ -9,8 +9,8 @@
 
 NorthStar Intelligence is a governed banking AI platform. Its security and compliance value comes from
 **strict separation** between three pillars: Harbour (trusted data), Lighthouse (control plane), and
-Navigator (employee workspace). If any pillar can shortcut another — e.g. Navigator calling an LLM
-directly, or reading documents without entitlement checks — the governance guarantees (PII masking,
+Navigator (employee workspace). If any pillar can shortcut another - e.g. Navigator calling an LLM
+directly, or reading documents without entitlement checks - the governance guarantees (PII masking,
 RBAC, kill switch, audit trail, token budgets) can all be bypassed.
 
 We must decide how the pillars depend on and talk to each other *before* writing business logic, so the
@@ -46,7 +46,7 @@ boundaries are structural rather than conventions people remember to follow.
 - Clear, demoable story: trace one `trace_id` from Harbour ingest → Lighthouse guardrails → Navigator answer.
 
 **Negative / trade-offs**
-- More indirection: Navigator can't "just call the model" during prototyping — it must go through Lighthouse.
+- More indirection: Navigator can't "just call the model" during prototyping - it must go through Lighthouse.
 - The contracts package becomes a coordination point; changes to it are shared-root edits (locked while
   any task is `IN_PROGRESS`, per `AGENTS.md` §4).
 

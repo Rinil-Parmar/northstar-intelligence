@@ -23,13 +23,13 @@ The log must be **append-only** (no updates/deletes) and written for **both** su
 
 ## 2. Respect the Redis kill switch
 Before executing, every agent MUST check the Lighthouse Redis kill-switch state for its agent id.
-- If the switch is **tripped**, the agent halts immediately and returns a controlled error — it does
+- If the switch is **tripped**, the agent halts immediately and returns a controlled error - it does
   **not** call the model or tools.
 - The kill-switch check happens **before** any side effect or inference.
 
 ## 3. Model registry entry
 Any new model or agent is registered in the Lighthouse OSFI E-23 registry with: owner, risk tier
-(Tier 1–3), purpose, and data scope.
+(Tier 1-3), purpose, and data scope.
 
 ## PR checklist (block the PR if any fail)
 - [ ] Audit record written with all four fields, on success **and** failure.
@@ -38,4 +38,4 @@ Any new model or agent is registered in the Lighthouse OSFI E-23 registry with: 
 - [ ] New model/agent added to the E-23 registry with owner + risk tier.
 - [ ] A test exists proving the kill switch halts the agent.
 
-If any item fails, the change is not E-23 compliant — fix it before merge; do not waive.
+If any item fails, the change is not E-23 compliant - fix it before merge; do not waive.

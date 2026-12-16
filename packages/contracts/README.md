@@ -1,4 +1,4 @@
-# packages/contracts — Shared Cross-Pillar Contracts
+# packages/contracts - Shared Cross-Pillar Contracts
 
 Typed request/response schemas for every cross-pillar call (e.g. Lighthouse inference, Harbour
 retrieval). Pillars depend on these contracts, **not** on each other's internal modules.

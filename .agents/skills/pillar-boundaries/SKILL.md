@@ -35,4 +35,4 @@ of writing it.
 - [ ] Cross-pillar types come from `packages/contracts/`, not a sibling pillar's internals.
 - [ ] No upward dependency (harbour→lighthouse→navigator stays one-way).
 
-If any box fails, the correct action is to route the call through the proper pillar — never to relax the rule.
+If any box fails, the correct action is to route the call through the proper pillar - never to relax the rule.

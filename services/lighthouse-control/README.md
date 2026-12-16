@@ -1,4 +1,4 @@
-# services/lighthouse-control — Lighthouse (Control Plane)
+# services/lighthouse-control - Lighthouse (Control Plane)
 
 AI delivery & control plane: CISO guardrails (LLM-Guard, OPA), Redis **agent kill switch**, Token
 Economics router (LiteLLM), OSFI E-23 model registry, and trace fan-out. **No code yet** (T-004).
