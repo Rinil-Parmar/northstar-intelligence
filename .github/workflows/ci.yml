@@ -13,6 +13,22 @@ jobs:
   lint-and-test:
     name: lint-and-test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: northstar
+          POSTGRES_PASSWORD: northstar
+          POSTGRES_DB: northstar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U northstar -d northstar"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://northstar:northstar@localhost:5432/northstar
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Set up Python
@@ -23,14 +39,9 @@ jobs:
         uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4
       - name: Ruff lint
         run: uvx ruff check .
-      - name: Pytest (smoke)
-        run: |
-          # Real Python test suites arrive in T-003. Keep the gate honest and green until then.
-          if git ls-files '*_test.py' 'test_*.py' 'tests/**/*.py' | grep -q .; then
-            uvx --with pytest pytest -q
-          else
-            echo "No Python tests yet; skipping pytest (added in T-003)."
-          fi
+      - name: Harbour tests (pytest)
+        working-directory: services/harbour-data
+        run: uv run pytest -q
 
   security-scan:
     name: security-scan

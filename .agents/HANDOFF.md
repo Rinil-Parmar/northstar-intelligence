@@ -48,3 +48,14 @@ entries. Each agent reads the latest 2 entries at session startup.
 - How to test: open `.agents/STACK.md`; status reads `LOCKED`.
 - Verified: pending
 - Next recommended task: T-002 can start now that the stack is locked.
+
+## [T-002] Local infra and CI security gates
+- Agent: claude
+- Branch: `feat/T-002-local-infra-ci` (merged via PR #2)
+- What changed: docker-compose stack (postgres+pgvector, redis, litellm proxy), `infra/litellm/config.yaml`,
+  `.env.example`, `Makefile`, pnpm workspace + root `package.json`, and CI (`lint-and-test` + `security-scan`).
+  Pinned all actions to commit SHAs and added pnpm supply-chain settings to pass Semgrep; turned on required
+  status checks in the `main` ruleset.
+- How to test: `make up` locally; CI was green on PR #2.
+- Verified: 2026-12-16 yes (merged)
+- Next recommended task: T-003 (Harbour enterprise PII vault), then T-006 (hybrid index).
