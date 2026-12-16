@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Supply-chain hardening (pnpm v10.26+). In place before any JS deps land.
+# Wait seven days before installing newly published versions.
+minimumReleaseAge: 10080
+# Refuse transitive dependencies from untrusted or exotic sources.
+blockExoticSubdeps: true
+# Block updates that would downgrade security settings.
+trustPolicy: no-downgrade

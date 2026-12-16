@@ -1,0 +1,13 @@
+{
+  "name": "northstar-intelligence",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Governed 3-pillar banking AI platform (Harbour, Lighthouse, Navigator).",
+  "packageManager": "pnpm@10.26.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "echo \"no web packages yet (added in T-005)\""
+  }
+}
