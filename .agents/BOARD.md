@@ -9,10 +9,11 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 |---|---|---|---|---|---|---|---|
 | T-000 | Repo scaffold, `.agents/` protocol, custom skills, GitHub governance | Core | claude | DONE | `chore/T-000-repo-init`, `chore/finalize-scaffold` | - | - |
 | T-001 | Stack and architecture review (lock the stack) | Core | Rinil | DONE | `chore/finalize-scaffold` | - | T-000 |
-| T-002 | Local infra (`docker-compose`: pgvector, Redis, LiteLLM) + CI gates | Core | claude | AWAITING_VERIFICATION | `feat/T-002-local-infra-ci` | `docker-compose.yml`, `infra/`, `.github/workflows/`, root configs | T-001 |
-| T-003 | Harbour ingestion + Presidio Canadian SIN PII vault | Harbour | unassigned | TODO | - | `services/harbour-data/` | T-002 |
+| T-002 | Local infra (`docker-compose`: pgvector, Redis, LiteLLM) + CI gates | Core | claude | DONE | `feat/T-002-local-infra-ci` (merged #2) | - | T-001 |
+| T-003 | Harbour ingestion + enterprise PII vault (SIN, card, account; Postgres) | Harbour | claude | IN_PROGRESS | `feat/T-003-harbour-pii` | `services/harbour-data/`, `.github/workflows/` | T-002 |
 | T-004 | Lighthouse Redis kill switch + CISO guardrail middleware | Lighthouse | unassigned | TODO | - | `services/lighthouse-control/` | T-002 |
 | T-005 | Unified 3-pillar Next.js shell (`Navigator \| Harbour \| Lighthouse`) | Navigator | unassigned | TODO | - | `apps/web/` | T-001 |
+| T-006 | Harbour hybrid index + lineage (chunking, embeddings via LiteLLM, pgvector + BM25) | Harbour | unassigned | TODO | - | `services/harbour-data/` | T-003 |
 
 > Parallelism note: once T-002 is verified, T-003, T-004, and T-005 have non-overlapping `Locked Paths`,
 > so Claude and Codex can run them in parallel, each in its own `git worktree`, as long as neither

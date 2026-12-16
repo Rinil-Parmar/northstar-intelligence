@@ -1,0 +1,116 @@
+"""FastAPI surface for Harbour ingestion and the PII vault.
+
+Build with create_app(). Run as a server with:
+    uvicorn harbour_data.api:create_app --factory
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import sessionmaker
+
+from .audit import record_audit
+from .config import Settings, get_settings
+from .db import DocRegistry, init_db, make_engine, make_session_factory
+from .pii import detect, mask
+from .quality import run_quality_gates
+from .rbac import can_access, validate_entitlements
+from .vault import Vault
+
+
+class IngestRequest(BaseModel):
+    id: str
+    source: str
+    content: str
+    created_at: str
+    entitlements: list[str]
+
+
+class DetokenizeRequest(BaseModel):
+    token: str
+    roles: list[str]
+    required_roles: list[str]
+
+
+def create_app(
+    session_factory: sessionmaker | None = None, settings: Settings | None = None
+) -> FastAPI:
+    settings = settings or get_settings()
+    if session_factory is None:
+        engine = make_engine(settings.database_url)
+        init_db(engine)
+        session_factory = make_session_factory(engine)
+
+    vault = Vault(session_factory, settings.vault_encryption_key)
+    app = FastAPI(title="Harbour Data Service")
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.post("/ingest")
+    def ingest(req: IngestRequest) -> dict:
+        trace_id = str(uuid.uuid4())
+        result, doc = run_quality_gates(
+            req.model_dump(), session_factory, settings.freshness_max_age_days
+        )
+        if not result.passed or doc is None:
+            record_audit(
+                session_factory,
+                trace_id=trace_id,
+                policy_decision="reject",
+                detail="; ".join(result.reasons),
+            )
+            raise HTTPException(status_code=422, detail={"trace_id": trace_id, "reasons": result.reasons})
+
+        try:
+            validate_entitlements(doc.entitlements)
+        except ValueError as e:
+            record_audit(
+                session_factory, trace_id=trace_id, policy_decision="reject", detail=str(e)
+            )
+            raise HTTPException(
+                status_code=422, detail={"trace_id": trace_id, "reasons": [str(e)]}
+            ) from e
+
+        spans = detect(doc.content)
+        masked = mask(doc.content, spans, vault.tokenize)
+
+        with session_factory() as s:
+            s.add(
+                DocRegistry(
+                    content_hash=result.content_hash,
+                    doc_id=doc.id,
+                    entitlements=",".join(doc.entitlements),
+                )
+            )
+            s.commit()
+
+        record_audit(
+            session_factory,
+            trace_id=trace_id,
+            policy_decision="allow",
+            pii_redacted_count=len(spans),
+            detail=f"entities={[sp.entity_type for sp in spans]}",
+        )
+        return {
+            "trace_id": trace_id,
+            "masked_content": masked,
+            "pii_redacted_count": len(spans),
+            "entitlements": doc.entitlements,
+            "entities": [sp.entity_type for sp in spans],
+        }
+
+    @app.post("/detokenize")
+    def detokenize(req: DetokenizeRequest) -> dict:
+        if not can_access(req.roles, req.required_roles):
+            raise HTTPException(status_code=403, detail="insufficient entitlements")
+        value = vault.detokenize(req.token)
+        if value is None:
+            raise HTTPException(status_code=404, detail="unknown token")
+        return {"value": value}
+
+    return app
