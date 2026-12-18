@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 
 import "./globals.css";
-import { SecondaryStrip } from "@/components/SecondaryStrip";
-import { TopBar } from "@/components/TopBar";
+import { Sidebar } from "@/components/Sidebar";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const grotesk = Space_Grotesk({
@@ -23,9 +22,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${inter.variable} ${grotesk.variable} ${jetbrains.variable}`}>
       <body>
-        <TopBar />
-        <SecondaryStrip />
-        <main className="mx-auto max-w-6xl px-6 py-6">{children}</main>
+        <div className="flex min-h-screen flex-wrap bg-slate-50">
+          <Sidebar />
+          <div className="flex min-w-0 flex-[999_1_560px] flex-col">{children}</div>
+        </div>
       </body>
     </html>
   );
