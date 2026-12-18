@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-type Status = "online" | "degraded" | "offline";
+type Status = "active" | "degraded" | "offline";
 
-const MAP: Record<Status, { dot: string; label: string }> = {
-  online: { dot: "bg-success", label: "Online" },
-  degraded: { dot: "bg-warning", label: "Degraded" },
-  offline: { dot: "bg-danger", label: "Offline" },
+const MAP: Record<Status, { dot: string; label: string; text: string }> = {
+  active: { dot: "bg-emerald", label: "Active", text: "text-ink" },
+  degraded: { dot: "bg-amber", label: "Degraded", text: "text-ink" },
+  offline: { dot: "bg-crimson", label: "Offline", text: "text-crimson-ink" },
 };
 
 export function StatusPill() {
@@ -20,14 +20,14 @@ export function StatusPill() {
         const r = await fetch("/api/health", { cache: "no-store" });
         const d = await r.json();
         if (alive) {
-          setStatus(d.status === "ok" ? "online" : d.status === "offline" ? "offline" : "degraded");
+          setStatus(d.status === "ok" ? "active" : d.status === "offline" ? "offline" : "degraded");
         }
       } catch {
         if (alive) setStatus("offline");
       }
     }
     poll();
-    const id = setInterval(poll, 10000);
+    const id = setInterval(poll, 8000);
     return () => {
       alive = false;
       clearInterval(id);
@@ -37,11 +37,11 @@ export function StatusPill() {
   const m = MAP[status];
   return (
     <span
-      className="flex items-center gap-2 rounded-full border border-white/20 px-3 py-1 text-xs text-white/90"
+      className={`flex items-center gap-2 rounded-full border px-2.5 py-1 text-[12px] ${m.text}`}
       aria-live="polite"
     >
-      <span aria-hidden className={`h-2 w-2 rounded-full ${m.dot}`} />
-      Control plane: {m.label}
+      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${m.dot}`} />
+      Control Plane: {m.label}
     </span>
   );
 }

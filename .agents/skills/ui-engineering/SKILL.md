@@ -5,136 +5,157 @@ description: Senior-level standards for all UI work in NorthStar's web app. Use 
 
 # UI Engineering (NorthStar)
 
-The web app is the face of the platform and many people use it, so it has to be trustworthy,
-accessible, fast, and consistent. I hold UI to the same bar as the backend. This skill folds four
-lenses into one checklist: senior frontend engineer, frontend architect, engineering manager, and
-professional UI developer. Apply it to every diff under `apps/web`. If a change would break a rule
-here, fix the change, do not relax the rule.
+NorthStar is an enterprise banking operational workbench, not a marketing site and not a chatbot. The UI
+has to read as an instrument a Risk Officer or a CISO would trust: precise, dense, calm, institutional.
+Many people use it, so it must be trustworthy, accessible, fast, and consistent. I hold UI to the same bar
+as the backend. This skill folds four lenses into one checklist: senior frontend engineer, frontend
+architect, engineering manager, and professional UI developer. Apply it to every diff under `apps/web`.
+If a change would break a rule here, fix the change, do not relax the rule.
 
 Stack is locked (see `.agents/STACK.md`): Next.js 15 (App Router) + React + TypeScript, Tailwind,
-Zustand, Recharts. The pillar boundary still holds in the browser tier (see
+Zustand, Recharts. The pillar boundary holds in the browser tier (see
 `.agents/skills/pillar-boundaries/`): the web app calls Navigator, Harbour, and Lighthouse through
 server-side route handlers, never an LLM SDK or the database directly.
 
+## 0. The feel (read this first)
+
+Linear's calm precision, Bloomberg's data clarity, Scotiabank's institutional authority. Light, crisp,
+architectural. Decisions read as restraint.
+
+Banned, because it reads as generic AI slop and destroys trust in a banking tool: purple or multi-color
+gradients, glow and neon effects, heavy drop shadows, glassmorphism, oversized rounded "pill" cards,
+emoji in the product chrome, hero imagery, and marketing copy. When in doubt, remove, align, and let the
+data carry the screen.
+
 ## 1. Architecture (engineer + architect)
 
-- Feature-first structure. Group by feature (navigator, harbour, lighthouse), not by file type. Colocate
-  a feature's components, hooks, and server code.
+- Feature-first structure. Group by feature (navigator, harbour, lighthouse), not by file type.
 - Server Components by default. Reach for a Client Component (`"use client"`) only when it needs state,
   effects, or event handlers. Keep client bundles small.
-- One responsibility per component. A component either renders UI or orchestrates data, not both. Push
-  data fetching to Server Components or route handlers, keep presentational components pure and prop-driven.
+- One responsibility per component. A component either renders UI or orchestrates data, not both.
 - No business logic in components. Fetching, mapping, and policy live in hooks or small service modules.
-- BFF boundary. Every call to a pillar goes through a Next route handler under `app/api/*` that proxies
-  to the service. The browser never holds a service secret and never talks to a model or Postgres.
+- BFF boundary. Every call to a pillar goes through a Next route handler under `app/api/*`. The browser
+  never holds a service secret and never talks to a model or Postgres.
 - Types everywhere. TypeScript strict mode on. Reuse the shared schemas from `packages/contracts` for
-  anything that crosses to a pillar; do not redeclare them.
-- Every screen designs its loading, empty, and error states up front, not as an afterthought.
+  anything that crosses to a pillar.
+- Every screen designs its loading, empty, and error states up front.
 
 ## 2. State and data
 
-- Prefer server state. Fetch in Server Components or route handlers and pass data down. Do not mirror
-  server data in a global store.
-- Client state stays small. Zustand holds UI-only state: the selected role, the active pillar, open
-  menus. Derive values, do not store what you can compute.
-- One source of truth per piece of state. No syncing the same value in two places.
+- Prefer server state. Fetch in Server Components or route handlers and pass data down.
+- Client state stays small. Zustand holds UI-only state: the active role, the active pillar, open menus.
+- One source of truth per piece of state.
 
-## 3. Design system and tokens (professional UI developer)
+## 3. Design system and tokens
 
-- Tokens are the single source of truth, in three layers: primitive (raw values), semantic (role, such
-  as `--color-text` or `--color-danger`), and component (a specific control). Components consume semantic
-  tokens only.
-- Never hardcode a hex, a raw pixel off the spacing scale, or a one-off font size in a component. If a
-  value is not in the system, add it to the system first.
-- Expose tokens as CSS variables and consume them through Tailwind theme config, so light and dark mode
-  are a variable swap, not a rewrite.
+- Tokens are the single source of truth, in three layers: primitive, semantic (role, such as
+  `--color-ink` or `--color-crimson`), and component. Components consume semantic tokens only.
+- Never hardcode a hex, a raw pixel off the spacing scale, or a one-off font size in a component.
+- Expose tokens as CSS variables and consume them through the Tailwind theme.
 
 ## 4. The NorthStar visual language
 
-The feel we are after: calm, editorial, data-dense but uncluttered, in the spirit of Mercury and Stripe.
-Trust comes from clear hierarchy and restraint as much as from color. One accent, generous whitespace,
-color used to carry meaning and nothing else.
+### Color (light, institutional)
 
-### Color (semantic tokens, light mode)
+Crisp white canvas, architectural slate for secondary surfaces, charcoal ink, 1px hairlines instead of
+heavy cards. One institutional accent (crimson), used with intent, never as decoration.
 
-| Token | Hex | Use | Contrast on white |
+| Token | Hex | Use | Notes |
 |---|---|---|---|
-| `--color-bg` | `#F8FAFC` | App background | n/a |
-| `--color-surface` | `#FFFFFF` | Cards, panels | n/a |
-| `--color-border` | `#E2E8F0` | Hairlines, dividers | n/a |
-| `--color-text` | `#0F172A` | Body and headings | about 16:1 (AAA) |
-| `--color-text-muted` | `#475569` | Secondary text, labels | about 7.5:1 (AA) |
-| `--color-brand` | `#0B2A4A` | Brand surfaces, top bar (white text on it) | white text about 13:1 |
-| `--color-primary` | `#1D4ED8` | Primary actions, links | about 6.3:1 (AA) |
-| `--color-primary-hover` | `#1E40AF` | Hover/active for primary | n/a |
-| `--color-accent` | `#0D9488` | Live/active signal (the control-plane pill), fills and indicators | fill with white text, large only |
-| `--color-success` | `#15803D` | Allowed, healthy, passed | white text about 4.8:1 (AA) |
-| `--color-warning` | `#B45309` | Degraded, quarantined, caution | white text AA |
-| `--color-danger` | `#B91C1C` | Blocked, halted, failed | white text about 5.9:1 (AA) |
+| `--canvas` | `#FFFFFF` | Primary canvas | |
+| `--panel` | `#F4F6F8` | Sidebar, secondary strips, table headers | cool slate |
+| `--hairline` | `#DCE2E8` | 1px borders and dividers (use these, not shadows) | |
+| `--ink` | `#111418` | Primary text and headings | about 17:1 on white (AAA) |
+| `--ink-muted` | `#5B6470` | Secondary text, labels | about 5.8:1 (AA) |
+| `--crimson` | `#EC111A` | Active pillar, Kill Switch, policy alerts: fills and indicators | bright, not for small text |
+| `--crimson-ink` | `#A50B12` | Crimson used as text (alerts, active label) | about 6.4:1 (AA) |
+| `--cobalt` | `#1D4ED8` | Harbour data and verification states, links | about 6.3:1 (AA) |
+| `--emerald` | `#047857` | Passed guardrails, healthy, allowed | about 4.9:1 (AA) |
+| `--amber` | `#B45309` | Caution, quarantined, discrepancy delta | about 4.5:1 (AA) |
 
-Dark mode: `--color-bg #0B1220`, `--color-surface #111A2E`, `--color-border #1E293B`,
-`--color-text #E2E8F0`, `--color-text-muted #94A3B8`. Keep the same semantic names.
+Rules:
+- Light theme is the product. Design light-first; a dark theme, if added, is a later token swap, never
+  the default.
+- Crimson is reserved. It means active pillar, a tripped Kill Switch, or a policy alert, and nothing
+  else, so crimson on screen always means "pay attention". Use `--crimson` for fills and the status dot,
+  `--crimson-ink` when it has to be text.
+- Color carries meaning and is never the only signal: pair it with a label, icon, or text (WCAG 1.4.1).
+- Hairlines over shadows. Separate with a 1px `--hairline`, not a drop shadow.
 
-Pillar wayfinding (a subtle tint for the active tab underline or a pillar icon only, never large fills):
-Harbour `#2563EB`, Lighthouse `#0D9488`, Navigator `#4F46E5`.
+### Typography
 
-Color rules:
-- Color carries meaning, it is not decoration. Green means allowed or healthy, amber means caution or
-  quarantined, red means blocked or halted. Match these to the control-plane states (allow, quarantine,
-  block, halt) so the UI mirrors Lighthouse.
-- `--color-accent` (teal) is for active/live indicators and fills with white text, not for small text on
-  white (it fails AA there). Reserve it so "live" always reads as one thing.
-- Never signal with color alone. Pair it with an icon, a label, or text (color-blind users and WCAG 1.4.1).
+- Display (section and panel titles): Space Grotesk.
+- UI and reading prose: Inter.
+- Data: JetBrains Mono with `tabular-nums` for every number and machine token: token cost (`$0.014`),
+  latency (`412ms`), citation tags (`[1]`), redaction tokens (`tok_ca_sin_...`), trace IDs, scores.
+- Scale 12 / 13 / 14 / 16 / 20 / 24 / 30. Body 14 at line-height 1.5 (this is a dense tool, not a blog).
+  Weights 400, 500, 600, 700.
 
-### Type, spacing, shape, motion
+### Shape, spacing, motion
 
-- Type: Inter (or the system UI stack). Scale 12 / 14 / 16 / 20 / 24 / 30 / 36. Body 16 at line-height
-  1.5. Weights 400, 500, 600, 700. Use `tabular-nums` for money and metrics so columns align.
-- Spacing: a 4px base scale (4, 8, 12, 16, 24, 32, 48, 64). Do not invent in-between values.
-- Radius: 6 (controls), 10 (cards), 16 (modals), full (pills). Elevation: two soft shadow levels, no more.
-- Motion: 150 to 200ms, ease-out, for state and hover only. Honor `prefers-reduced-motion` and drop
-  non-essential animation when it is set.
+- Spacing: a 4px base scale (4, 8, 12, 16, 24, 32). Dense but breathing.
+- Radius: 4 to 6px only. Controls and cards are crisp rectangles, not pills (pills are for status chips).
+- Motion: 120 to 160ms, ease-out, for state and hover only. Honor `prefers-reduced-motion`.
+
+### The persistent 3-pillar chrome
+
+- Top bar, 52px: left is the `NorthStar Intelligence` wordmark; center is a segmented 3-pillar switcher
+  (Navigator | Harbour | Lighthouse), the active one marked in crimson; right is the live
+  `Control Plane` status pill (flips to crimson the instant a Kill Switch trips) and the role switcher
+  (Wealth Advisor, Risk Officer, CISO Admin) so RBAC is demoable live.
+- Secondary strip, 40px: swaps per pillar (Navigator: Notebooks, Create, Pages, Agents; Harbour:
+  Ingestion, PII & RBAC, Lineage; Lighthouse: Guardrails & Kill Switch, Token Router, E-23 Registry,
+  Traces). The live module is active; the rest are visibly "next".
+
+### Make trust visible (signature patterns)
+
+Design toward these; they are what make a banking AI tool credible. Build them as the pillars gain the
+data to back them:
+- Scope and privacy ribbon: state what the AI can and cannot see (for example "Scope: Harbour Compliance
+  Collection, PII auto-masked, zero external training").
+- Pre-flight agent plan card: show a numbered plan with Approve and Run before a multi-step agent acts
+  (Human-in-the-Loop as a clean shape, not a modal).
+- Citation and discrepancy split-pane: clicking a citation badge highlights the exact source; conflicting
+  numbers render side by side in an amber or crimson delta.
+- Live telemetry: show the Token Economics route, PII redacted count, faithfulness, and trace ID, so all
+  three pillars are visible working together on one screen.
+- Red-team banner: a simulate-attack control that visibly lights the blocked step in crimson and logs the
+  E-23 event.
 
 ## 5. Accessibility (non-negotiable, WCAG 2.2 AA)
 
-- Contrast: at least 4.5:1 for normal text, 3:1 for large text (about 24px or 19px bold) and for UI
-  component and graphical boundaries. The palette above is chosen to pass; keep it that way when you add
-  colors.
-- Target size: interactive targets at least 24x24 CSS px (WCAG 2.2), 44x44 preferred on touch.
-- Keyboard: everything works without a mouse. Visible `focus-visible` rings, logical tab order, no traps.
-- Semantics first: real `button`, `a`, `nav`, `label`, `table`. Add ARIA only to fill a gap, never to
-  paper over a wrong element. Every input has a programmatic label.
-- Respect `prefers-reduced-motion` and `prefers-color-scheme`.
-- The design system passes WCAG only after a manual pass: tab through it and run a screen reader on the
-  flagship flow (the Navigator ask) before calling it done.
+- Contrast: at least 4.5:1 for normal text, 3:1 for large text and UI boundaries. The palette passes when
+  you use `--ink` and `--ink-muted` for text and the `-ink` crimson for crimson text; keep it that way.
+- Target size: interactive targets at least 24x24 CSS px (WCAG 2.2).
+- Keyboard: everything works without a mouse. Visible `focus-visible` rings, logical order, no traps.
+- Semantics first: real `button`, `a`, `nav`, `label`, `table`. ARIA only to fill a gap. Every input has
+  a label.
+- Honor `prefers-reduced-motion`. Tab through the flagship flow and run a screen reader before "done".
 
 ## 6. Performance
 
-- Server Components and streaming first; code-split heavy client islands; lazy-load what is below the fold.
-- Avoid request waterfalls: fetch in parallel, co-locate data with the route that needs it.
-- Set a budget (keep the first-load client JS small) and profile with the React DevTools Profiler when a
-  view feels slow. Optimize what you measured, not what you guessed.
-- Use `next/image` for images and `next/font` for fonts.
+- Server Components and streaming first; code-split heavy client islands; lazy-load below the fold.
+- Avoid request waterfalls; keep first-load client JS small; profile what feels slow.
+- Use `next/font` for the three families and `next/image` for images.
 
 ## 7. Consistency and craft (engineering manager)
 
-- Reuse before you build. Check for an existing component or token first; a second nearly-identical button
-  is a bug.
-- One accent, lots of whitespace, everything on the grid. Restraint reads as quality.
-- Polish the unglamorous states: loading skeletons, empty states with a next action, and human error
-  messages (plain, calm, no stack traces, no blame).
-- Copy is part of the UI. Short, concrete, in the product's own plain voice. No jargon in button labels.
-- Ship light and dark together, and test both.
+- Reuse before you build. A second nearly-identical component is a bug.
+- One accent, lots of hairline structure, everything on the grid and aligned to a baseline.
+- Polish the unglamorous states: skeletons, empty states with a next action, and plain human error
+  messages (no stack traces, no blame).
+- Copy is part of the UI: short, concrete, institutional. No jargon in labels, no marketing voice.
 
 ## Review checklist (apply to every UI diff)
 
+- [ ] Light, institutional, no banned effects (no gradients, glow, heavy shadows, pills-as-cards).
 - [ ] Semantic tokens only; no hardcoded hex, and no spacing or type value off the scale.
+- [ ] Crimson used only for active pillar, Kill Switch, or alerts.
+- [ ] Numbers and machine tokens are JetBrains Mono with tabular-nums.
 - [ ] WCAG 2.2 AA: contrast, 24px+ targets, keyboard path, visible focus, labels; color never the only signal.
 - [ ] Server Component unless it genuinely needs interactivity.
 - [ ] Every pillar call goes through a BFF route handler; no LLM SDK or DB access from the browser.
 - [ ] Loading, empty, and error states are all present.
-- [ ] Responsive, and correct in both light and dark mode.
 - [ ] An existing component or token was reused where one already fit.
-- [ ] Cross-pillar types come from `packages/contracts`, not a local redeclaration.
 
 If a box fails, fix the diff. Trust is the product; the UI either earns it or spends it.

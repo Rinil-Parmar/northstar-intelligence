@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { RoleSelector } from "@/components/RoleSelector";
+import { RoleSwitcher } from "@/components/RoleSwitcher";
 import { StatusPill } from "@/components/StatusPill";
 
 const PILLARS = [
@@ -15,13 +15,16 @@ const PILLARS = [
 export function TopBar() {
   const path = usePathname();
   return (
-    <header className="bg-brand text-white">
-      <div className="mx-auto flex max-w-5xl items-center gap-6 px-6 py-3">
-        <Link href="/navigator" className="flex items-center gap-2 font-semibold tracking-tight">
-          <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-accent" />
-          NorthStar
+    <header className="h-[52px] border-b bg-canvas">
+      <div className="mx-auto flex h-[52px] max-w-6xl items-center gap-6 px-6">
+        <Link href="/navigator" className="flex items-center gap-2" aria-label="NorthStar Intelligence home">
+          <span aria-hidden className="h-4 w-1 rounded-sm bg-crimson" />
+          <span className="font-display text-sm font-semibold tracking-tight text-ink">
+            NorthStar <span className="font-normal text-muted">Intelligence</span>
+          </span>
         </Link>
-        <nav aria-label="Pillars" className="flex items-center gap-1">
+
+        <nav aria-label="Pillars" className="flex items-center gap-0.5 rounded-md border bg-panel p-0.5">
           {PILLARS.map((p) => {
             const active = path?.startsWith(p.href) ?? false;
             return (
@@ -29,10 +32,10 @@ export function TopBar() {
                 key={p.href}
                 href={p.href}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+                className={`rounded px-3 py-1 text-[13px] font-medium transition-colors ${
                   active
-                    ? "bg-white/15 font-medium text-white"
-                    : "text-white/70 hover:bg-white/10 hover:text-white"
+                    ? "bg-canvas text-crimson-ink shadow-sm"
+                    : "text-muted hover:text-ink"
                 }`}
               >
                 {p.label}
@@ -40,9 +43,10 @@ export function TopBar() {
             );
           })}
         </nav>
-        <div className="ml-auto flex items-center gap-4">
+
+        <div className="ml-auto flex items-center gap-3">
           <StatusPill />
-          <RoleSelector />
+          <RoleSwitcher />
         </div>
       </div>
     </header>

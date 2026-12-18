@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { Button, Card } from "@/components/ui";
+import { Button, Card, Mono } from "@/components/ui";
 import { useRole } from "@/lib/store";
 import type { SearchResponse } from "@/lib/types";
 
@@ -35,16 +35,16 @@ export function SearchPanel() {
 
   return (
     <div className="space-y-4">
-      <Card>
-        <label htmlFor="query" className="block text-sm font-medium text-muted">
-          Search the trusted index (as {role})
+      <Card className="p-4">
+        <label htmlFor="query" className="block text-[12px] font-medium text-muted">
+          Hybrid search (as {role})
         </label>
         <div className="mt-2 flex gap-2">
           <input
             id="query"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="w-full rounded-md border bg-canvas px-3 py-2 text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt"
           />
           <Button onClick={search} disabled={loading || !query.trim()}>
             {loading ? "Searching..." : "Search"}
@@ -53,35 +53,35 @@ export function SearchPanel() {
       </Card>
 
       {error && (
-        <Card className="border-danger/40">
-          <p className="text-sm text-danger">{error}</p>
+        <Card className="border-crimson/30 p-4">
+          <p className="text-[13px] text-crimson-ink">{error}</p>
         </Card>
       )}
 
       {result && result.hits.length === 0 && (
-        <Card>
-          <p className="text-sm text-muted">
+        <Card className="p-4">
+          <p className="text-[13px] text-muted">
             No chunks you are entitled to see match that query. Try a different query or role.
           </p>
         </Card>
       )}
 
       {result && result.hits.length > 0 && (
-        <ul className="space-y-3">
+        <Card className="divide-y overflow-hidden">
           {result.hits.map((h) => (
-            <li key={`${h.doc_id}-${h.chunk_index}`}>
-              <Card>
-                <div className="mb-1 flex items-center justify-between text-xs text-muted">
-                  <span className="font-mono">
-                    {h.doc_id} #chunk{h.chunk_index}
-                  </span>
-                  <span>score {h.score.toFixed(4)}</span>
-                </div>
-                <p className="text-sm leading-relaxed">{h.content}</p>
-              </Card>
-            </li>
+            <div key={`${h.doc_id}-${h.chunk_index}`} className="p-4">
+              <div className="mb-1 flex items-center justify-between text-[12px] text-muted">
+                <Mono className="text-cobalt">
+                  {h.doc_id} #chunk{h.chunk_index}
+                </Mono>
+                <span>
+                  score <Mono className="text-ink">{h.score.toFixed(4)}</Mono>
+                </span>
+              </div>
+              <p className="text-[14px] leading-relaxed text-ink">{h.content}</p>
+            </div>
           ))}
-        </ul>
+        </Card>
       )}
     </div>
   );

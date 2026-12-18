@@ -1,4 +1,5 @@
 import { AskPanel } from "@/components/AskPanel";
+import { ScopeRibbon } from "@/components/ScopeRibbon";
 import { SectionHeader } from "@/components/ui";
 
 export default function NavigatorPage() {
@@ -6,8 +7,9 @@ export default function NavigatorPage() {
     <>
       <SectionHeader
         title="Navigator"
-        subtitle="Ask a grounded question and get a cited answer with a trace. Notebooks is live; Create, Pages, and Knowledge Agents come next."
+        subtitle="Ask a grounded question. Navigator retrieves entitled sources from Harbour and answers through Lighthouse, with citations and a trace."
       />
+      <ScopeRibbon />
       <AskPanel />
     </>
   );

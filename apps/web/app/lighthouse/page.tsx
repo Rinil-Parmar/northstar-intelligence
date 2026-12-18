@@ -6,7 +6,7 @@ export default function LighthousePage() {
     <>
       <SectionHeader
         title="Lighthouse"
-        subtitle="The control plane. The OSFI E-23 registry and the agent kill switch are live; the token router and Agent Studio come next."
+        subtitle="The control plane. The OSFI E-23 registry and the agent kill switch are live; the token router and traces come next."
       />
       <ControlPanel />
     </>
