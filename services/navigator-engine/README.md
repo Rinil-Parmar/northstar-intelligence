@@ -1,7 +1,29 @@
 # services/navigator-engine - Navigator (Agent Orchestration)
 
-LangGraph stateful agent graphs with explicit `interrupt()` HITL nodes, plus Create/Pages export
-(`python-pptx`, WeasyPrint). Backs the `apps/web` Navigator views. **No code yet** (relates to T-005).
+The closed loop. One request retrieves RBAC-filtered chunks from **Harbour**, grounds a prompt, sends it
+through **Lighthouse** (kill switch, guardrails, routing), and returns a cited answer carrying the
+`trace_id`. Navigator calls an LLM SDK **never**, and reads raw documents **never** - only Harbour
+`/search` and Lighthouse `/v1/inference`, over typed contracts in `packages/contracts`.
 
-> Boundary rule: calls **Lighthouse** for all inference and **Harbour** for all data - never an LLM SDK
-> or raw documents directly. See `.agents/skills/pillar-boundaries/`.
+## What T-007 ships
+- `POST /v1/ask` ({question, roles, agent_id}): the closed-loop RAG flow.
+- Governance: no entitled sources means a refusal with no model call (no data, no answer); a tripped kill
+  switch or a guardrail block upstream is surfaced to the caller with its `trace_id`.
+- Typed HTTP clients for Harbour and Lighthouse; the pillar boundary is enforced by a test.
+- Answers carry citations ({doc_id, chunk_index}) back to the source chunks.
+
+## Run the tests
+No database and no network needed; both pillars are mocked.
+```bash
+uv run pytest -q
+```
+An optional live end-to-end test (`tests/test_ask_live.py`) runs the real stack; it is skipped unless
+`NAVIGATOR_LIVE=1` and Harbour, Lighthouse, and LiteLLM are all running.
+
+## Run the service
+```bash
+uv run uvicorn navigator_engine.api:create_app --factory --port 8003
+```
+
+Boundary rule: see `.agents/skills/pillar-boundaries/`. LangGraph graphs with `interrupt()` HITL nodes and
+Create/Pages export arrive with T-010.
