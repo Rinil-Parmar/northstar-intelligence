@@ -35,6 +35,11 @@ auditable `trace_id` running end to end.
 1. Navigator never calls an LLM SDK directly. All inference goes through Lighthouse.
 2. Navigator never queries raw documents without Harbour RBAC entitlement filters.
 
+## Run it locally
+Full run-and-test instructions are in [docs/RUNNING.md](docs/RUNNING.md). The short version: copy
+`.env.example` to `.env` and fill the keys, `make up` for the infra, run the three services with `uv`,
+then `corepack pnpm --filter web dev` for the web app on http://localhost:3000.
+
 ## Working in this repo (two-agent team)
 I'm the Tech Lead. Claude Code and Codex are my two coding agents, and they build under a file-based
 coordination protocol so they never collide:

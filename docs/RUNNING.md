@@ -1,0 +1,154 @@
+# Running NorthStar Intelligence locally
+
+How to run the whole platform (the three pillar services, the web app, and the local infra they need)
+and how to run the tests. Everything runs on my machine with Docker for infra and `uv` / `pnpm` for the
+code.
+
+## Ports at a glance
+
+| Piece | Port | URL | Started by |
+|---|---|---|---|
+| Postgres (pgvector) | 5432 | - | `make up` |
+| Redis (kill-switch state) | 6379 | - | `make up` |
+| LiteLLM proxy (inference egress) | 4000 | http://localhost:4000 | `make up` |
+| Harbour (data) | 8001 | http://localhost:8001/docs | uvicorn |
+| Lighthouse (control plane) | 8002 | http://localhost:8002/docs | uvicorn |
+| Navigator (engine) | 8003 | http://localhost:8003/docs | uvicorn |
+| Web app | 3000 | http://localhost:3000 | pnpm |
+
+Each service serves interactive API docs (Swagger UI) at `/docs`, so I can inspect every schema and try
+an endpoint from the browser.
+
+## 0. Prerequisites
+
+- Docker Desktop (for Postgres, Redis, and the LiteLLM proxy). Start it before `make up`.
+- `uv` (Python environments and dependency management).
+- Node 20 with Corepack for `pnpm`: run `corepack enable` once.
+- An OpenAI API key (inference and embeddings route through the LiteLLM proxy).
+
+## 1. One-time setup: the `.env`
+
+```
+cp .env.example .env
+```
+
+Then edit `.env` and set:
+
+- `OPENAI_API_KEY` - my real key.
+- `LITELLM_MASTER_KEY` - generate one: `python -c "import secrets; print('sk-local-' + secrets.token_hex(24))"`.
+- `VAULT_ENCRYPTION_KEY` - a Fernet key for the PII vault: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+
+The rest (Postgres user/db, Redis, port defaults) already have working values. `.env` is gitignored;
+never commit it.
+
+> If port 5432 is already taken by a local Postgres, set `POSTGRES_PORT=55432` in `.env` and change
+> `DATABASE_URL` to `postgresql+psycopg://northstar:northstar@localhost:55432/northstar` so the services
+> and the container agree.
+
+## 2. Start the infra
+
+```
+make up          # or: docker compose up -d
+make ps          # watch until postgres, redis, and litellm are healthy
+```
+
+This brings up Postgres (pgvector), Redis, and the LiteLLM proxy on 4000. `make logs` tails them;
+`make down` stops them.
+
+## 3. Run the three pillar services
+
+Each service runs with `uv`, reads the root `.env`, and puts its `src` on the path. Run each in its own
+terminal from the repo root.
+
+Harbour (data) on 8001:
+```
+cd services/harbour-data
+uv run --env-file ../../.env uvicorn --app-dir src harbour_data.api:create_app --factory --port 8001
+```
+
+Lighthouse (control plane) on 8002:
+```
+cd services/lighthouse-control
+uv run --env-file ../../.env uvicorn --app-dir src lighthouse_control.api:create_app --factory --port 8002
+```
+
+Navigator (engine) on 8003:
+```
+cd services/navigator-engine
+uv run --env-file ../../.env uvicorn --app-dir src navigator_engine.api:create_app --factory --port 8003
+```
+
+Add `--reload` during development to restart on file changes. Check each is up with its `/health`, for
+example http://localhost:8001/health.
+
+## 4. Run the web app
+
+From the repo root:
+```
+corepack pnpm install
+corepack pnpm --filter web dev
+```
+
+Open http://localhost:3000. The browser never calls a pillar or the database directly: every call goes
+through a route handler under `apps/web/app/api/*` that proxies to the services. Those handlers read
+`NAVIGATOR_URL`, `HARBOUR_URL`, and `LIGHTHOUSE_URL`, which default to `http://localhost:8003`, `:8001`,
+and `:8002` - so with the services on the ports above, no extra config is needed.
+
+## 5. Try it end to end
+
+1. **Seed a document into Harbour.** Open http://localhost:8001/docs, expand `POST /ingest`, and submit a
+   document (content, id, entitlements). Harbour runs quality gates, masks PII into the vault, and indexes
+   the masked chunks. The exact request shape is right there in `/docs`.
+2. **Ask Navigator.** In the web app, open **Navigator** and ask a question. The answer is retrieved from
+   the Harbour sources your role is entitled to, routed through Lighthouse, and returned with citations
+   and a `trace_id`. Switch the role (top right) to see entitlement filtering change what comes back.
+3. **Run a Knowledge Agent.** In **Navigator -> Knowledge Agents**, pick Policy & Expense or Credit Risk,
+   fill the form, and run it. A decision that crosses policy (an expense over the limit, elevated credit
+   risk) pauses with the agent's assessment and an Approve / Reject / Override card; resolving it returns
+   the final cited result and the trace. The same flow is on the API: `GET /v1/agents`,
+   `POST /v1/agents/{key}/run`, `POST /v1/agents/{key}/resume`.
+4. **Pull the kill switch.** In **Lighthouse**, trip the switch for an agent id and watch inference halt.
+
+## 6. Run the tests
+
+Python services (from the repo root). The Harbour and Lighthouse suites use Postgres, so have `make up`
+running first; Navigator's unit tests need nothing extra.
+```
+cd services/harbour-data     && uv run pytest -q
+cd services/lighthouse-control && uv run pytest -q
+cd services/navigator-engine  && uv run pytest -q
+```
+
+The eval gate (golden banking Q&A plus injection and poisoning). The deterministic governance checks run
+with no key or network; the judged faithfulness metrics are skipped unless a key and the `judged` group
+are present.
+```
+cd evals
+uv run pytest -q                      # deterministic gate: 74 passed, 3 skipped
+uv run --group judged pytest -q       # add the DeepEval faithfulness metrics (needs OPENAI_API_KEY + proxy)
+```
+
+Web app:
+```
+corepack pnpm --filter web typecheck
+corepack pnpm --filter web build
+```
+
+Python lint across everything (same as CI):
+```
+uvx ruff check .
+```
+
+## 7. Troubleshooting
+
+- **A service can't reach Postgres.** Make sure `make up` is running and healthy (`make ps`), and that
+  `DATABASE_URL` in `.env` matches the published Postgres port (see the 5432 vs 55432 note in step 1).
+- **The LiteLLM proxy won't start.** It refuses to boot without `OPENAI_API_KEY` and `LITELLM_MASTER_KEY`
+  in `.env`. Check `docker compose logs litellm`.
+- **`EADDRINUSE` / `EPERM` on the web build or dev server (Windows).** A stale `next dev` on port 3000
+  holds `.next` locked. Free it:
+  `Get-NetTCPConnection -LocalPort 3000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`.
+- **`next build` fails in `next/font`** with `Cannot read properties of null`. That is `next/font/google`
+  fetching Google Fonts at build time hitting a network blip; re-run the build.
+- **`ModuleNotFoundError: navigator_engine`** (or another service) when running uvicorn. The services are
+  not installed as packages, so the command needs `--app-dir src` (as shown in step 3).
