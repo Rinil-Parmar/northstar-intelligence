@@ -15,6 +15,8 @@ from sqlalchemy.orm import sessionmaker
 from .audit import record_audit
 from .config import Settings, get_settings
 from .db import DocRegistry, init_db, make_engine, make_session_factory
+from .embeddings import EmbeddingClient, LiteLLMEmbeddingClient
+from .index import index_document, search
 from .pii import detect, mask
 from .quality import run_quality_gates
 from .rbac import can_access, validate_entitlements
@@ -35,14 +37,26 @@ class DetokenizeRequest(BaseModel):
     required_roles: list[str]
 
 
+class SearchRequest(BaseModel):
+    query: str
+    roles: list[str]
+    top_k: int = 5
+
+
 def create_app(
-    session_factory: sessionmaker | None = None, settings: Settings | None = None
+    session_factory: sessionmaker | None = None,
+    settings: Settings | None = None,
+    embed_client: EmbeddingClient | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if session_factory is None:
         engine = make_engine(settings.database_url)
         init_db(engine)
         session_factory = make_session_factory(engine)
+    if embed_client is None:
+        embed_client = LiteLLMEmbeddingClient(
+            settings.litellm_base_url, settings.litellm_api_key, settings.embedding_model
+        )
 
     vault = Vault(session_factory, settings.vault_encryption_key)
     app = FastAPI(title="Harbour Data Service")
@@ -89,12 +103,17 @@ def create_app(
             )
             s.commit()
 
+        # Index the masked content, so the retrievable chunks never carry raw PII.
+        chunks_indexed = index_document(
+            session_factory, embed_client, doc_id=doc.id, content=masked, entitlements=doc.entitlements
+        )
+
         record_audit(
             session_factory,
             trace_id=trace_id,
             policy_decision="allow",
             pii_redacted_count=len(spans),
-            detail=f"entities={[sp.entity_type for sp in spans]}",
+            detail=f"entities={[sp.entity_type for sp in spans]}; chunks={chunks_indexed}",
         )
         return {
             "trace_id": trace_id,
@@ -102,6 +121,7 @@ def create_app(
             "pii_redacted_count": len(spans),
             "entitlements": doc.entitlements,
             "entities": [sp.entity_type for sp in spans],
+            "chunks_indexed": chunks_indexed,
         }
 
     @app.post("/detokenize")
@@ -112,5 +132,22 @@ def create_app(
         if value is None:
             raise HTTPException(status_code=404, detail="unknown token")
         return {"value": value}
+
+    @app.post("/search")
+    def search_endpoint(req: SearchRequest) -> dict:
+        hits = search(
+            session_factory, embed_client, query=req.query, roles=req.roles, top_k=req.top_k
+        )
+        return {
+            "hits": [
+                {
+                    "doc_id": h.doc_id,
+                    "chunk_index": h.chunk_index,
+                    "content": h.content,
+                    "score": h.score,
+                }
+                for h in hits
+            ]
+        }
 
     return app

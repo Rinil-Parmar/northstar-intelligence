@@ -8,16 +8,18 @@ from fastapi.testclient import TestClient
 from harbour_data.api import create_app
 
 
-def _client(session_factory, settings) -> TestClient:
-    return TestClient(create_app(session_factory=session_factory, settings=settings))
+def _client(session_factory, settings, embed) -> TestClient:
+    return TestClient(
+        create_app(session_factory=session_factory, settings=settings, embed_client=embed)
+    )
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def test_ingest_masks_pii_and_counts(session_factory, settings):
-    client = _client(session_factory, settings)
+def test_ingest_masks_pii_and_counts(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
     body = {
         "id": "doc-1",
         "source": "unit-test",
@@ -33,8 +35,8 @@ def test_ingest_masks_pii_and_counts(session_factory, settings):
     assert "4111 1111 1111 1111" not in data["masked_content"]
 
 
-def test_duplicate_content_is_rejected(session_factory, settings):
-    client = _client(session_factory, settings)
+def test_duplicate_content_is_rejected(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
     body = {
         "id": "doc-2",
         "source": "unit-test",
@@ -48,8 +50,8 @@ def test_duplicate_content_is_rejected(session_factory, settings):
     assert any("duplicate" in reason for reason in second.json()["detail"]["reasons"])
 
 
-def test_unknown_entitlement_is_rejected(session_factory, settings):
-    client = _client(session_factory, settings)
+def test_unknown_entitlement_is_rejected(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
     body = {
         "id": "doc-3",
         "source": "unit-test",
@@ -60,8 +62,8 @@ def test_unknown_entitlement_is_rejected(session_factory, settings):
     assert client.post("/ingest", json=body).status_code == 422
 
 
-def test_detokenize_requires_entitlement(session_factory, settings):
-    client = _client(session_factory, settings)
+def test_detokenize_requires_entitlement(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
     body = {
         "id": "doc-4",
         "source": "unit-test",

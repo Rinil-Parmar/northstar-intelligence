@@ -71,3 +71,15 @@ entries. Each agent reads the latest 2 entries at session startup.
 - How to test: `cd services/harbour-data && uv run pytest -q` (needs Postgres; use a free port if 5432 is taken).
 - Verified: 2026-12-16 yes (merged)
 - Next recommended task: T-004 (Lighthouse control plane), then T-006 (hybrid index) and T-007 (closed loop).
+
+## [T-004] Lighthouse control plane
+- Agent: claude
+- Branch: `feat/T-004-lighthouse-killswitch` (merged via PR #4)
+- What changed: `services/lighthouse-control/` FastAPI control plane. Redis agent kill switch, rule-based
+  CISO guardrails (injection block, poisoning quarantine, PII counting), Token Economics router,
+  OSFI E-23 model registry, append-only audit, and a LiteLLM-only egress. `/v1/inference`,
+  `/v1/killswitch/{agent_id}`, `/v1/registry`. 14 tests (fakeredis + mocked LiteLLM + Postgres). Also
+  added docs/ROADMAP.md and board rows T-007..T-011.
+- How to test: `cd services/lighthouse-control && uv run pytest -q` (Postgres only; Redis and model faked).
+- Verified: 2026-12-17 yes (merged)
+- Next recommended task: T-006 (hybrid index), then T-007 (closed-loop RAG).

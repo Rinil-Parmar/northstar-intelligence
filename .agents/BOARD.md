@@ -11,9 +11,9 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-001 | Stack and architecture review (lock the stack) | Core | Rinil | DONE | `chore/finalize-scaffold` | - | T-000 |
 | T-002 | Local infra (`docker-compose`: pgvector, Redis, LiteLLM) + CI gates | Core | claude | DONE | `feat/T-002-local-infra-ci` (merged #2) | - | T-001 |
 | T-003 | Harbour ingestion + enterprise PII vault (SIN, card, account; Postgres) | Harbour | claude | DONE | `feat/T-003-harbour-pii` (merged #3) | - | T-002 |
-| T-004 | Lighthouse: Redis kill switch, CISO guardrails, token router, E-23 registry | Lighthouse | claude | IN_PROGRESS | `feat/T-004-lighthouse-killswitch` | `services/lighthouse-control/`, `.github/workflows/` | T-002 |
+| T-004 | Lighthouse: Redis kill switch, CISO guardrails, token router, E-23 registry | Lighthouse | claude | DONE | `feat/T-004-lighthouse-killswitch` (merged #4) | - | T-002 |
 | T-005 | Unified 3-pillar Next.js shell (`Navigator \| Harbour \| Lighthouse`) | Navigator | unassigned | TODO | - | `apps/web/` | T-001 |
-| T-006 | Harbour hybrid index + lineage (chunking, embeddings via LiteLLM, pgvector + BM25) | Harbour | unassigned | TODO | - | `services/harbour-data/` | T-003 |
+| T-006 | Harbour hybrid index + lineage (chunking, embeddings via LiteLLM, pgvector + ts_rank) | Harbour | claude | IN_PROGRESS | `feat/T-006-harbour-hybrid-index` | `services/harbour-data/` | T-003 |
 | T-007 | Navigator closed-loop RAG: Harbour retrieve -> Lighthouse -> cited answer + trace_id | Navigator | unassigned | TODO | - | `services/navigator-engine/` | T-004, T-006 |
 | T-008 | Observability: OpenTelemetry + Langfuse, one trace_id across all pillars | Core | unassigned | TODO | - | `services/`, `infra/` | T-007 |
 | T-009 | Evals CI gate: golden banking Q&A + injection/poisoning (DeepEval/RAGAS) | Core | unassigned | TODO | - | `evals/`, `.github/workflows/` | T-007 |
