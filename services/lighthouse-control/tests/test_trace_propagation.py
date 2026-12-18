@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import httpx
+from fastapi.testclient import TestClient
 from opentelemetry import trace
+from opentelemetry.propagate import inject
 from opentelemetry.trace import format_trace_id
 
 from lighthouse_control.api import create_app
@@ -23,16 +24,20 @@ def test_trace_id_follows_inbound_traceparent(session_factory, redis_client, set
     app = create_app(
         redis_client=redis_client, session_factory=session_factory, litellm=llm, settings=settings
     )
+    client = TestClient(app)
 
     tracer = trace.get_tracer("test.navigator")
     with tracer.start_as_current_span("navigator-ask") as span:
         expected = format_trace_id(span.get_span_context().trace_id)
-        transport = httpx.ASGITransport(app=app)
-        with httpx.Client(transport=transport, base_url="http://lighthouse") as client:
-            resp = client.post(
-                "/v1/inference",
-                json={"agent_id": "nav-1", "task_type": "analysis", "prompt": "hi"},
-            )
+        # inject() writes the W3C traceparent for the active span, exactly as the httpx
+        # instrumentation does on a real Navigator -> Lighthouse call.
+        headers: dict[str, str] = {}
+        inject(headers)
+        resp = client.post(
+            "/v1/inference",
+            json={"agent_id": "nav-1", "task_type": "analysis", "prompt": "hi"},
+            headers=headers,
+        )
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["trace_id"] == expected
