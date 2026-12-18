@@ -11,8 +11,11 @@ import logging
 from fastapi import FastAPI, HTTPException
 from northstar_contracts import AskRequest, AskResponse
 
+from .agents.registry import AGENTS
+from .agents.service import AgentService
 from .clients import HarbourClient, InferenceGateway, LighthouseClient, LighthouseError, RetrievalClient
 from .config import Settings, get_settings
+from .models import AgentInfo, AgentResumeRequest, AgentRunRequest, AgentRunResponse
 from .pipeline import run_ask
 from .telemetry import setup_telemetry
 
@@ -28,6 +31,7 @@ def create_app(
     settings = settings or get_settings()
     retrieval = retrieval or HarbourClient(settings.harbour_base_url)
     inference = inference or LighthouseClient(settings.lighthouse_base_url)
+    agents = AgentService(retrieval, inference, AGENTS)
 
     app = FastAPI(title="Navigator Engine")
     setup_telemetry(app, "navigator-engine")
@@ -47,6 +51,36 @@ def create_app(
             raise HTTPException(
                 status_code=e.status_code,
                 detail={"trace_id": e.trace_id, "reasons": e.reasons},
+            ) from e
+
+    @app.get("/v1/agents", response_model=list[AgentInfo])
+    def list_agents() -> list[AgentInfo]:
+        return agents.list_agents()
+
+    @app.post("/v1/agents/{key}/run", response_model=AgentRunResponse)
+    def run_agent(key: str, req: AgentRunRequest) -> AgentRunResponse:
+        if key not in agents:
+            raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
+        try:
+            resp = agents.start(key, req)
+            logger.info("agent run: key=%s status=%s flagged=%s", key, resp.status, resp.flagged)
+            return resp
+        except LighthouseError as e:
+            raise HTTPException(
+                status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}
+            ) from e
+
+    @app.post("/v1/agents/{key}/resume", response_model=AgentRunResponse)
+    def resume_agent(key: str, req: AgentResumeRequest) -> AgentRunResponse:
+        if key not in agents:
+            raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
+        try:
+            resp = agents.resume(key, req.thread_id, req.decision)
+            logger.info("agent resume: key=%s status=%s action=%s", key, resp.status, req.decision.action)
+            return resp
+        except LighthouseError as e:
+            raise HTTPException(
+                status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}
             ) from e
 
     return app
