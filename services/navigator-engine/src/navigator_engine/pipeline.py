@@ -18,6 +18,7 @@ from northstar_contracts import (
 )
 
 from .clients import InferenceGateway, RetrievalClient
+from .telemetry import current_trace_id
 
 _REFUSAL = (
     "I could not find any sources you are entitled to see for that question, so I will not answer."
@@ -50,7 +51,7 @@ def run_ask(
         return AskResponse(
             answer=_REFUSAL,
             citations=[],
-            trace_id=str(uuid.uuid4()),
+            trace_id=current_trace_id() or str(uuid.uuid4()),
             grounded=False,
             model_id=None,
         )
@@ -63,7 +64,7 @@ def run_ask(
     return AskResponse(
         answer=result.content,
         citations=citations,
-        trace_id=result.trace_id,
+        trace_id=current_trace_id() or result.trace_id,
         grounded=True,
         model_id=result.model_id,
     )

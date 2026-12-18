@@ -19,7 +19,9 @@ def test_ask_endpoint_returns_cited_answer(sample_hits, ok_response):
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["grounded"] is True
-    assert data["trace_id"] == "trace-xyz"
+    # With tracing on, Navigator stamps the request's own 32-hex trace id (not the fake's value).
+    tid = data["trace_id"]
+    assert len(tid) == 32 and all(c in "0123456789abcdef" for c in tid)
     assert data["citations"][0]["doc_id"] == "policy-1"
 
 

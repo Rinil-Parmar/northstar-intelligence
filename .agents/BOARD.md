@@ -15,7 +15,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-005 | Unified 3-pillar Next.js shell (`Navigator \| Harbour \| Lighthouse`) | Navigator | claude | IN_REVIEW | `feat/T-005-web-shell` (PR #9) | - | T-001 |
 | T-006 | Harbour hybrid index + lineage (chunking, embeddings via LiteLLM, pgvector + ts_rank) | Harbour | claude | DONE | `feat/T-006-harbour-hybrid-index` (merged #5) | - | T-003 |
 | T-007 | Navigator closed-loop RAG: Harbour retrieve -> Lighthouse -> cited answer + trace_id | Navigator | claude | DONE | `feat/T-007-closed-loop` (merged #7) | - | T-004, T-006 |
-| T-008 | Observability: OpenTelemetry + Langfuse, one trace_id across all pillars | Core | unassigned | TODO | - | `services/`, `infra/` | T-007 |
+| T-008 | Observability: OpenTelemetry + Langfuse, one trace_id across all pillars | Core | claude | IN_PROGRESS | `feat/T-008-observability` | `services/`, `infra/` | T-007 |
 | T-009 | Evals CI gate: golden banking Q&A + injection/poisoning (DeepEval/RAGAS) | Core | unassigned | TODO | - | `evals/`, `.github/workflows/` | T-007 |
 | T-010 | Navigator Create (decks) + Pages (Draft -> Reviewed -> Approved HITL) | Navigator | unassigned | TODO | - | `apps/web/`, `services/navigator-engine/` | T-005, T-007 |
 | T-011 | Knowledge Agents (Policy & Expense, Credit Risk) grounded in Harbour | Navigator | unassigned | TODO | - | `services/navigator-engine/` | T-007 |

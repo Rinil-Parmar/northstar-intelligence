@@ -11,7 +11,7 @@ import httpx
 
 
 class InferenceClient(Protocol):
-    def complete(self, model: str, prompt: str) -> dict: ...
+    def complete(self, model: str, prompt: str, metadata: dict | None = None) -> dict: ...
 
 
 class LiteLLMClient:
@@ -20,8 +20,12 @@ class LiteLLMClient:
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._timeout = timeout
 
-    def complete(self, model: str, prompt: str) -> dict:
-        payload = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+    def complete(self, model: str, prompt: str, metadata: dict | None = None) -> dict:
+        payload: dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        if metadata:
+            # The proxy forwards this to its logging callbacks (for example Langfuse), so the model
+            # call is tied to the same trace_id as the rest of the pillars.
+            payload["metadata"] = metadata
         with httpx.Client(timeout=self._timeout) as client:
             resp = client.post(f"{self._base}/chat/completions", json=payload, headers=self._headers)
             resp.raise_for_status()

@@ -6,6 +6,7 @@ Build with create_app(). Run as a server with:
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import FastAPI, HTTPException
@@ -20,6 +21,9 @@ from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient
 from .registry import list_models, seed_defaults
 from .router import choose_model, estimate_cost
+from .telemetry import current_trace_id, setup_telemetry
+
+logger = logging.getLogger("lighthouse.api")
 
 
 class InferenceRequest(BaseModel):
@@ -55,6 +59,7 @@ def create_app(
     killswitch = KillSwitch(redis_client)
     seed_defaults(session_factory)
     app = FastAPI(title="Lighthouse Control Plane")
+    setup_telemetry(app, "lighthouse-control")
 
     @app.get("/health")
     def health() -> dict:
@@ -62,7 +67,7 @@ def create_app(
 
     @app.post("/v1/inference")
     def inference(req: InferenceRequest) -> dict:
-        trace_id = str(uuid.uuid4())
+        trace_id = current_trace_id() or str(uuid.uuid4())
 
         if killswitch.is_tripped(req.agent_id):
             record_audit(
@@ -91,7 +96,15 @@ def create_app(
             raise HTTPException(status_code=status, detail={"trace_id": trace_id, "reasons": gin.reasons})
 
         model = choose_model(req.task_type)
-        result = litellm.complete(model, req.prompt)
+        result = litellm.complete(
+            model,
+            req.prompt,
+            metadata={
+                "trace_id": trace_id,
+                "generation_name": "lighthouse-inference",
+                "tags": ["lighthouse", req.task_type],
+            },
+        )
 
         gout = scan_output(result["content"])
         if gout.decision == "block":
@@ -116,6 +129,7 @@ def create_app(
             pii_redacted_count=gin.pii_count,
             detail=f"task={req.task_type}",
         )
+        logger.info("inference allowed: agent=%s model=%s", req.agent_id, model)
         return {
             "trace_id": trace_id,
             "model_id": model,
