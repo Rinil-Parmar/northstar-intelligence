@@ -106,3 +106,20 @@ entries. Each agent reads the latest 2 entries at session startup.
 - How to test: set LITELLM_MASTER_KEY in .env, `docker compose up -d --wait`, curl /health/readiness.
 - Verified: 2026-12-18 yes (merged)
 - Next recommended task: T-007 (closed-loop RAG).
+
+## [T-005] Unified 3-pillar Next.js web shell
+- Agent: claude
+- Branch: `feat/T-005-web-shell` (PR #9, merge pending)
+- What changed: `apps/web/` Next.js 15 (App Router) + Tailwind. A navy sidebar shell and four screens
+  built to the approved reference design: a Dashboard home, a Navigator notebook workspace, a Harbour
+  data catalog (stats, dataset table, lineage), and a Lighthouse control plane (kill switch, token
+  economics, CISO guardrails, E-23 registry, audit trail). The browser never calls a model or the DB:
+  every pillar call goes through BFF route handlers under `app/api/*`. The live wiring is real where it
+  exists (Navigator `/api/ask`, Harbour `/api/search`, Lighthouse `/api/registry` and `/api/killswitch`);
+  the rest of the screen content is static placeholder that will bind to real backend responses later.
+- How to test: `corepack pnpm --filter web dev`, open http://localhost:3000. If port 3000 is stuck from a
+  previous run, free it: `Get-NetTCPConnection -LocalPort 3000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`.
+  `corepack pnpm --filter web typecheck` and `--filter web build` both pass; CI (web, lint-and-test, security-scan) is green on PR #9.
+- Verified: 2026-12-18 yes (UI approved by me; merge pending)
+- Next recommended task: Codex audits this UI and owns T-014 (UI review and polish). Claude moves to a
+  backend task, T-008 (observability: one trace_id across all pillars) or T-009 (evals CI gate).
