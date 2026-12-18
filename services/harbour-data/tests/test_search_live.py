@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 def test_live_hybrid_search(session_factory):
     embed = LiteLLMEmbeddingClient(
         os.environ.get("LITELLM_BASE_URL", "http://localhost:4000"),
-        os.environ.get("LITELLM_API_KEY", ""),
+        os.environ.get("LITELLM_API_KEY") or os.environ.get("LITELLM_MASTER_KEY", ""),
         os.environ.get("EMBEDDING_MODEL", "text-embedding-3-small"),
     )
     index_document(
