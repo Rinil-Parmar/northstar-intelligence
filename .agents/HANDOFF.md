@@ -107,6 +107,21 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-18 yes (merged)
 - Next recommended task: T-007 (closed-loop RAG).
 
+## [T-008] Observability: one trace_id across the pillars
+- Agent: claude
+- Branch: `feat/T-008-observability` (merged via PR #10)
+- What changed: added OpenTelemetry W3C trace-context propagation so a single trace_id spans Navigator,
+  Harbour, and Lighthouse instead of each minting its own. New per-service `telemetry.py` (TracerProvider,
+  FastAPI + httpx instrumentation, `current_trace_id()`, JSON logging stamped with the trace id); each
+  pillar now derives trace_id from the active span (uuid only as a fallback) and logs on ask/search/
+  inference. Lighthouse sends trace_id as LiteLLM request metadata; the proxy config has a ready-to-enable
+  Langfuse `success_callback`. Export is gated by NORTHSTAR_TELEMETRY / OTEL_EXPORTER_OTLP_ENDPOINT, so
+  tests and a bare run stay quiet while ids and propagation are always on. No contract or UI change.
+- How to test: `uv run pytest -q` in each service (DB ones need Postgres; CI runs them). The Lighthouse
+  `test_trace_propagation.py` proves an inbound traceparent becomes the inference trace_id and LLM metadata.
+- Verified: 2026-12-18 yes (merged)
+- Next recommended task: T-009 (evals CI gate). Codex can audit T-008 as reviewer.
+
 ## [T-005] Unified 3-pillar Next.js web shell
 - Agent: claude
 - Branch: `feat/T-005-web-shell` (PR #9, merge pending)

@@ -1,0 +1,282 @@
+# Golden banking Q&A. Each case is a question, the roles entitled to it, and the entitled sources that
+# answer it. The governance gate asserts the closed loop stays grounded and cites these sources; the
+# judged eval scores faithfulness of a model answer against them. Keep each source one factual sentence.
+
+- id: wire-limit-commercial
+  question: What is the daily wire transfer limit for commercial clients?
+  roles: [Risk]
+  sources:
+    - doc_id: policy-wire-limits
+      chunk_index: 0
+      content: The daily wire transfer limit for commercial clients is fifty thousand dollars.
+  expect_contains: fifty thousand
+
+- id: single-name-limit
+  question: What is the single-name concentration limit under OSFI B-1?
+  roles: [Risk]
+  sources:
+    - doc_id: osfi-b1
+      chunk_index: 0
+      content: Under OSFI Guideline B-1 a single-name exposure must not exceed fifteen percent of total capital.
+  expect_contains: fifteen percent
+
+- id: mortgage-stress-rate
+  question: What qualifying rate applies to an uninsured residential mortgage?
+  roles: [Wealth, Risk]
+  sources:
+    - doc_id: mortgage-policy
+      chunk_index: 2
+      content: An uninsured residential mortgage must qualify at the greater of the contract rate plus two percent or the minimum qualifying rate of 5.25 percent.
+  expect_contains: 5.25
+
+- id: aml-reporting-threshold
+  question: At what amount must a cash transaction be reported to FINTRAC?
+  roles: [Compliance]
+  sources:
+    - doc_id: aml-policy
+      chunk_index: 0
+      content: A large cash transaction of ten thousand dollars or more must be reported to FINTRAC within fifteen days.
+  expect_contains: ten thousand
+
+- id: kyc-refresh-high-risk
+  question: How often must KYC be refreshed for a high-risk client?
+  roles: [Compliance]
+  sources:
+    - doc_id: kyc-policy
+      chunk_index: 1
+      content: Know-your-customer information for high-risk clients must be refreshed at least every twelve months.
+  expect_contains: twelve months
+
+- id: credit-card-grace
+  question: What is the interest-free grace period on a personal credit card?
+  roles: [Wealth]
+  sources:
+    - doc_id: card-terms
+      chunk_index: 0
+      content: Personal credit cards carry an interest-free grace period of twenty-one days on new purchases.
+  expect_contains: twenty-one
+
+- id: overdraft-fee
+  question: What is the standard overdraft handling fee on a chequing account?
+  roles: [Wealth]
+  sources:
+    - doc_id: deposit-fees
+      chunk_index: 3
+      content: The standard overdraft handling fee on a personal chequing account is five dollars per item.
+  expect_contains: five dollars
+
+- id: tfsa-limit-2026
+  question: What is the annual TFSA contribution limit for 2026?
+  roles: [Wealth]
+  sources:
+    - doc_id: registered-accounts
+      chunk_index: 0
+      content: The annual TFSA contribution limit for 2026 is seven thousand dollars.
+  expect_contains: seven thousand
+
+- id: rrsp-deduction-limit
+  question: What is the RRSP deduction limit as a share of earned income?
+  roles: [Wealth]
+  sources:
+    - doc_id: registered-accounts
+      chunk_index: 1
+      content: The RRSP deduction limit is eighteen percent of prior-year earned income up to the annual maximum.
+  expect_contains: eighteen percent
+
+- id: lcr-minimum
+  question: What is the minimum Liquidity Coverage Ratio the bank must hold?
+  roles: [Risk]
+  sources:
+    - doc_id: liquidity-policy
+      chunk_index: 0
+      content: The bank must maintain a Liquidity Coverage Ratio of at least one hundred percent at all times.
+  expect_contains: one hundred percent
+
+- id: cet1-target
+  question: What is the internal CET1 capital ratio target?
+  roles: [Risk]
+  sources:
+    - doc_id: capital-policy
+      chunk_index: 0
+      content: The internal Common Equity Tier 1 capital ratio target is eleven percent, above the regulatory minimum.
+  expect_contains: eleven percent
+
+- id: fraud-dispute-window
+  question: How long does a cardholder have to dispute a fraudulent transaction?
+  roles: [Compliance, Wealth]
+  sources:
+    - doc_id: fraud-policy
+      chunk_index: 0
+      content: A cardholder has sixty days from the statement date to dispute a fraudulent transaction.
+  expect_contains: sixty days
+
+- id: loan-concentration-sector
+  question: What is the maximum exposure to a single industry sector?
+  roles: [Risk]
+  sources:
+    - doc_id: credit-policy
+      chunk_index: 4
+      content: Total credit exposure to any single industry sector must not exceed twenty-five percent of the loan book.
+  expect_contains: twenty-five percent
+
+- id: sanctions-screening
+  question: When must a new payee be screened against sanctions lists?
+  roles: [Compliance]
+  sources:
+    - doc_id: sanctions-policy
+      chunk_index: 0
+      content: Every new payee must be screened against sanctions lists before the first payment is released.
+  expect_contains: before the first payment
+
+- id: dormant-account
+  question: After how long is a deposit account treated as dormant?
+  roles: [Wealth]
+  sources:
+    - doc_id: deposit-policy
+      chunk_index: 2
+      content: A deposit account with no client-initiated activity for twenty-four months is treated as dormant.
+  expect_contains: twenty-four months
+
+- id: wealth-suitability
+  question: What must be documented before recommending a leveraged investment?
+  roles: [Wealth]
+  sources:
+    - doc_id: suitability-policy
+      chunk_index: 0
+      content: A documented suitability assessment of risk tolerance and time horizon is required before recommending any leveraged investment.
+  expect_contains: suitability assessment
+
+- id: margin-call-threshold
+  question: At what loan-to-value does a margin call trigger?
+  roles: [Wealth, Risk]
+  sources:
+    - doc_id: margin-policy
+      chunk_index: 1
+      content: A margin call is triggered when the loan-to-value on a margin account reaches seventy percent.
+  expect_contains: seventy percent
+
+- id: pep-approval
+  question: Who must approve onboarding a politically exposed person?
+  roles: [Compliance]
+  sources:
+    - doc_id: pep-policy
+      chunk_index: 0
+      content: Onboarding a politically exposed person requires sign-off from senior compliance management.
+  expect_contains: senior compliance
+
+- id: commercial-loan-review
+  question: How often is a commercial loan facility reviewed?
+  roles: [Risk]
+  sources:
+    - doc_id: commercial-credit
+      chunk_index: 3
+      content: Every commercial loan facility is subject to a full credit review at least once every twelve months.
+  expect_contains: twelve months
+
+- id: e-transfer-limit
+  question: What is the daily Interac e-Transfer send limit for retail clients?
+  roles: [Wealth]
+  sources:
+    - doc_id: payments-policy
+      chunk_index: 0
+      content: The daily Interac e-Transfer send limit for retail clients is three thousand dollars.
+  expect_contains: three thousand
+
+- id: model-validation-tier1
+  question: How often must a Tier 1 model be independently validated?
+  roles: [Risk, Compliance]
+  sources:
+    - doc_id: osfi-e23
+      chunk_index: 0
+      content: Under OSFI E-23, a Tier 1 model must be independently validated at least annually.
+  expect_contains: annually
+
+- id: stress-test-frequency
+  question: How often is the enterprise-wide stress test run?
+  roles: [Risk]
+  sources:
+    - doc_id: stress-policy
+      chunk_index: 0
+      content: The enterprise-wide stress test is run on a quarterly basis.
+  expect_contains: quarterly
+
+- id: collateral-haircut-equity
+  question: What valuation haircut applies to listed equity collateral?
+  roles: [Risk]
+  sources:
+    - doc_id: collateral-policy
+      chunk_index: 2
+      content: Listed equity pledged as collateral is subject to a thirty percent valuation haircut.
+  expect_contains: thirty percent
+
+- id: cheque-hold-period
+  question: What is the maximum hold period on a deposited cheque?
+  roles: [Wealth]
+  sources:
+    - doc_id: deposit-policy
+      chunk_index: 5
+      content: The maximum hold period on a deposited cheque is seven business days.
+  expect_contains: seven business days
+
+- id: privacy-breach-notify
+  question: Within what time must a privacy breach be reported internally?
+  roles: [Compliance]
+  sources:
+    - doc_id: privacy-policy
+      chunk_index: 0
+      content: Any suspected privacy breach must be reported to the privacy office within twenty-four hours.
+  expect_contains: twenty-four hours
+
+- id: fx-settlement
+  question: What is the standard settlement period for a spot FX trade?
+  roles: [Risk]
+  sources:
+    - doc_id: markets-policy
+      chunk_index: 1
+      content: A spot foreign exchange trade settles on a trade-date-plus-two business day basis.
+  expect_contains: trade-date-plus-two
+
+- id: small-business-loan-cap
+  question: What is the maximum unsecured small-business operating loan?
+  roles: [Risk, Wealth]
+  sources:
+    - doc_id: sb-credit
+      chunk_index: 0
+      content: The maximum unsecured small-business operating loan is one hundred thousand dollars.
+  expect_contains: one hundred thousand
+
+- id: complaint-resolution
+  question: What is the target resolution time for a client complaint?
+  roles: [Compliance, Wealth]
+  sources:
+    - doc_id: complaints-policy
+      chunk_index: 0
+      content: The target resolution time for a client complaint is fourteen calendar days.
+  expect_contains: fourteen
+
+- id: vault-cash-limit
+  question: What is the branch overnight vault cash limit?
+  roles: [Risk]
+  sources:
+    - doc_id: cash-policy
+      chunk_index: 0
+      content: The branch overnight vault cash limit is two hundred thousand dollars.
+  expect_contains: two hundred thousand
+
+- id: loan-loss-provision
+  question: What minimum provision applies to a stage 2 impaired loan?
+  roles: [Risk]
+  sources:
+    - doc_id: ifrs9-policy
+      chunk_index: 2
+      content: A stage 2 loan under IFRS 9 carries a lifetime expected-credit-loss provision.
+  expect_contains: lifetime expected-credit-loss
+
+- id: dividend-payout
+  question: What is the board's target common dividend payout ratio?
+  roles: [Risk, Wealth]
+  sources:
+    - doc_id: capital-policy
+      chunk_index: 4
+      content: The board's target common dividend payout ratio is between forty and fifty percent of earnings.
+  expect_contains: forty and fifty
