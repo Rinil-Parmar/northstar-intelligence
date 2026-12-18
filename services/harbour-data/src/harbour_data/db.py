@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, LargeBinary, String, Text, create_engine, func
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import DateTime, Integer, LargeBinary, String, Text, create_engine, func, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+EMBEDDING_DIM = 1536
 
 
 class Base(DeclarativeBase):
@@ -50,6 +53,25 @@ class DocRegistry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Chunk(Base):
+    """A retrievable, masked chunk of an ingested document, with its dense embedding.
+
+    Lineage is the (doc_id, chunk_index) pair: every chunk points back to its source
+    document and position. Entitlements are copied from the document so RBAC can be
+    applied at query time.
+    """
+
+    __tablename__ = "chunks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    doc_id: Mapped[str] = mapped_column(String(128), index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    entitlements: Mapped[str] = mapped_column(String(256))
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, future=True)
 
@@ -59,4 +81,7 @@ def make_session_factory(engine: Engine) -> sessionmaker:
 
 
 def init_db(engine: Engine) -> None:
+    # pgvector must exist before create_all builds the vector column.
+    with engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
