@@ -1,3 +1,4 @@
+import { NavigatorTabs } from "@/components/NavigatorTabs";
 import { NavigatorWorkspace } from "@/components/NavigatorWorkspace";
 import { RoleSelect } from "@/components/RoleSelect";
 
@@ -17,6 +18,7 @@ export default function NavigatorPage() {
           New Notebook
         </button>
       </header>
+      <NavigatorTabs />
       <NavigatorWorkspace />
     </div>
   );

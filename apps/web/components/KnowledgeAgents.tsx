@@ -1,0 +1,404 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { useRole } from "@/lib/store";
+import type { AgentInfo, AgentRunResponse } from "@/lib/types";
+
+type Field = {
+  label: string;
+  name: string;
+  type: "text" | "number" | "select";
+  options?: string[];
+  placeholder?: string;
+};
+
+// Per-agent input forms. Unknown agents fall back to a single question field.
+const FORMS: Record<string, Field[]> = {
+  "policy-expense": [
+    { label: "Question", name: "question", type: "text", placeholder: "Can I expense a client dinner?" },
+    { label: "Amount (CAD)", name: "amount", type: "number", placeholder: "1500" },
+  ],
+  "credit-risk": [
+    { label: "Question", name: "question", type: "text", placeholder: "Approve this commercial facility?" },
+    { label: "Risk tier", name: "risk_tier", type: "select", options: ["standard", "elevated", "high"] },
+  ],
+};
+const FALLBACK: Field[] = [{ label: "Question", name: "question", type: "text", placeholder: "Ask the agent..." }];
+
+function fieldsFor(key: string): Field[] {
+  return FORMS[key] ?? FALLBACK;
+}
+
+function initInputs(key: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of fieldsFor(key)) out[f.name] = f.type === "select" ? (f.options?.[0] ?? "") : "";
+  return out;
+}
+
+type RunError = { reasons?: string[]; trace_id?: string };
+
+function TraceChip({ traceId }: { traceId: string }) {
+  if (!traceId) return null;
+  return (
+    <div className="flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2">
+      <span className="text-[10px] font-medium uppercase tracking-[0.5px] text-slate-500">trace</span>
+      <span className="break-all font-mono text-[11px] text-slate-600">{traceId}</span>
+    </div>
+  );
+}
+
+function Citations({ result }: { result: AgentRunResponse }) {
+  if (result.citations.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {result.citations.map((c, j) => (
+        <span
+          key={`${c.doc_id}-${c.chunk_index}`}
+          className="flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 font-mono text-[11px] text-slate-600"
+        >
+          [{j + 1}] {c.doc_id} #chunk{c.chunk_index}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function KnowledgeAgents() {
+  const role = useRole((s) => s.role);
+  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selected, setSelected] = useState("");
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<AgentRunResponse | null>(null);
+  const [runError, setRunError] = useState<RunError | null>(null);
+  const [running, setRunning] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await fetch("/api/agents", { cache: "no-store" });
+        const data = await r.json();
+        if (!alive) return;
+        if (!r.ok || !Array.isArray(data)) {
+          setLoadError("Could not load agents. Is the Navigator service running?");
+          setAgents([]);
+          return;
+        }
+        setAgents(data as AgentInfo[]);
+        if (data.length > 0) {
+          setSelected(data[0].key);
+          setInputs(initInputs(data[0].key));
+        }
+      } catch {
+        if (alive) {
+          setLoadError("Could not reach the Navigator service. Is the local stack running?");
+          setAgents([]);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  function pick(key: string) {
+    setSelected(key);
+    setInputs(initInputs(key));
+    setResult(null);
+    setRunError(null);
+    setNote("");
+  }
+
+  async function run() {
+    if (!selected || busy) return;
+    setBusy(true);
+    setRunning(true);
+    setResult(null);
+    setRunError(null);
+    setNote("");
+    try {
+      const r = await fetch(`/api/agents/${selected}/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ roles: [role], agent_id: "navigator-ui", inputs }),
+      });
+      const data = await r.json();
+      if (!r.ok) setRunError((data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] });
+      else setResult(data as AgentRunResponse);
+    } catch {
+      setRunError({ reasons: ["Could not reach the Navigator service. Is the local stack running?"] });
+    } finally {
+      setBusy(false);
+      setRunning(false);
+    }
+  }
+
+  async function decide(action: "approve" | "reject" | "override") {
+    if (!result || busy) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/agents/${result.agent_key}/resume`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ thread_id: result.thread_id, decision: { action, note } }),
+      });
+      const data = await r.json();
+      if (!r.ok) setRunError((data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] });
+      else setResult(data as AgentRunResponse);
+    } catch {
+      setRunError({ reasons: ["Could not reach the Navigator service."] });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selectedAgent = agents?.find((a) => a.key === selected) ?? null;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      {/* Agent picker + run form */}
+      <aside className="flex w-full flex-shrink-0 flex-col gap-4 border-b border-slate-200 bg-[#FAFBFC] p-5 lg:w-80 lg:border-b-0 lg:border-r lg:overflow-y-auto">
+        <div>
+          <h2 className="text-[13px] font-semibold text-slate-900">Knowledge Agents</h2>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Grounded in Harbour, routed through Lighthouse, with a human sign-off on anything consequential.
+          </p>
+        </div>
+
+        {agents === null && <div className="h-20 animate-pulse rounded-md bg-slate-100" />}
+
+        {agents && agents.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {agents.map((a) => {
+              const active = a.key === selected;
+              return (
+                <button
+                  key={a.key}
+                  onClick={() => pick(a.key)}
+                  aria-pressed={active}
+                  className={`rounded-md border px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    active ? "border-indigo-600 bg-indigo-50" : "border-slate-200 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-[13px] font-semibold text-slate-900">{a.name}</div>
+                  <div className="mt-0.5 text-[11px] leading-relaxed text-slate-500">{a.description}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {a.roles.map((rl) => (
+                      <span key={rl} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                        {rl}
+                      </span>
+                    ))}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {agents && agents.length === 0 && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-800">
+            {loadError ?? "No agents available."}
+          </p>
+        )}
+
+        {selectedAgent && (
+          <form
+            className="flex flex-col gap-3 border-t border-slate-200 pt-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run();
+            }}
+          >
+            {fieldsFor(selected).map((f) => (
+              <div key={f.name} className="flex flex-col gap-1">
+                <label htmlFor={`f-${f.name}`} className="text-[11px] font-medium text-slate-600">
+                  {f.label}
+                </label>
+                {f.type === "select" ? (
+                  <select
+                    id={`f-${f.name}`}
+                    value={inputs[f.name] ?? ""}
+                    onChange={(e) => setInputs((v) => ({ ...v, [f.name]: e.target.value }))}
+                    className="rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {f.options?.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id={`f-${f.name}`}
+                    type={f.type}
+                    inputMode={f.type === "number" ? "decimal" : undefined}
+                    value={inputs[f.name] ?? ""}
+                    placeholder={f.placeholder}
+                    onChange={(e) => setInputs((v) => ({ ...v, [f.name]: e.target.value }))}
+                    className="rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  />
+                )}
+              </div>
+            ))}
+            <button
+              type="submit"
+              disabled={busy}
+              className="mt-1 rounded-md bg-blue-600 px-3.5 py-2.5 text-[13px] font-medium text-white hover:bg-blue-800 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
+            >
+              {running ? "Running..." : "Run agent"}
+            </button>
+            <p className="text-[11px] text-slate-400">Acting as {role}. Your role sets what Harbour will return.</p>
+          </form>
+        )}
+      </aside>
+
+      {/* Run result */}
+      <section className="flex min-w-0 flex-1 flex-col gap-5 p-6 lg:overflow-y-auto">
+        {!result && !runError && !running && (
+          <div className="m-auto max-w-sm text-center">
+            <p className="text-sm text-slate-500">
+              Pick an agent and run it. If a decision crosses policy, the run pauses here for your approval before
+              it finalizes.
+            </p>
+          </div>
+        )}
+
+        {running && (
+          <div className="flex flex-col gap-3">
+            <div className="h-5 w-40 animate-pulse rounded bg-slate-100" />
+            <div className="h-24 animate-pulse rounded-lg bg-slate-100" />
+          </div>
+        )}
+
+        {runError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 p-5">
+            <div className="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#B91C1C" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" />
+                <path d="M8 5v3.5M8 11h.01" />
+              </svg>
+              <span className="text-sm font-semibold text-red-700">Halted by the control plane</span>
+            </div>
+            <ul className="mt-2 list-inside list-disc text-[13px] text-red-700">
+              {(runError.reasons ?? ["Request failed."]).map((reason, i) => (
+                <li key={i}>{reason}</li>
+              ))}
+            </ul>
+            {runError.trace_id && (
+              <div className="mt-3">
+                <TraceChip traceId={runError.trace_id} />
+              </div>
+            )}
+          </div>
+        )}
+
+        {result && result.status === "awaiting_human" && (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-5">
+              <div className="flex items-center gap-2">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#B45309" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 2l6 2.5v4.5c0 3.87-2.63 6.56-6 7.88C5.63 15.56 3 12.87 3 9V4.5L9 2z" />
+                </svg>
+                <span className="text-sm font-semibold text-amber-800">Human review required</span>
+              </div>
+              <p className="mt-2 text-[13px] text-amber-800">
+                {(result.review?.prompt as string) ?? "Approve, reject, or override before this is acted on."}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">
+                Agent assessment
+              </div>
+              <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-800">{result.assessment}</p>
+              <div className="mt-3">
+                <Citations result={result} />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <label htmlFor="review-note" className="text-[11px] font-medium text-slate-600">
+                Reviewer note (optional)
+              </label>
+              <textarea
+                id="review-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="Add context for the audit trail..."
+                className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              />
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  onClick={() => decide("approve")}
+                  disabled={busy}
+                  className="rounded-md bg-green-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-green-800 focus-visible:ring-2 focus-visible:ring-green-600 disabled:opacity-40"
+                >
+                  Approve
+                </button>
+                <button
+                  onClick={() => decide("reject")}
+                  disabled={busy}
+                  className="rounded-md bg-red-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-red-800 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-40"
+                >
+                  Reject
+                </button>
+                <button
+                  onClick={() => decide("override")}
+                  disabled={busy}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
+                >
+                  Override
+                </button>
+              </div>
+            </div>
+            <TraceChip traceId={result.trace_id} />
+          </div>
+        )}
+
+        {result && result.status !== "awaiting_human" && (
+          <div className="flex flex-col gap-4">
+            <div
+              className={`rounded-lg border p-5 ${
+                result.grounded ? "border-slate-200 bg-white" : "border-amber-200 bg-amber-50"
+              }`}
+            >
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                {result.grounded ? (
+                  <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">Grounded</span>
+                ) : (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                    No entitled sources
+                  </span>
+                )}
+                {result.decision && (
+                  <span
+                    className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
+                      result.decision.action === "reject"
+                        ? "bg-red-50 text-red-600"
+                        : "bg-emerald-50 text-emerald-600"
+                    }`}
+                  >
+                    {result.decision.action === "reject" ? "Rejected" : result.decision.action === "override" ? "Overridden" : "Approved"} by reviewer
+                  </span>
+                )}
+                {result.model_id && (
+                  <span className="font-mono text-[10px] text-slate-400">{result.model_id}</span>
+                )}
+              </div>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{result.answer}</p>
+              <div className="mt-3">
+                <Citations result={result} />
+              </div>
+            </div>
+            <TraceChip traceId={result.trace_id} />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
