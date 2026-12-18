@@ -6,12 +6,17 @@ Build with create_app(). Run as a server with:
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI, HTTPException
 from northstar_contracts import AskRequest, AskResponse
 
 from .clients import HarbourClient, InferenceGateway, LighthouseClient, LighthouseError, RetrievalClient
 from .config import Settings, get_settings
 from .pipeline import run_ask
+from .telemetry import setup_telemetry
+
+logger = logging.getLogger("navigator.api")
 
 
 def create_app(
@@ -25,6 +30,7 @@ def create_app(
     inference = inference or LighthouseClient(settings.lighthouse_base_url)
 
     app = FastAPI(title="Navigator Engine")
+    setup_telemetry(app, "navigator-engine")
 
     @app.get("/health")
     def health() -> dict:
@@ -33,7 +39,9 @@ def create_app(
     @app.post("/v1/ask", response_model=AskResponse)
     def ask(req: AskRequest) -> AskResponse:
         try:
-            return run_ask(req, retrieval, inference)
+            resp = run_ask(req, retrieval, inference)
+            logger.info("ask resolved: grounded=%s model=%s", resp.grounded, resp.model_id)
+            return resp
         except LighthouseError as e:
             # Surface the control-plane decision (kill switch, guardrail) with its trace_id.
             raise HTTPException(

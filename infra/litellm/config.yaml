@@ -18,6 +18,10 @@ litellm_settings:
   drop_params: true
   # Token Economics idea: cheap extraction to gpt-4o-mini, deep analysis to gpt-4o.
   # The routing policy itself is enforced in lighthouse-control (T-004); here we just register models.
+  # Langfuse tracing for every model call (T-008). Off until the proxy has the Langfuse keys in its
+  # environment (LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, optionally LANGFUSE_HOST). Lighthouse already
+  # sends the trace_id as request metadata, so each generation lines up with the pillar trace. Uncomment:
+  # success_callback: ["langfuse"]
 
 general_settings:
   telemetry: false

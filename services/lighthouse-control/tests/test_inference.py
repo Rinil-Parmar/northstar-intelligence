@@ -9,7 +9,7 @@ class FakeLiteLLM:
     def __init__(self) -> None:
         self.calls = 0
 
-    def complete(self, model: str, prompt: str) -> dict:
+    def complete(self, model: str, prompt: str, metadata: dict | None = None) -> dict:
         self.calls += 1
         return {"content": f"[{model}] grounded answer", "model": model, "tokens": 50}
 

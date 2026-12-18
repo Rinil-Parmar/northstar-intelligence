@@ -6,6 +6,7 @@ Build with create_app(). Run as a server with:
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import FastAPI, HTTPException
@@ -20,7 +21,10 @@ from .index import index_document, search
 from .pii import detect, mask
 from .quality import run_quality_gates
 from .rbac import can_access, validate_entitlements
+from .telemetry import current_trace_id, setup_telemetry
 from .vault import Vault
+
+logger = logging.getLogger("harbour.api")
 
 
 class IngestRequest(BaseModel):
@@ -60,6 +64,7 @@ def create_app(
 
     vault = Vault(session_factory, settings.vault_encryption_key)
     app = FastAPI(title="Harbour Data Service")
+    setup_telemetry(app, "harbour-data")
 
     @app.get("/health")
     def health() -> dict:
@@ -67,7 +72,7 @@ def create_app(
 
     @app.post("/ingest")
     def ingest(req: IngestRequest) -> dict:
-        trace_id = str(uuid.uuid4())
+        trace_id = current_trace_id() or str(uuid.uuid4())
         result, doc = run_quality_gates(
             req.model_dump(), session_factory, settings.freshness_max_age_days
         )
@@ -138,6 +143,7 @@ def create_app(
         hits = search(
             session_factory, embed_client, query=req.query, roles=req.roles, top_k=req.top_k
         )
+        logger.info("search resolved: roles=%s hits=%s", req.roles, len(hits))
         return {
             "hits": [
                 {
