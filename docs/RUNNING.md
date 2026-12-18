@@ -48,17 +48,25 @@ never commit it.
 ## 2. Start the infra
 
 ```
-make up          # or: docker compose up -d
-make ps          # watch until postgres, redis, and litellm are healthy
+docker compose up -d     # Postgres (pgvector), Redis, LiteLLM proxy on 4000
+docker compose ps        # watch until all three are healthy
 ```
 
-This brings up Postgres (pgvector), Redis, and the LiteLLM proxy on 4000. `make logs` tails them;
-`make down` stops them.
+`docker compose logs -f` tails them; `docker compose down` stops them. (If you have `make` installed,
+the Makefile wraps these as `make up`, `make ps`, `make logs`, `make down` - but `make` is optional.)
 
 ## 3. Run the three pillar services
 
-Each service runs with `uv`, reads the root `.env`, and puts its `src` on the path. Run each in its own
-terminal from the repo root.
+**One command (recommended).** From the repo root, this starts the infra and all three services together,
+and stops the services on Ctrl+C:
+
+```
+bash scripts/dev.sh        # Git Bash / macOS / Linux
+./scripts/dev.ps1          # PowerShell (opens each service in its own window)
+```
+
+To run them individually instead, each uses `uv`, reads the root `.env`, and puts its `src` on the path.
+Run each in its own terminal from the repo root.
 
 Harbour (data) on 8001:
 ```

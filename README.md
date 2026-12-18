@@ -37,8 +37,8 @@ auditable `trace_id` running end to end.
 
 ## Run it locally
 Full run-and-test instructions are in [docs/RUNNING.md](docs/RUNNING.md). The short version: copy
-`.env.example` to `.env` and fill the keys, `make up` for the infra, run the three services with `uv`,
-then `corepack pnpm --filter web dev` for the web app on http://localhost:3000.
+`.env.example` to `.env` and fill the keys, then `bash scripts/dev.sh` to bring up the infra and all
+three services at once, and `corepack pnpm --filter web dev` for the web app on http://localhost:3000.
 
 ## Working in this repo (two-agent team)
 I'm the Tech Lead. Claude Code and Codex are my two coding agents, and they build under a file-based
