@@ -111,6 +111,7 @@ permanent "builder" or permanent "reviewer".
 - Never commit secrets, `.env` files, or real PII. Synthetic Canadian SINs and data only.
 - Every API endpoint or agent step emits structured logging with a `trace_id`.
 - Every new agent or endpoint satisfies `.agents/skills/osfi-e23-check/` (immutable audit log + kill-switch respect).
+- Every change under `apps/web/` satisfies `.agents/skills/ui-engineering/` (architecture, design tokens, WCAG 2.2 AA, and the NorthStar visual language).
 
 ### Writing & docs style (enforced)
 - Write everything (READMEs, docs, comments, commit messages, PR text) in my voice as the Tech Lead:
