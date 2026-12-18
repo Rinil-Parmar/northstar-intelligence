@@ -138,3 +138,19 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-18 yes (UI approved by me; merge pending)
 - Next recommended task: Codex audits this UI and owns T-014 (UI review and polish). Claude moves to a
   backend task, T-008 (observability: one trace_id across all pillars) or T-009 (evals CI gate).
+
+## [T-009] Evals CI gate: golden suite + adversarial
+- Agent: claude
+- Branch: `feat/T-009-evals-gate` (merged PR #11)
+- What changed: added `evals/` as the CI quality and safety gate. A deterministic governance gate
+  (`tests/test_governance.py`, 74 checks, no network or key) asserts every golden banking case stays
+  grounded and cites its sources, an un-entitled caller is refused without a model call, and every
+  adversarial case is blocked (injection), quarantined (poisoning), or blocked on PII in output, using
+  the real `run_ask` and the real CISO guardrails (loaded standalone so the heavy Lighthouse package is
+  not imported). A key-gated DeepEval faithfulness and answer-relevancy eval (`tests/test_faithfulness.py`)
+  enforces the 0.85 threshold where OPENAI_API_KEY, the `judged` group, and a LiteLLM proxy are present.
+  New `llm-eval-gate` CI job runs it; datasets in `evals/datasets/*.yaml`.
+- How to test: `cd evals && uv run pytest -q` gives 74 passed, 3 skipped.
+- Verified: 2026-12-18 yes (merged)
+- Next recommended task: T-011 (Knowledge Agents). Switch `llm-eval-gate` on as a required check in the
+  `main` ruleset now that it is green.
