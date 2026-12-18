@@ -18,7 +18,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-008 | Observability: OpenTelemetry + Langfuse, one trace_id across all pillars | Core | claude | DONE | `feat/T-008-observability` (merged #10) | - | T-007 |
 | T-009 | Evals CI gate: golden banking Q&A + injection/poisoning (DeepEval/RAGAS) | Core | claude | DONE | `feat/T-009-evals-gate` (merged #11) | - | T-007 |
 | T-010 | Navigator Create (decks) + Pages (Draft -> Reviewed -> Approved HITL) | Navigator | unassigned | TODO | - | `apps/web/`, `services/navigator-engine/` | T-005, T-007 |
-| T-011 | Knowledge Agents (Policy & Expense, Credit Risk) grounded in Harbour | Navigator | claude | IN_PROGRESS | `feat/T-011-knowledge-agents` | `services/navigator-engine/` | T-007 |
+| T-011 | Knowledge Agents (Policy & Expense, Credit Risk) grounded in Harbour | Navigator | claude | DONE | `feat/T-011-knowledge-agents` (merged #12) | - | T-007 |
 | T-012 | Fix: LiteLLM proxy master-key boot, healthcheck, pin main-stable | Infra | claude | DONE | `fix/litellm-master-key` (merged #6) | - | T-002 |
 | T-013 | UI engineering skill + NorthStar visual language (colors, a11y, architecture) | Docs/UI | claude | DONE | `chore/ui-engineering-skill` (merged #8) | - | - |
 | T-014 | UI review and polish: audit T-005 (Navigator/Harbour/Lighthouse), a11y + keyboard + responsive + visual polish; data stays static but ready for live backend wiring | Navigator | codex | TODO | `fix/T-014-ui-polish` (codex creates) | `apps/web/` | T-005 |

@@ -154,3 +154,22 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-18 yes (merged)
 - Next recommended task: T-011 (Knowledge Agents). Switch `llm-eval-gate` on as a required check in the
   `main` ruleset now that it is green.
+
+## [T-011] Knowledge Agents with Human-in-the-Loop interrupt
+- Agent: claude
+- Branch: `feat/T-011-knowledge-agents` (merged PR #12)
+- What changed: two Knowledge Agents (Policy & Expense, Credit Risk) as configs of one governed
+  LangGraph graph under `services/navigator-engine/src/navigator_engine/agents/`. Every reasoning step
+  composes the closed loop (`run_ask`: Harbour retrieve, then Lighthouse infer), so RBAC, the CISO
+  guardrails, the kill switch, the trace_id, and the eval gate all extend to agent runs. A flagged
+  decision (expense over limit, elevated credit risk) pauses at a LangGraph `interrupt()` node; the run
+  checkpoints and resumes only when a person approves, rejects, or overrides. An un-entitled caller is
+  refused with no model call; the kill switch halts a run. New endpoints: `GET /v1/agents`,
+  `POST /v1/agents/{key}/run`, `POST /v1/agents/{key}/resume`. Agent API types are local to Navigator
+  (intra-pillar); in-memory checkpointer (Postgres-backed in production). `navigator_engine/__init__.py`
+  was made lazy so importing the closed loop does not pull LangGraph into the LangGraph-free eval suite.
+- How to test: `cd services/navigator-engine && uv run pytest -q` gives 13 passed, 1 skipped; the two
+  tests to watch are the approve and reject paths in `tests/test_agents.py`.
+- Verified: 2026-12-18 yes (merged)
+- Next recommended task: T-010 (Navigator Create + Pages) and the UI integration pass that binds the
+  static panels, incl. the agent run/resume flow, to live backend data. Both are Codex/UI lane.
