@@ -19,6 +19,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-009 | Evals CI gate: golden banking Q&A + injection/poisoning (DeepEval/RAGAS) | Core | unassigned | TODO | - | `evals/`, `.github/workflows/` | T-007 |
 | T-010 | Navigator Create (decks) + Pages (Draft -> Reviewed -> Approved HITL) | Navigator | unassigned | TODO | - | `apps/web/`, `services/navigator-engine/` | T-005, T-007 |
 | T-011 | Knowledge Agents (Policy & Expense, Credit Risk) grounded in Harbour | Navigator | unassigned | TODO | - | `services/navigator-engine/` | T-007 |
+| T-012 | Fix: LiteLLM proxy master-key boot, healthcheck, pin main-stable | Infra | claude | IN_PROGRESS | `fix/litellm-master-key` | `docker-compose.yml`, `infra/litellm/`, `.env.example`, service configs | T-002 |
 
 > Parallelism note: once T-002 is verified, T-003, T-004, and T-005 have non-overlapping `Locked Paths`,
 > so Claude and Codex can run them in parallel, each in its own `git worktree`, as long as neither

@@ -4,16 +4,20 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
     database_url: str = "postgresql+psycopg://northstar:northstar@localhost:5432/northstar"
     redis_url: str = "redis://localhost:6379/0"
     litellm_base_url: str = "http://localhost:4000"
-    litellm_api_key: str = ""
+    # Authenticate to the proxy with the master key; LITELLM_API_KEY overrides it if set.
+    litellm_api_key: str = Field(
+        default="", validation_alias=AliasChoices("LITELLM_API_KEY", "LITELLM_MASTER_KEY")
+    )
 
 
 @lru_cache

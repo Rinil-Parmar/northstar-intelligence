@@ -21,3 +21,5 @@ litellm_settings:
 
 general_settings:
   telemetry: false
+  # The proxy authenticates every call with this key; it also refuses to boot without one.
+  master_key: os.environ/LITELLM_MASTER_KEY
