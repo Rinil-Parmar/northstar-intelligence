@@ -8,6 +8,12 @@
     "node": ">=20"
   },
   "scripts": {
-    "lint": "echo \"no web packages yet (added in T-005)\""
+    "typecheck": "pnpm --filter web typecheck",
+    "build": "pnpm --filter web build"
+  },
+  "pnpm": {
+    "overrides": {
+      "undici-types": "6.19.2"
+    }
   }
 }

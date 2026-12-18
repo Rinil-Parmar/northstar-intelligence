@@ -12,7 +12,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-002 | Local infra (`docker-compose`: pgvector, Redis, LiteLLM) + CI gates | Core | claude | DONE | `feat/T-002-local-infra-ci` (merged #2) | - | T-001 |
 | T-003 | Harbour ingestion + enterprise PII vault (SIN, card, account; Postgres) | Harbour | claude | DONE | `feat/T-003-harbour-pii` (merged #3) | - | T-002 |
 | T-004 | Lighthouse: Redis kill switch, CISO guardrails, token router, E-23 registry | Lighthouse | claude | DONE | `feat/T-004-lighthouse-killswitch` (merged #4) | - | T-002 |
-| T-005 | Unified 3-pillar Next.js shell (`Navigator \| Harbour \| Lighthouse`) | Navigator | unassigned | TODO | - | `apps/web/` | T-001 |
+| T-005 | Unified 3-pillar Next.js shell (`Navigator \| Harbour \| Lighthouse`) | Navigator | claude | IN_PROGRESS | `feat/T-005-web-shell` | `apps/web/`, root `package.json`, `.github/workflows/` | T-001 |
 | T-006 | Harbour hybrid index + lineage (chunking, embeddings via LiteLLM, pgvector + ts_rank) | Harbour | claude | DONE | `feat/T-006-harbour-hybrid-index` (merged #5) | - | T-003 |
 | T-007 | Navigator closed-loop RAG: Harbour retrieve -> Lighthouse -> cited answer + trace_id | Navigator | claude | DONE | `feat/T-007-closed-loop` (merged #7) | - | T-004, T-006 |
 | T-008 | Observability: OpenTelemetry + Langfuse, one trace_id across all pillars | Core | unassigned | TODO | - | `services/`, `infra/` | T-007 |
@@ -20,7 +20,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-010 | Navigator Create (decks) + Pages (Draft -> Reviewed -> Approved HITL) | Navigator | unassigned | TODO | - | `apps/web/`, `services/navigator-engine/` | T-005, T-007 |
 | T-011 | Knowledge Agents (Policy & Expense, Credit Risk) grounded in Harbour | Navigator | unassigned | TODO | - | `services/navigator-engine/` | T-007 |
 | T-012 | Fix: LiteLLM proxy master-key boot, healthcheck, pin main-stable | Infra | claude | DONE | `fix/litellm-master-key` (merged #6) | - | T-002 |
-| T-013 | UI engineering skill + NorthStar visual language (colors, a11y, architecture) | Docs/UI | claude | IN_PROGRESS | `chore/ui-engineering-skill` | `.agents/skills/ui-engineering/`, `AGENTS.md` | - |
+| T-013 | UI engineering skill + NorthStar visual language (colors, a11y, architecture) | Docs/UI | claude | DONE | `chore/ui-engineering-skill` (merged #8) | - | - |
 
 > Parallelism note: once T-002 is verified, T-003, T-004, and T-005 have non-overlapping `Locked Paths`,
 > so Claude and Codex can run them in parallel, each in its own `git worktree`, as long as neither
