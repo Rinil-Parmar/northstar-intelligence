@@ -83,3 +83,26 @@ entries. Each agent reads the latest 2 entries at session startup.
 - How to test: `cd services/lighthouse-control && uv run pytest -q` (Postgres only; Redis and model faked).
 - Verified: 2026-12-17 yes (merged)
 - Next recommended task: T-006 (hybrid index), then T-007 (closed-loop RAG).
+
+## [T-006] Harbour hybrid index and lineage
+- Agent: claude
+- Branch: `feat/T-006-harbour-hybrid-index` (merged via PR #5)
+- What changed: `/ingest` now chunks and embeds masked content via LiteLLM into pgvector; `/search` runs
+  hybrid retrieval (pgvector cosine + Postgres ts_rank, RRF-fused), RBAC-filtered, with doc_id/chunk_index
+  lineage. New chunks table + vector extension. 17 mocked tests + an optional live test. ADR-003 records
+  the ts_rank vs BM25 trade-off.
+- How to test: `cd services/harbour-data && uv run pytest -q` (Postgres; embeddings mocked).
+- Verified: 2026-12-17 yes (merged)
+- Next recommended task: T-012 (litellm fix), then T-007 (closed-loop RAG).
+
+## [T-012] Fix: LiteLLM proxy master-key boot
+- Agent: claude
+- Branch: `fix/litellm-master-key` (merged via PR #6)
+- What changed: litellm refused to boot without a master key, so the proxy never served. Required
+  LITELLM_MASTER_KEY in docker-compose + config.yaml general_settings; pillars read it via a
+  LITELLM_API_KEY/LITELLM_MASTER_KEY alias (one var authenticates the egress). Added a /health/readiness
+  healthcheck with start_period and pinned the image to main-stable. Verified live: readiness 200 and the
+  T-006 live embedding test passes through the proxy.
+- How to test: set LITELLM_MASTER_KEY in .env, `docker compose up -d --wait`, curl /health/readiness.
+- Verified: 2026-12-18 yes (merged)
+- Next recommended task: T-007 (closed-loop RAG).

@@ -1,7 +1,22 @@
 # packages/contracts - Shared Cross-Pillar Contracts
 
-Typed request/response schemas for every cross-pillar call (e.g. Lighthouse inference, Harbour
-retrieval). Pillars depend on these contracts, **not** on each other's internal modules.
+Typed request/response schemas for every cross-pillar call. Pillars depend on these contracts, **not**
+on each other's internal modules. Published as the `northstar_contracts` Python package and consumed via
+a uv path dependency.
 
-This is a **shared root** path: per `AGENTS.md` §4 it may not be edited while another task is
-`IN_PROGRESS`. Contract schemas land in T-002. **No code yet.**
+## Schemas (T-007)
+- `harbour`: `SearchRequest`, `SearchHit`, `SearchResponse` (Harbour `POST /search`).
+- `lighthouse`: `InferenceRequest`, `InferenceResponse` (Lighthouse `POST /v1/inference`).
+- `navigator`: `AskRequest`, `Citation`, `AskResponse` (Navigator `POST /v1/ask`, the closed loop).
+
+This is a **shared root** path: per `AGENTS.md` section 4 it may not be edited while another task is
+`IN_PROGRESS`.
+
+## Use it from a service
+```toml
+# in the service's pyproject.toml
+dependencies = ["northstar-contracts"]
+
+[tool.uv.sources]
+northstar-contracts = { path = "../../packages/contracts", editable = true }
+```

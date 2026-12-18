@@ -45,6 +45,9 @@ jobs:
       - name: Lighthouse tests (pytest)
         working-directory: services/lighthouse-control
         run: uv run pytest -q
+      - name: Navigator tests (pytest)
+        working-directory: services/navigator-engine
+        run: uv run pytest -q
 
   security-scan:
     name: security-scan
