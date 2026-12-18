@@ -59,3 +59,15 @@ entries. Each agent reads the latest 2 entries at session startup.
 - How to test: `make up` locally; CI was green on PR #2.
 - Verified: 2026-12-16 yes (merged)
 - Next recommended task: T-003 (Harbour enterprise PII vault), then T-006 (hybrid index).
+
+## [T-003] Harbour enterprise PII vault and ingestion
+- Agent: claude
+- Branch: `feat/T-003-harbour-pii` (merged via PR #3)
+- What changed: `services/harbour-data/` FastAPI service. Presidio recognizers for Canadian SIN (Luhn),
+  credit card (Luhn), and bank account; reversible vault with deterministic HMAC tokens and Fernet
+  encryption at rest in Postgres; quality gates (schema, freshness, duplicate); RBAC entitlements;
+  append-only audit log; `/ingest` and entitlement-checked `/detokenize`. 13 pytest tests; CI runs them
+  against a Postgres service. Added uv and pnpm supply-chain cooldowns to pass Semgrep.
+- How to test: `cd services/harbour-data && uv run pytest -q` (needs Postgres; use a free port if 5432 is taken).
+- Verified: 2026-12-16 yes (merged)
+- Next recommended task: T-004 (Lighthouse control plane), then T-006 (hybrid index) and T-007 (closed loop).

@@ -1,7 +1,25 @@
 # services/lighthouse-control - Lighthouse (Control Plane)
 
-AI delivery & control plane: CISO guardrails (LLM-Guard, OPA), Redis **agent kill switch**, Token
-Economics router (LiteLLM), OSFI E-23 model registry, and trace fan-out. **No code yet** (T-004).
+AI delivery and control plane. Every inference passes through here: the Redis agent kill switch, CISO
+guardrails, the Token Economics router, and the OSFI E-23 model registry. Models are called only via
+the LiteLLM proxy, so no pillar ever calls a provider SDK directly. Built with FastAPI, SQLAlchemy
+(Postgres), and redis. Managed with uv.
 
-All Navigator inference routes through here. Every request is guarded, budgeted, kill-switch-checked,
-and E-23 audit-logged (`trace_id`, `model_id`, `pii_redacted_count`, `policy_decision`).
+## What T-004 ships
+- Redis agent kill switch: trip, reset, and a sub-millisecond check before any inference.
+- Rule-based CISO guardrails: prompt-injection block, data-poisoning quarantine, PII counting.
+- Token Economics router: cheap model for extraction, frontier model for analysis, with a cost estimate.
+- OSFI E-23 model registry (owner, risk tier, purpose) and an append-only audit log.
+- FastAPI: `/v1/inference`, `/v1/killswitch/{agent_id}`, `/v1/registry`, `/health`.
+
+## Run the tests
+Needs Postgres; Redis and the model are faked, so no Redis or OpenAI key is required.
+```bash
+export DATABASE_URL=postgresql+psycopg://northstar:northstar@localhost:5432/northstar
+uv run pytest -q
+```
+
+## Run the service
+```bash
+uv run uvicorn lighthouse_control.api:create_app --factory --port 8002
+```
