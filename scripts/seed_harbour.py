@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Seed Harbour with a synthetic Canadian banking dataset, through the real ingestion pipeline.
 
 Every document goes through Harbour's `/ingest`, so it gets the full governed treatment: quality
@@ -44,7 +43,8 @@ def _post_ingest(doc: dict) -> tuple[str, str]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        # URL is the operator-provided HARBOUR_URL, scheme-checked in main() to http(s) only.
+        with urllib.request.urlopen(req, timeout=60) as resp:  # nosemgrep
             payload = json.loads(resp.read())
         return "seeded", f"{payload['pii_redacted_count']} PII masked, {payload['chunks_indexed']} chunks"
     except urllib.error.HTTPError as e:
@@ -57,6 +57,9 @@ def _post_ingest(doc: dict) -> tuple[str, str]:
 
 
 def main() -> int:
+    if not HARBOUR_URL.startswith(("http://", "https://")):
+        print(f"HARBOUR_URL must be an http(s) URL, got: {HARBOUR_URL!r}")
+        return 2
     docs = json.loads(DATASETS.read_text(encoding="utf-8"))
     print(f"Seeding {len(docs)} documents into Harbour at {HARBOUR_URL}\n")
     counts = {"seeded": 0, "skipped": 0, "failed": 0}
