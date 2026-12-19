@@ -1,39 +1,58 @@
-# NorthStar Intelligence - Roadmap
+# NorthStar Intelligence - Product Roadmap
 
-The goal is a simple but bank-realistic version of a governed 3-pillar AI platform (Harbour,
-Lighthouse, Navigator), modeled on how Scotia Intelligence works: trusted data in, controlled
-inference in the middle, a grounded employee workspace on top, with Human-in-the-Loop governance and
-one `trace_id` running end to end. Each task is one PR I merge.
+Where the platform stands, and what turns it from a working 3-pillar demo into something I could put
+in front of a bank. The pillar logic is real and tested: Harbour ingests, masks and indexes; Navigator
+runs the closed loop and the Knowledge Agents; Lighthouse enforces the guardrails, the kill switch and
+the registry; one trace_id flows across all three. What is missing is the product around that core: a
+way to get data in, a real identity, a place to run it, and self-serve control.
 
-## Phase 1 - Foundation (done / in progress)
-- T-000 Repo, multi-agent protocol, CI, branch rules. DONE
-- T-001 Lock the stack. DONE
-- T-002 Local stack (Postgres/pgvector, Redis, LiteLLM) + CI security gates. DONE
-- T-003 Harbour: enterprise PII vault, quality gates, RBAC, audit. DONE
-- T-004 Lighthouse: kill switch, guardrails, token router, OSFI E-23 registry. IN PROGRESS
-- T-006 Harbour: hybrid index + lineage (chunking, embeddings via LiteLLM, pgvector + BM25).
+Tasks live on the board (`.agents/BOARD.md`). This file groups them into phases and says why each one
+matters.
 
-## Phase 2 - The closed loop (the core demo)
-- T-007 Navigator engine: a grounded RAG answer. Retrieve RBAC-filtered chunks from Harbour, send the
-  prompt through Lighthouse (kill switch, guardrails, routing), return a cited answer carrying the
-  `trace_id`. This is the money-shot: one trace from ingest to answer.
-- T-008 Observability: OpenTelemetry spans + Langfuse so one `trace_id` is visible across all pillars.
-- T-009 Evals as a CI gate: a small golden banking Q&A set plus injection and poisoning tests
-  (DeepEval/RAGAS); a PR fails if faithfulness drops.
+## What is real today
+- Harbour `/ingest`: quality gates, PII vault (reversible SIN, card and account tokens), chunk and
+  embed, lineage, audit. API only for now.
+- Navigator closed loop plus Knowledge Agents with Human-in-the-Loop interrupts. Returns real answers
+  once a model key and ingested data are present.
+- Lighthouse: CISO guardrails, Redis kill switch, token router, OSFI E-23 registry, audit. Guardrails
+  and agents are defined in code.
+- Observability: one trace_id across the pillars, stamped on every audit row and log line. No trace
+  backend wired yet.
+- UI: all three pillars bound to live backend data (T-015), each panel with an offline fallback.
 
-## Phase 3 - Product surfaces
-- T-005 Unified Next.js shell: Navigator, Harbour, Lighthouse views with role-aware tabs and a live
-  control-plane status pill.
-- T-010 Navigator Create (schema-validated decks) and Pages (Draft -> Reviewed -> Approved HITL sign-off).
-- T-011 Knowledge Agents (Policy and Expense, Credit Risk) grounded strictly in Harbour collections.
+## What is still scaffold
+- No way to get data in through the product: the ingest button is not wired, there are no source
+  connectors, and there is no seed data, so a fresh catalog is empty.
+- No real auth: the entitlement role is a UI toggle, so RBAC is honor-system.
+- Guardrails and agents need a code change and a redeploy to add.
+- No deployment: no Dockerfiles, no migrations, no cloud environment.
+- No persisted notebooks or chats, and no real spend tracking.
 
-## Phase 4 - Differentiators (demo flair, optional)
-- Red-team / chaos panel: inject a SIN, upload a poisoned file, trigger a runaway loop, and watch
-  Harbour quarantine, Lighthouse trip the kill switch, and the trace light up.
-- Token economics replay: re-run a past query on cheap vs frontier models side by side (latency, cost,
-  faithfulness).
-- Policy time-machine: diff a 2025 vs 2026 policy PDF and push an impact memo into Pages for HITL review.
+## Phase 1 - Make it show real content
+- **T-016** Seed data + ingestion UI.
+- **T-017** Observability Trace Explorer.
 
-## Principle
-Keep each pillar honest to real banking controls (RBAC, PII vaulting, model risk and OSFI E-23, HITL,
-audit), but ship the smallest slice that shows each control working end to end.
+Both are small and make the platform demo with real, governed content instead of empty panels. T-017
+also makes the "one trace_id across all pillars" story visible, which is the heart of the pitch.
+
+## Phase 2 - Earn trust (banking credibility)
+- **T-018** Real identity + server-enforced RBAC.
+- **T-021** Token and cost accounting.
+
+Entitlements enforced from a real login, and real spend rather than a placeholder, are the difference
+between a demo and something a CISO would sign off on.
+
+## Phase 3 - Ship it
+- **T-019** Deployment track: Dockerfiles, migrations, one cloud environment.
+
+The step that lets it run somewhere other than my laptop, with a schema that can evolve safely.
+
+## Phase 4 - Self-serve control and a richer workspace
+- **T-020** Control-plane admin: add or change a guardrail or an agent with no code.
+- **T-010** Navigator Create + Pages (already on the board).
+- **T-022** Navigator persistence + streaming.
+- **T-014** UI polish (Codex lane).
+
+## Ongoing
+- **T-023** Hardening: load tests, broader evals, SBOM and dependency audit, and bumping the pinned
+  GitHub Actions off the deprecated Node 20 runner.
