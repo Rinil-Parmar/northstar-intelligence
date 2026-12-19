@@ -22,7 +22,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-012 | Fix: LiteLLM proxy master-key boot, healthcheck, pin main-stable | Infra | claude | DONE | `fix/litellm-master-key` (merged #6) | - | T-002 |
 | T-013 | UI engineering skill + NorthStar visual language (colors, a11y, architecture) | Docs/UI | claude | DONE | `chore/ui-engineering-skill` (merged #8) | - | - |
 | T-014 | UI review and polish: audit T-005 (Navigator/Harbour/Lighthouse), a11y + keyboard + responsive + visual polish; data stays static but ready for live backend wiring | Navigator | codex | TODO | `fix/T-014-ui-polish` (codex creates) | `apps/web/` | T-005 |
-| T-015 | UI backend integration (sliced): bind static panels to live data. Slices A/B merged (#14, #16); Slice C = Harbour catalog + live Dashboard | Navigator | claude | IN_PROGRESS | `feat/T-015c-harbour-dashboard` | `apps/web/`, `services/harbour-data/` | T-007, T-011 |
+| T-015 | UI backend integration (sliced): bind static panels to live data across all three pillars | Navigator | claude | DONE | Slices merged (#14, #16, #17) | - | T-007, T-011 |
 
 > Reviewer rotation: Codex is auditing T-005 and leads UI tasks going forward (T-014, then the
 > Navigator UI in T-010). Claude is the author of T-005 and moves to the next backend task. The author
