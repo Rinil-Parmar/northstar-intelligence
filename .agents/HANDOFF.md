@@ -173,3 +173,29 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-18 yes (merged)
 - Next recommended task: T-010 (Navigator Create + Pages) and the UI integration pass that binds the
   static panels, incl. the agent run/resume flow, to live backend data. Both are Codex/UI lane.
+
+## [T-015] UI to backend integration: live panels across all three pillars
+- Agent: claude
+- Branch: three slices, `feat/T-015a-agents-ui` (#14), `feat/T-015b-lighthouse-live` (#16),
+  `feat/T-015c-harbour-dashboard` (#17); closeout `chore/T-015-closeout`
+- What changed: bound the static UI to live backend data, one pillar per slice.
+  - Slice A (Navigator): Knowledge Agents HITL workspace at `/navigator/agents`, wired to the agent
+    run/resume endpoints with an Approve/Reject/Override card.
+  - Slice B (Lighthouse): control-plane panels live via new read endpoints (`GET /v1/audit`,
+    `/v1/metrics`, `/v1/guardrails`, `GET /v1/killswitch/{agent}`): audit trail, token-economics
+    routing distribution and decision mix, guardrail catalog, and kill-switch state. No fabricated
+    budget figures (per-request tokens/cost are not persisted).
+  - Slice C (Harbour): `GET /catalog` reads datasets and quality stats from the trusted-data tables;
+    the catalog page and the root Dashboard show real numbers across the pillars. Unbacked dashboard
+    tiles were replaced with real metrics; `quality_score` is `null` before anything is graded.
+  Every panel degrades to an offline fallback and shows a plain hyphen when a service is down. The BFF
+  routes under `apps/web/app/api` and the Dashboard server component call the pillars server-side, so
+  the browser never calls a pillar directly.
+- How to test: Lighthouse `cd services/lighthouse-control && uv run --env-file ../../.env pytest` = 19
+  passed; Harbour `cd services/harbour-data && uv run pytest` = 19 passed (needs a valid
+  VAULT_ENCRYPTION_KEY); web `corepack pnpm --filter web typecheck` and `build` pass. Restart
+  `scripts/dev.sh` and open the Dashboard, Harbour, and Lighthouse pages.
+- Verified: 2026-12-19 yes (merged #14, #16, #17)
+- Next recommended task: T-010 (Navigator Create + Pages). Optional follow-ups: persist per-request
+  tokens/cost in the Lighthouse audit log so Token Economics can show real spend; self-host the web
+  fonts; bump the pinned GitHub Actions off the deprecated Node 20 runner.

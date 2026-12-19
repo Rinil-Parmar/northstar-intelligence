@@ -22,7 +22,18 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-012 | Fix: LiteLLM proxy master-key boot, healthcheck, pin main-stable | Infra | claude | DONE | `fix/litellm-master-key` (merged #6) | - | T-002 |
 | T-013 | UI engineering skill + NorthStar visual language (colors, a11y, architecture) | Docs/UI | claude | DONE | `chore/ui-engineering-skill` (merged #8) | - | - |
 | T-014 | UI review and polish: audit T-005 (Navigator/Harbour/Lighthouse), a11y + keyboard + responsive + visual polish; data stays static but ready for live backend wiring | Navigator | codex | TODO | `fix/T-014-ui-polish` (codex creates) | `apps/web/` | T-005 |
-| T-015 | UI backend integration (sliced): bind static panels to live data. Slices A/B merged (#14, #16); Slice C = Harbour catalog + live Dashboard | Navigator | claude | IN_PROGRESS | `feat/T-015c-harbour-dashboard` | `apps/web/`, `services/harbour-data/` | T-007, T-011 |
+| T-015 | UI backend integration (sliced): bind static panels to live data across all three pillars | Navigator | claude | DONE | Slices merged (#14, #16, #17) | - | T-007, T-011 |
+| T-016 | Seed data + wire the Harbour ingestion UI (paste/upload, masked preview, lineage); ship a synthetic banking dataset so the platform demos with real governed content, not an empty catalog | Harbour | unassigned | TODO | - | - | T-006, T-015 |
+| T-017 | Observability Trace Explorer: a tab that reconstructs one trace_id end to end across the Harbour and Lighthouse audit logs, plus a telemetry-status strip; optional OTel collector + Jaeger/Langfuse backend for true span waterfalls | Core | unassigned | TODO | - | - | T-008, T-015 |
+| T-018 | Real identity + server-enforced RBAC: SSO/OIDC login and session, entitlements derived from the signed-in user, replacing the client-side RoleSelect toggle | Core | unassigned | TODO | - | - | T-005 |
+| T-019 | Deployment track: Dockerfiles per service, Alembic migrations (retire create_all), image build and push in CI, one cloud environment with managed Postgres/Redis, secrets, and health/readiness probes | Infra | unassigned | TODO | - | - | T-002 |
+| T-020 | Control-plane admin: config/DB-driven guardrail registry and agent registry with an admin UI to author, version, enable/disable and test, so a new guardrail or agent needs no code change | Lighthouse | unassigned | TODO | - | - | T-004, T-011 |
+| T-021 | Token and cost accounting: persist per-request tokens and cost on the audit log, add budgets and rate limits, so Token Economics shows real spend | Lighthouse | unassigned | TODO | - | - | T-004, T-015 |
+| T-022 | Navigator persistence + streaming: store notebooks and chats, stream model answers token by token | Navigator | unassigned | TODO | - | - | T-007 |
+| T-023 | Hardening: load tests, broader eval coverage, SBOM and dependency audit, and bump the pinned GitHub Actions off the deprecated Node 20 runner | Core | unassigned | TODO | - | - | T-009 |
+
+> Roadmap: T-016 to T-023 take the platform from a working 3-pillar demo to a real product. See
+> `docs/ROADMAP.md` for the phases and why each matters.
 
 > Reviewer rotation: Codex is auditing T-005 and leads UI tasks going forward (T-014, then the
 > Navigator UI in T-010). Claude is the author of T-005 and moves to the next backend task. The author
