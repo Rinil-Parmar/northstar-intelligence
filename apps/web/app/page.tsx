@@ -1,6 +1,24 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { PILLARS } from "@/lib/pillars";
+import type { CatalogResponse, GuardrailsResponse, MetricsResponse } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+async function getJson<T>(url: string): Promise<T | null> {
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) return null;
+    return (await r.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+// Plain hyphen, never a long dash, when a number is not available yet.
+const fmt = (n: number | null | undefined): string => (n === null || n === undefined ? "-" : String(n));
+
 const Arrow = (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M5 3l4 4-4 4" />
@@ -104,7 +122,23 @@ const lineIcon = (stroke: string) => (
   </svg>
 );
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const [catalog, metrics, guardrails] = await Promise.all([
+    getJson<CatalogResponse>(`${PILLARS.harbour}/catalog`),
+    getJson<MetricsResponse>(`${PILLARS.lighthouse}/v1/metrics`),
+    getJson<GuardrailsResponse>(`${PILLARS.lighthouse}/v1/guardrails`),
+  ]);
+
+  const datasets = catalog?.stats.documents ?? null;
+  const chunks = catalog?.stats.chunks ?? null;
+  const piiVault = catalog?.stats.pii_tokens ?? null;
+  const quality = catalog?.stats.quality_score ?? null;
+  const requests = metrics?.total_requests ?? null;
+  const blocked = metrics
+    ? (metrics.by_decision.block ?? 0) + (metrics.by_decision.quarantine ?? 0) + (metrics.by_decision.halt ?? 0)
+    : null;
+  const guardrailCount = guardrails?.guardrails.length ?? null;
+
   return (
     <>
       {/* Top bar */}
@@ -158,10 +192,10 @@ export default function DashboardPage() {
             }
             name="Navigator"
             sub="AI Workspace"
-            status="Active"
+            status={metrics ? "Active" : "Offline"}
             stats={[
-              { value: "12", label: "Notebooks" },
-              { value: "847", label: "Queries today" },
+              { value: fmt(requests), label: "Requests routed" },
+              { value: fmt(datasets), label: "Datasets available" },
             ]}
             linkColor="#2563EB"
             linkLabel="Open workspace"
@@ -178,10 +212,10 @@ export default function DashboardPage() {
             }
             name="Harbour"
             sub="Data Foundation"
-            status="Healthy"
+            status={catalog ? "Healthy" : "Offline"}
             stats={[
-              { value: "23", label: "Datasets" },
-              { value: "99.7%", label: "Quality score" },
+              { value: fmt(datasets), label: "Datasets" },
+              { value: quality === null ? "-" : `${quality}%`, label: "Quality score" },
             ]}
             linkColor="#0D9488"
             linkLabel="View catalog"
@@ -196,10 +230,10 @@ export default function DashboardPage() {
             }
             name="Lighthouse"
             sub="Control Plane"
-            status="Secure"
+            status={metrics || guardrails ? "Secure" : "Offline"}
             stats={[
-              { value: "6", label: "Guardrails" },
-              { value: "0", label: "Blocked today" },
+              { value: fmt(guardrailCount), label: "Guardrails" },
+              { value: fmt(blocked), label: "Blocked" },
             ]}
             linkColor="#D97706"
             linkLabel="Control panel"
@@ -211,7 +245,10 @@ export default function DashboardPage() {
           {/* Recent notebooks */}
           <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-slate-900">Recent Notebooks</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-slate-900">Recent Notebooks</h2>
+                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">sample</span>
+              </div>
               <Link href="/navigator" className="text-xs font-medium">
                 View all
               </Link>
@@ -228,10 +265,10 @@ export default function DashboardPage() {
           <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-6">
             <h2 className="text-[15px] font-semibold text-slate-900">System Health</h2>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(140px,100%),1fr))] gap-3">
-              <StatTile label="Tokens Today" value="24.3K" note="+12% from avg" noteClass="text-emerald-600" />
-              <StatTile label="Queries" value="847" note="99.2% resolved" noteClass="text-emerald-600" />
-              <StatTile label="Uptime" value="99.98%" note="Last 30 days" noteClass="text-slate-500" />
-              <StatTile label="Active Users" value="142" note="of 71,000+" noteClass="text-slate-500" />
+              <StatTile label="Datasets" value={fmt(datasets)} note="trusted catalog" noteClass="text-slate-500" />
+              <StatTile label="Chunks Indexed" value={fmt(chunks)} note="retrievable" noteClass="text-slate-500" />
+              <StatTile label="Requests" value={fmt(requests)} note="routed via Lighthouse" noteClass="text-slate-500" />
+              <StatTile label="PII Vaulted" value={fmt(piiVault)} note="reversible tokens" noteClass="text-emerald-600" />
             </div>
             <div className="mt-1 flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2.5">
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">

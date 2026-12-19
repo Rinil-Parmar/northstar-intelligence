@@ -96,8 +96,34 @@ export interface GuardrailInfo {
   entities?: string[];
 }
 
+export interface GuardrailsResponse {
+  guardrails: GuardrailInfo[];
+}
+
 export interface KillSwitchState {
   agent_id: string;
   tripped: boolean;
   reason: string | null;
+}
+
+// Harbour catalog (T-015 Slice C). Read straight back from the trusted-data tables.
+export interface Dataset {
+  doc_id: string;
+  chunks: number;
+  entitlements: string[];
+  created_at: string | null;
+}
+
+export interface CatalogStats {
+  documents: number;
+  chunks: number;
+  pii_tokens: number;
+  ingest_allow: number;
+  ingest_reject: number;
+  quality_score: number | null;
+}
+
+export interface CatalogResponse {
+  datasets: Dataset[];
+  stats: CatalogStats;
 }
