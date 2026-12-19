@@ -13,14 +13,15 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
-from .audit import record_audit
+from .audit import audit_metrics, list_audit, record_audit
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
+from .guardrails import catalog as guardrail_catalog
 from .guardrails import scan_input, scan_output
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient
 from .registry import list_models, seed_defaults
-from .router import choose_model, estimate_cost
+from .router import COST_RATES, TASK_ROUTES, choose_model, estimate_cost
 from .telemetry import current_trace_id, setup_telemetry
 
 logger = logging.getLogger("lighthouse.api")
@@ -151,5 +152,28 @@ def create_app(
     @app.get("/v1/registry")
     def registry() -> dict:
         return {"models": list_models(session_factory)}
+
+    @app.get("/v1/audit")
+    def audit_trail(limit: int = 20) -> dict:
+        return {"entries": list_audit(session_factory, min(max(limit, 1), 100))}
+
+    @app.get("/v1/metrics")
+    def metrics() -> dict:
+        m = audit_metrics(session_factory)
+        m["cost_rates"] = COST_RATES
+        m["routes"] = TASK_ROUTES
+        return m
+
+    @app.get("/v1/guardrails")
+    def guardrails() -> dict:
+        return {"guardrails": guardrail_catalog()}
+
+    @app.get("/v1/killswitch/{agent_id}")
+    def killswitch_state(agent_id: str) -> dict:
+        return {
+            "agent_id": agent_id,
+            "tripped": killswitch.is_tripped(agent_id),
+            "reason": killswitch.reason(agent_id),
+        }
 
     return app

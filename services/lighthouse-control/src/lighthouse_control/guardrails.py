@@ -59,3 +59,28 @@ def scan_output(text: str) -> GuardrailResult:
     if count > 0:
         return GuardrailResult("block", ["raw PII present in model output"], count)
     return GuardrailResult("allow", [], 0)
+
+
+def catalog() -> list[dict]:
+    """The real guardrail catalog, derived from the rules this module enforces."""
+    return [
+        {
+            "name": "Prompt injection guard",
+            "stage": "input",
+            "action": "block",
+            "rules": len(_INJECTION),
+        },
+        {
+            "name": "Data-poisoning guard",
+            "stage": "input",
+            "action": "quarantine",
+            "rules": len(_POISON),
+        },
+        {
+            "name": "PII output filter",
+            "stage": "output",
+            "action": "block",
+            "rules": len(_PII),
+            "entities": sorted(_PII.keys()),
+        },
+    ]

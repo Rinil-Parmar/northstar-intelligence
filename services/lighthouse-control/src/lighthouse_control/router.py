@@ -15,6 +15,10 @@ _COST_PER_1K = {"gpt-4o-mini": 0.00015, "gpt-4o": 0.0025}
 
 DEFAULT_MODEL = "gpt-4o-mini"
 
+# Public views of the routing table and cost rates, for the metrics endpoint.
+TASK_ROUTES: dict[str, str] = dict(_MODEL_BY_TASK)
+COST_RATES: dict[str, float] = dict(_COST_PER_1K)
+
 
 def choose_model(task_type: str) -> str:
     return _MODEL_BY_TASK.get(task_type, DEFAULT_MODEL)

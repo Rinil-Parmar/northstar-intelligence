@@ -61,3 +61,43 @@ export interface AgentRunResponse {
   decision: HumanDecision | null;
   review: Record<string, unknown> | null;
 }
+
+// Lighthouse control-plane panels (T-015 Slice B). Mirrors the /v1 read endpoints.
+export interface AuditEntry {
+  trace_id: string;
+  agent_id: string;
+  model_id: string | null;
+  policy_decision: string; // allow | block | quarantine | halt
+  pii_redacted_count: number;
+  detail: string | null;
+  created_at: string | null;
+}
+
+export interface ModelShare {
+  model_id: string;
+  count: number;
+  share: number;
+}
+
+export interface MetricsResponse {
+  total_requests: number;
+  by_decision: Record<string, number>;
+  by_model: ModelShare[];
+  pii_redacted_total: number;
+  cost_rates: Record<string, number>;
+  routes: Record<string, string>;
+}
+
+export interface GuardrailInfo {
+  name: string;
+  stage: string; // input | output
+  action: string; // block | quarantine
+  rules: number;
+  entities?: string[];
+}
+
+export interface KillSwitchState {
+  agent_id: string;
+  tripped: boolean;
+  reason: string | null;
+}
