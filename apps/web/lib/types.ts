@@ -127,3 +127,13 @@ export interface CatalogResponse {
   datasets: Dataset[];
   stats: CatalogStats;
 }
+
+// The governed result of ingesting one document through Harbour.
+export interface IngestResult {
+  trace_id: string;
+  masked_content: string;
+  pii_redacted_count: number;
+  entitlements: string[];
+  entities: string[];
+  chunks_indexed: number;
+}
