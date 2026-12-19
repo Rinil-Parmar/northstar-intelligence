@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import LhAuditLog
@@ -29,3 +32,56 @@ def record_audit(
             )
         )
         s.commit()
+
+
+def list_audit(session_factory: sessionmaker, limit: int = 20) -> list[dict[str, Any]]:
+    """The most recent audit rows, newest first."""
+    with session_factory() as s:
+        rows = s.scalars(
+            select(LhAuditLog).order_by(LhAuditLog.created_at.desc(), LhAuditLog.id.desc()).limit(limit)
+        ).all()
+    return [
+        {
+            "trace_id": r.trace_id,
+            "agent_id": r.agent_id,
+            "model_id": r.model_id,
+            "policy_decision": r.policy_decision,
+            "pii_redacted_count": r.pii_redacted_count,
+            "detail": r.detail,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
+
+
+def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
+    """Aggregates the audit log: totals, decision mix, and per-model routing share."""
+    with session_factory() as s:
+        total = s.scalar(select(func.count()).select_from(LhAuditLog)) or 0
+        by_decision = dict(
+            s.execute(
+                select(LhAuditLog.policy_decision, func.count()).group_by(LhAuditLog.policy_decision)
+            ).all()
+        )
+        model_rows = s.execute(
+            select(LhAuditLog.model_id, func.count())
+            .where(LhAuditLog.model_id.is_not(None))
+            .group_by(LhAuditLog.model_id)
+        ).all()
+        pii_total = s.scalar(select(func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0))) or 0
+
+    model_total = sum(count for _, count in model_rows)
+    by_model = [
+        {
+            "model_id": model_id,
+            "count": count,
+            "share": round(count / model_total, 4) if model_total else 0.0,
+        }
+        for model_id, count in sorted(model_rows, key=lambda r: r[1], reverse=True)
+    ]
+    return {
+        "total_requests": int(total),
+        "by_decision": {k: int(v) for k, v in by_decision.items()},
+        "by_model": by_model,
+        "pii_redacted_total": int(pii_total),
+    }

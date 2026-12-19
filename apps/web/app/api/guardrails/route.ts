@@ -1,0 +1,16 @@
+import { NextResponse } from "next/server";
+
+import { PILLARS } from "@/lib/pillars";
+
+export const dynamic = "force-dynamic";
+
+// The real CISO guardrail catalog. Proxies to Lighthouse.
+export async function GET() {
+  try {
+    const r = await fetch(`${PILLARS.lighthouse}/v1/guardrails`, { cache: "no-store" });
+    const data = await r.json().catch(() => ({}));
+    return NextResponse.json(data, { status: r.status });
+  } catch {
+    return NextResponse.json({ detail: { reasons: ["Lighthouse service is unreachable"] } }, { status: 502 });
+  }
+}
