@@ -1,43 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { RoleSelect } from "@/components/RoleSelect";
 import { useRole } from "@/lib/store";
-import type { SearchResponse } from "@/lib/types";
-
-type Domain = "Lending" | "Risk" | "Compliance" | "Market Data";
-
-const DOMAIN_CLASS: Record<Domain, string> = {
-  Lending: "bg-blue-50 text-blue-700",
-  Risk: "bg-red-50 text-red-600",
-  Compliance: "bg-orange-50 text-orange-700",
-  "Market Data": "bg-violet-50 text-violet-600",
-};
-
-const DATASETS: {
-  id: string;
-  desc: string;
-  domain: Domain;
-  quality: number;
-  pii: "Vaulted" | "N/A";
-  rbac: string;
-  updated: string;
-}[] = [
-  { id: "comm_lending_q4_2026", desc: "Commercial lending portfolio · 2.4M rows", domain: "Lending", quality: 98, pii: "Vaulted", rbac: "L3 — Analyst+", updated: "4h ago" },
-  { id: "retail_mortgages_2026", desc: "Residential mortgage book · 8.1M rows", domain: "Lending", quality: 95, pii: "Vaulted", rbac: "L2 — Manager+", updated: "1d ago" },
-  { id: "osfi_e23_model_registry", desc: "Regulatory model inventory · 342 rows", domain: "Compliance", quality: 100, pii: "N/A", rbac: "L1 — All Staff", updated: "3d ago" },
-  { id: "fx_market_realtime", desc: "FX rates & derivatives · Streaming", domain: "Market Data", quality: 93, pii: "N/A", rbac: "L3 — Analyst+", updated: "Live" },
-  { id: "aml_transactions_2026", desc: "AML screening results · 14.2M rows", domain: "Risk", quality: 97, pii: "Vaulted", rbac: "L4 — Compliance", updated: "12h ago" },
-  { id: "credit_scores_bureau", desc: "Bureau scores & history · 5.6M rows", domain: "Risk", quality: 91, pii: "Vaulted", rbac: "L2 — Manager+", updated: "2d ago" },
-];
-
-const STATS = [
-  { label: "Datasets", value: "1,247" },
-  { label: "Quality Score", value: "96.2%" },
-  { label: "PII Vaulted", value: "34.8K" },
-  { label: "Pipelines Active", value: "89" },
-];
+import type { CatalogResponse, Dataset, SearchResponse } from "@/lib/types";
 
 const FILTERS = ["All", "Lending", "Risk", "Compliance", "Market Data"];
 
@@ -49,14 +16,17 @@ const LINEAGE = [
   { label: "Consumer", node: "Navigator RBAC", tint: "bg-blue-50 border-blue-200", labelColor: "text-blue-600" },
 ];
 
-function QualityBar({ q }: { q: number }) {
-  const good = q >= 92;
+function fmtDate(iso: string | null): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "-" : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function StatTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <div className="h-1 w-10 overflow-hidden rounded bg-slate-200">
-        <div className={`h-full rounded ${good ? "bg-emerald-600" : "bg-amber-600"}`} style={{ width: `${q}%` }} />
-      </div>
-      <span className={`text-[11px] font-medium ${good ? "text-emerald-600" : "text-amber-600"}`}>{q}%</span>
+    <div className="min-w-[140px] flex-1 rounded-lg bg-teal-50 px-4 py-3.5">
+      <div className="text-[11px] font-medium uppercase tracking-[0.5px] text-teal-600">{label}</div>
+      <div className="mt-1 font-display text-2xl font-bold text-slate-900">{value}</div>
     </div>
   );
 }
@@ -67,6 +37,22 @@ export function HarbourCatalog() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await fetch("/api/catalog", { cache: "no-store" });
+        if (alive && r.ok) setCatalog((await r.json()) as CatalogResponse);
+      } catch {
+        /* leave catalog null: the UI shows an offline fallback */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   async function search() {
     const q = query.trim();
@@ -88,6 +74,10 @@ export function HarbourCatalog() {
       setLoading(false);
     }
   }
+
+  const stats = catalog?.stats ?? null;
+  const datasets: Dataset[] = catalog?.datasets ?? [];
+  const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "-" : String(n));
 
   const th = "sticky top-0 bg-[#FAFBFC] border-b border-slate-200 px-3.5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400";
 
@@ -128,14 +118,12 @@ export function HarbourCatalog() {
         </button>
       </header>
 
-      {/* Stats */}
+      {/* Stats (live) */}
       <div className="flex flex-wrap gap-4 border-b border-slate-200 bg-white px-6 py-5">
-        {STATS.map((s) => (
-          <div key={s.label} className="min-w-[140px] flex-1 rounded-lg bg-teal-50 px-4 py-3.5">
-            <div className="text-[11px] font-medium uppercase tracking-[0.5px] text-teal-600">{s.label}</div>
-            <div className="mt-1 font-display text-2xl font-bold text-slate-900">{s.value}</div>
-          </div>
-        ))}
+        <StatTile label="Datasets" value={fmt(stats?.documents)} />
+        <StatTile label="Quality Score" value={stats?.quality_score == null ? "-" : `${stats.quality_score}%`} />
+        <StatTile label="PII Vaulted" value={fmt(stats?.pii_tokens)} />
+        <StatTile label="Chunks Indexed" value={fmt(stats?.chunks)} />
       </div>
 
       {/* Filters */}
@@ -152,7 +140,9 @@ export function HarbourCatalog() {
           </button>
         ))}
         <div className="flex-1" />
-        <span className="text-[11px] text-slate-400">Showing 6 of 1,247</span>
+        <span className="text-[11px] text-slate-400">
+          {catalog ? `${datasets.length} dataset${datasets.length === 1 ? "" : "s"}` : "catalog offline"}
+        </span>
       </div>
 
       <div className="flex-1 px-6 pb-6">
@@ -188,49 +178,61 @@ export function HarbourCatalog() {
           </div>
         )}
 
-        {/* Catalog table */}
+        {/* Catalog table (live) */}
         <table className="mt-5 w-full border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr>
               <th className={th}>Dataset</th>
-              <th className={th}>Domain</th>
-              <th className={th}>Quality</th>
+              <th className={th}>Chunks</th>
               <th className={th}>PII</th>
-              <th className={th}>RBAC</th>
-              <th className={th}>Updated</th>
+              <th className={th}>Entitlements (RBAC)</th>
+              <th className={th}>Ingested</th>
             </tr>
           </thead>
           <tbody>
-            {DATASETS.map((d) => (
-              <tr key={d.id} className="cursor-pointer hover:bg-slate-50">
+            {datasets.map((d) => (
+              <tr key={d.doc_id} className="hover:bg-slate-50">
                 <td className="border-b border-slate-100 p-3.5">
-                  <div className="font-semibold text-slate-900">{d.id}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{d.desc}</div>
+                  <div className="font-mono font-semibold text-slate-900">{d.doc_id}</div>
+                </td>
+                <td className="border-b border-slate-100 p-3.5 tabular-nums text-slate-700">{d.chunks}</td>
+                <td className="border-b border-slate-100 p-3.5">
+                  <span className="rounded bg-green-50 px-2 py-0.5 text-[11px] font-medium text-emerald-600">Masked</span>
                 </td>
                 <td className="border-b border-slate-100 p-3.5">
-                  <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${DOMAIN_CLASS[d.domain]}`}>{d.domain}</span>
+                  <div className="flex flex-wrap gap-1">
+                    {d.entitlements.length === 0 ? (
+                      <span className="text-[11px] text-slate-400">none</span>
+                    ) : (
+                      d.entitlements.map((e) => (
+                        <span key={e} className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                          {e}
+                        </span>
+                      ))
+                    )}
+                  </div>
                 </td>
-                <td className="border-b border-slate-100 p-3.5">
-                  <QualityBar q={d.quality} />
-                </td>
-                <td className="border-b border-slate-100 p-3.5">
-                  <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${d.pii === "Vaulted" ? "bg-green-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}>
-                    {d.pii}
-                  </span>
-                </td>
-                <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-600">{d.rbac}</td>
-                <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-500">{d.updated}</td>
+                <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-500">{fmtDate(d.created_at)}</td>
               </tr>
             ))}
+            {datasets.length === 0 && (
+              <tr>
+                <td colSpan={5} className="border-b border-slate-100 p-8 text-center text-[13px] text-slate-400">
+                  {catalog
+                    ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."
+                    : "Catalog unavailable. Is the Harbour service running?"}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
 
-        {/* Lineage */}
+        {/* Lineage (illustrative) */}
         <div className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
               <div className="font-display text-[15px] font-semibold text-slate-900">Data Lineage</div>
-              <div className="mt-0.5 text-xs text-slate-500">comm_lending_q4_2026</div>
+              <div className="mt-0.5 text-xs text-slate-500">ingest to retrieval, every chunk traceable to its source</div>
             </div>
             <div className="flex gap-1.5">
               <div className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-600">BM25 Indexed</div>
@@ -249,8 +251,8 @@ export function HarbourCatalog() {
             ))}
           </div>
           <div className="mt-3 flex items-center gap-2 rounded bg-slate-50 px-3 py-2">
-            <span className="text-[11px] font-medium text-slate-400">trace_id:</span>
-            <span className="font-mono text-[11px] text-slate-600">ns-hrb-ingest-20261214-1430</span>
+            <span className="text-[11px] font-medium text-slate-400">lineage key:</span>
+            <span className="font-mono text-[11px] text-slate-600">(doc_id, chunk_index)</span>
           </div>
         </div>
       </div>

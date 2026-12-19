@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
 from .audit import record_audit
+from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
 from .db import DocRegistry, init_db, make_engine, make_session_factory
 from .embeddings import EmbeddingClient, LiteLLMEmbeddingClient
@@ -128,6 +129,10 @@ def create_app(
             "entities": [sp.entity_type for sp in spans],
             "chunks_indexed": chunks_indexed,
         }
+
+    @app.get("/catalog")
+    def catalog() -> dict:
+        return build_catalog(session_factory)
 
     @app.post("/detokenize")
     def detokenize(req: DetokenizeRequest) -> dict:
