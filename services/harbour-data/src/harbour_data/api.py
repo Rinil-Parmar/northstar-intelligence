@@ -7,6 +7,7 @@ Build with create_app(). Run as a server with:
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 
 from fastapi import FastAPI, HTTPException
@@ -17,7 +18,7 @@ from .audit import record_audit
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
 from .db import DocRegistry, init_db, make_engine, make_session_factory
-from .embeddings import EmbeddingClient, LiteLLMEmbeddingClient
+from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
 from .index import index_document, search
 from .pii import detect, mask
 from .quality import run_quality_gates
@@ -59,9 +60,18 @@ def create_app(
         init_db(engine)
         session_factory = make_session_factory(engine)
     if embed_client is None:
-        embed_client = LiteLLMEmbeddingClient(
-            settings.litellm_base_url, settings.litellm_api_key, settings.embedding_model
-        )
+        flag = os.getenv("NORTHSTAR_OFFLINE_EMBEDDINGS", "").strip().lower() in ("1", "true", "yes", "on")
+        offline = flag or not settings.litellm_api_key
+        if offline:
+            logger.warning(
+                "No LiteLLM key configured: using deterministic offline embeddings (demo quality). "
+                "Set a LiteLLM key for real embeddings."
+            )
+            embed_client = DeterministicEmbeddingClient()
+        else:
+            embed_client = LiteLLMEmbeddingClient(
+                settings.litellm_base_url, settings.litellm_api_key, settings.embedding_model
+            )
 
     vault = Vault(session_factory, settings.vault_encryption_key)
     app = FastAPI(title="Harbour Data Service")
