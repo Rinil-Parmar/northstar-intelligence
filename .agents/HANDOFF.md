@@ -220,3 +220,23 @@ entries. Each agent reads the latest 2 entries at session startup.
   tokens, quality 100%, and RBAC search returns different hits for Risk vs Wealth.
 - Verified: 2026-12-24 yes (merged #20)
 - Next recommended task: T-017 (Observability Trace Explorer), the next Phase 1 item.
+
+## [T-017] Observability Trace Explorer (animated cross-pillar pipeline)
+- Agent: claude
+- Branch: `feat/T-017-observability` (merged PR #22); closeout `chore/T-017-closeout`
+- What changed: a new Observability tab that makes the one-trace_id-across-pillars story visible.
+  - Backend: Harbour now audits the retrieve step in `/search` (not only `/ingest`) so an ask trace
+    shows the Harbour side; added `GET /audit?trace_id=&limit=`. Lighthouse `/v1/audit` gained a
+    `trace_id` filter. Both pillars tag audit rows with `pillar`.
+  - Web: `/api/traces` (recent traces merged across both pillars by trace_id) and `/api/traces/[id]`
+    (all rows for a trace, ordered). A vertical pipeline UI reveals each governed stage one by one,
+    fills the spine as the flow reaches it, and pulses red at the stage where the request stopped.
+    Stages the request never reached are shown as "not reached", never passed, so nothing is faked.
+    Four shapes (ask, retrieve, ingest) with block/halt/quarantine/reject states. Legend, telemetry
+    strip, recent-traces list, paste-a-trace_id search, replay, toasts, raw audit evidence. The step
+    reveal always plays (reduced-motion only tones down tweens and the pulse). Sidebar entry added.
+- How to test: Harbour `uv run pytest` = 24 passed, Lighthouse = 20 passed (new retrieve-audit and
+  trace-filter tests). In the app, run an ask or trip a guardrail (block/halt), open /observability,
+  Refresh, pick the trace, and watch it flow and stop at the right node. Replay re-runs the animation.
+- Verified: 2026-12-24 yes (merged #22)
+- Next recommended task: T-018 (real auth + server-enforced RBAC), the top credibility gap.
