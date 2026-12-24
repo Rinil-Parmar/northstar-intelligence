@@ -154,8 +154,8 @@ def create_app(
         return {"models": list_models(session_factory)}
 
     @app.get("/v1/audit")
-    def audit_trail(limit: int = 20) -> dict:
-        return {"entries": list_audit(session_factory, min(max(limit, 1), 100))}
+    def audit_trail(limit: int = 20, trace_id: str | None = None) -> dict:
+        return {"entries": list_audit(session_factory, min(max(limit, 1), 200), trace_id)}
 
     @app.get("/v1/metrics")
     def metrics() -> dict:

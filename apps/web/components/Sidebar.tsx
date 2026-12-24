@@ -74,6 +74,11 @@ const LighthouseIcon = (
     <circle cx="9" cy="12.5" r="0.5" fill="currentColor" />
   </svg>
 );
+const ObservabilityIcon = (
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1 9h3l2-5 3 10 2-5h5" />
+  </svg>
+);
 const SettingsIcon = (
   <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="9" cy="9" r="2.5" />
@@ -99,6 +104,9 @@ export function Sidebar() {
         </NavItem>
         <NavItem href="/lighthouse" label="Lighthouse" active={path.startsWith("/lighthouse")}>
           {LighthouseIcon}
+        </NavItem>
+        <NavItem href="/observability" label="Observability" active={path.startsWith("/observability")}>
+          {ObservabilityIcon}
         </NavItem>
       </div>
 

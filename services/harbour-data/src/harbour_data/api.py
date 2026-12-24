@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
-from .audit import record_audit
+from .audit import list_audit, record_audit
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
 from .db import DocRegistry, init_db, make_engine, make_session_factory
@@ -153,13 +153,26 @@ def create_app(
             raise HTTPException(status_code=404, detail="unknown token")
         return {"value": value}
 
+    @app.get("/audit")
+    def audit_trail(limit: int = 50, trace_id: str | None = None) -> dict:
+        return {"entries": list_audit(session_factory, min(max(limit, 1), 200), trace_id)}
+
     @app.post("/search")
     def search_endpoint(req: SearchRequest) -> dict:
+        trace_id = current_trace_id() or str(uuid.uuid4())
         hits = search(
             session_factory, embed_client, query=req.query, roles=req.roles, top_k=req.top_k
         )
         logger.info("search resolved: roles=%s hits=%s", req.roles, len(hits))
+        # Audit the retrieve step so a closed-loop trace shows the Harbour side, not only Lighthouse.
+        record_audit(
+            session_factory,
+            trace_id=trace_id,
+            policy_decision="retrieve",
+            detail=f"roles={req.roles}; hits={len(hits)}; query_chars={len(req.query)}",
+        )
         return {
+            "trace_id": trace_id,
             "hits": [
                 {
                     "doc_id": h.doc_id,

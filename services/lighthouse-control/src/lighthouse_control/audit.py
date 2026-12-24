@@ -34,14 +34,19 @@ def record_audit(
         s.commit()
 
 
-def list_audit(session_factory: sessionmaker, limit: int = 20) -> list[dict[str, Any]]:
-    """The most recent audit rows, newest first."""
+def list_audit(
+    session_factory: sessionmaker, limit: int = 20, trace_id: str | None = None
+) -> list[dict[str, Any]]:
+    """The most recent audit rows, newest first, optionally narrowed to one trace_id."""
+    stmt = select(LhAuditLog).order_by(LhAuditLog.created_at.desc(), LhAuditLog.id.desc())
+    if trace_id:
+        stmt = stmt.where(LhAuditLog.trace_id == trace_id)
+    stmt = stmt.limit(limit)
     with session_factory() as s:
-        rows = s.scalars(
-            select(LhAuditLog).order_by(LhAuditLog.created_at.desc(), LhAuditLog.id.desc()).limit(limit)
-        ).all()
+        rows = s.scalars(stmt).all()
     return [
         {
+            "pillar": "lighthouse",
             "trace_id": r.trace_id,
             "agent_id": r.agent_id,
             "model_id": r.model_id,

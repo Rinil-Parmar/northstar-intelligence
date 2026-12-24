@@ -54,6 +54,19 @@ def test_metrics_aggregate_decisions_and_routing(session_factory, redis_client, 
     assert m["routes"]["analysis"] == "gpt-4o"
 
 
+def test_audit_filters_by_trace_id(session_factory, redis_client, settings):
+    client = _client(session_factory, redis_client, settings)
+    resp = _run_inference(client, "nav-trace", "analysis", "Compare the two policies.")
+    trace_id = resp.json()["trace_id"]
+    assert trace_id
+
+    filtered = client.get(f"/v1/audit?trace_id={trace_id}").json()["entries"]
+    assert len(filtered) >= 1
+    assert all(e["trace_id"] == trace_id for e in filtered)
+    assert filtered[0]["pillar"] == "lighthouse"
+    assert client.get("/v1/audit?trace_id=nope").json()["entries"] == []
+
+
 def test_guardrails_catalog(session_factory, redis_client, settings):
     client = _client(session_factory, redis_client, settings)
     guardrails = client.get("/v1/guardrails").json()["guardrails"]
