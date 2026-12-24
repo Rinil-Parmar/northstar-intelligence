@@ -86,9 +86,23 @@ const SettingsIcon = (
   </svg>
 );
 
-export function Sidebar() {
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+export function Sidebar({ user }: { user: { name: string; email: string; roles: string[] } }) {
   const path = usePathname() ?? "/";
   const isDashboard = path === "/";
+
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  }
   return (
     <nav className="sticky top-0 flex h-screen w-60 flex-shrink-0 flex-col bg-sidebar text-sm">
       <Logo />
@@ -118,17 +132,28 @@ export function Sidebar() {
           Settings
         </span>
       </div>
-      <div className="flex items-center gap-3 border-t border-white/[0.06] px-6 py-4">
+      <div className="flex items-center gap-3 border-t border-white/[0.06] px-5 py-4">
         <div
           className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-xs font-semibold text-white"
           style={{ background: ACCENT }}
         >
-          RP
+          {initials(user.name) || "NS"}
         </div>
-        <div className="min-w-0">
-          <div className="text-[13px] font-medium text-white">R. Parmar</div>
-          <div className="text-[11px] text-slate-500">Analyst</div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-medium text-white">{user.name}</div>
+          <div className="truncate text-[11px] text-slate-500">{user.roles.join(" · ") || "No roles"}</div>
         </div>
+        <button
+          onClick={signOut}
+          title="Sign out"
+          aria-label="Sign out"
+          className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/[0.07] hover:text-white"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 14H3a1 1 0 01-1-1V3a1 1 0 011-1h3" />
+            <path d="M10.5 11L14 8l-3.5-3M14 8H6" />
+          </svg>
+        </button>
       </div>
     </nav>
   );

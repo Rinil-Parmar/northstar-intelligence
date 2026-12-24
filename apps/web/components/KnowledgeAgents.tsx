@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-import { useRole } from "@/lib/store";
 import type { AgentInfo, AgentRunResponse } from "@/lib/types";
 
 type Field = {
@@ -65,7 +64,6 @@ function Citations({ result }: { result: AgentRunResponse }) {
 }
 
 export function KnowledgeAgents() {
-  const role = useRole((s) => s.role);
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
@@ -124,7 +122,7 @@ export function KnowledgeAgents() {
       const r = await fetch(`/api/agents/${selected}/run`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ roles: [role], agent_id: "navigator-ui", inputs }),
+        body: JSON.stringify({ agent_id: "navigator-ui", inputs }),
       });
       const data = await r.json();
       if (!r.ok) setRunError((data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] });
@@ -251,7 +249,7 @@ export function KnowledgeAgents() {
             >
               {running ? "Running..." : "Run agent"}
             </button>
-            <p className="text-[11px] text-slate-400">Acting as {role}. Your role sets what Harbour will return.</p>
+            <p className="text-[11px] text-slate-400">Runs with your signed-in entitlements, enforced on the server, which set what Harbour will return.</p>
           </form>
         )}
       </aside>

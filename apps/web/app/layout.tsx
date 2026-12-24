@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 
 import "./globals.css";
 import { Sidebar } from "@/components/Sidebar";
+import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const grotesk = Space_Grotesk({
@@ -18,14 +19,19 @@ export const metadata: Metadata = {
   description: "Governed 3-pillar banking AI platform (Harbour, Lighthouse, Navigator).",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = await getSession();
   return (
     <html lang="en" className={`${inter.variable} ${grotesk.variable} ${jetbrains.variable}`}>
       <body>
-        <div className="flex min-h-screen flex-wrap bg-slate-50">
-          <Sidebar />
-          <div className="flex min-w-0 flex-[999_1_560px] flex-col">{children}</div>
-        </div>
+        {session ? (
+          <div className="flex min-h-screen flex-wrap bg-slate-50">
+            <Sidebar user={{ name: session.name, email: session.email, roles: session.roles }} />
+            <div className="flex min-w-0 flex-[999_1_560px] flex-col">{children}</div>
+          </div>
+        ) : (
+          children
+        )}
       </body>
     </html>
   );

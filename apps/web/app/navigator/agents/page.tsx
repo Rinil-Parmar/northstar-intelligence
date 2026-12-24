@@ -1,8 +1,10 @@
+import { EntitlementBadge } from "@/components/EntitlementBadge";
 import { KnowledgeAgents } from "@/components/KnowledgeAgents";
 import { NavigatorTabs } from "@/components/NavigatorTabs";
-import { RoleSelect } from "@/components/RoleSelect";
+import { getRoles } from "@/lib/auth";
 
-export default function AgentsPage() {
+export default async function AgentsPage() {
+  const roles = await getRoles();
   return (
     <div className="flex h-screen flex-col bg-white">
       <header className="flex flex-shrink-0 items-center gap-3 border-b border-slate-200 px-6 py-3">
@@ -10,7 +12,7 @@ export default function AgentsPage() {
         <div className="h-5 w-px bg-slate-200" />
         <span className="text-[13px] text-slate-500">Knowledge Agents</span>
         <div className="flex-1" />
-        <RoleSelect />
+        <EntitlementBadge roles={roles} />
       </header>
       <NavigatorTabs />
       <KnowledgeAgents />

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { useRole } from "@/lib/store";
 import type { AskResponse } from "@/lib/types";
 
 const NOTEBOOKS = [
@@ -23,7 +22,6 @@ function GuardrailDot({ tone }: { tone: "pass" | "pending" }) {
 }
 
 export function NavigatorWorkspace() {
-  const role = useRole((s) => s.role);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -42,7 +40,7 @@ export function NavigatorWorkspace() {
       const r = await fetch("/api/ask", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question, roles: [role] }),
+        body: JSON.stringify({ question }),
       });
       const data = await r.json();
       setTurns((t) => {
