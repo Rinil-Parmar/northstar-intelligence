@@ -48,12 +48,6 @@ a:hover {
   }
 }
 
-@keyframes ns-flow-dash {
-  to {
-    background-position: 22px 0;
-  }
-}
-
 .ns-node {
   animation: ns-node-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -64,36 +58,41 @@ a:hover {
     ns-pulse-fail 1.8s ease-in-out 0.5s infinite;
 }
 
-/* The connector between nodes: a track that a colored fill sweeps across. */
-.ns-connector-fill {
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.4s ease;
+/* Vertical spine between stages: a colored fill grows downward as the flow reaches the next stage. */
+.ns-spine-fill {
+  transform: scaleY(0);
+  transform-origin: top center;
+  transition: transform 0.45s ease;
 }
-.ns-connector-fill[data-filled="true"] {
-  transform: scaleX(1);
-}
-.ns-connector-flow {
-  background-image: repeating-linear-gradient(
-    90deg,
-    currentColor 0,
-    currentColor 6px,
-    transparent 6px,
-    transparent 12px
-  );
-  background-size: 22px 100%;
-  animation: ns-flow-dash 0.6s linear infinite;
+.ns-spine-fill[data-filled="true"] {
+  transform: scaleY(1);
 }
 
+@keyframes ns-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ns-toast {
+  animation: ns-toast-in 0.22s ease both;
+}
+
+/* Reduce-motion users still see the step-by-step reveal (it carries meaning); we only drop the
+   decorative tweens and the looping pulse. */
 @media (prefers-reduced-motion: reduce) {
   .ns-node,
   .ns-node-fail {
     animation: none;
   }
-  .ns-connector-fill {
+  .ns-spine-fill {
     transition: none;
   }
-  .ns-connector-flow {
+  .ns-toast {
     animation: none;
   }
 }

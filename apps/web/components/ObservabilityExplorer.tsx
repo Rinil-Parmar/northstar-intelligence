@@ -20,6 +20,11 @@ interface Pipeline {
   failIndex: number; // -1 if none
 }
 
+interface Toast {
+  kind: "info" | "error";
+  msg: string;
+}
+
 const PILLAR_DOT: Record<string, string> = {
   harbour: "bg-teal-500",
   lighthouse: "bg-amber-500",
@@ -33,12 +38,28 @@ const STATE_RING: Record<StageState, string> = {
   idle: "border-slate-200 bg-white text-slate-300",
 };
 
+const STATE_BADGE: Record<StageState, string> = {
+  ok: "bg-emerald-50 text-emerald-600",
+  fail: "bg-red-50 text-red-600",
+  flag: "bg-amber-50 text-amber-600",
+  skipped: "bg-slate-100 text-slate-400",
+  idle: "bg-slate-100 text-slate-400",
+};
+
 const STATE_LABEL: Record<StageState, string> = {
   ok: "passed",
   fail: "stopped here",
   flag: "flagged",
   skipped: "not reached",
   idle: "",
+};
+
+const SPINE_FILL: Record<StageState, string> = {
+  ok: "bg-emerald-400",
+  fail: "bg-red-400",
+  flag: "bg-amber-400",
+  skipped: "bg-slate-200",
+  idle: "bg-slate-200",
 };
 
 const DECISION_BADGE: Record<string, string> = {
@@ -79,7 +100,8 @@ function Dot() {
   return <span className="h-1.5 w-1.5 rounded-full bg-current" />;
 }
 
-function stageIcon(state: StageState) {
+function stageIcon(state: StageState, shown: boolean) {
+  if (!shown) return <Dot />;
   if (state === "ok") return <Check />;
   if (state === "fail") return <Cross />;
   if (state === "flag") return <span className="font-display text-sm font-bold">!</span>;
@@ -126,37 +148,36 @@ function derivePipeline(rows: TraceStepRow[]): Pipeline {
     const stages: Stage[] = [
       {
         key: "retrieve",
-        label: "Retrieve",
+        label: "Retrieve context",
         pillar: "harbour",
         state: retrieveRow ? "ok" : "skipped",
         hint: retrieveRow ? retrieveRow.detail ?? "context fetched from the catalog" : "no retrieve recorded in this trace",
       },
-      { key: "killswitch", label: "Kill Switch", pillar: "lighthouse", state: ks, hint: ks === "fail" ? lhRow.detail ?? "agent halted by the kill switch" : "no halt in effect" },
-      { key: "input", label: "Input Guardrail", pillar: "lighthouse", state: input, hint: input === "fail" ? lhRow.detail ?? "blocked before the model" : input === "flag" ? lhRow.detail ?? "flagged for quarantine" : input === "skipped" ? "not reached" : "prompt scanned, clean" },
-      { key: "model", label: "Model", pillar: "lighthouse", state: modelS, hint: modelS === "skipped" ? "not reached" : `routed to ${model}` },
-      { key: "output", label: "Output Guardrail", pillar: "lighthouse", state: output, hint: output === "fail" ? lhRow.detail ?? "raw PII in the output, blocked" : output === "skipped" ? "not reached" : "output scanned, clean" },
-      { key: "decision", label: "Decision", pillar: "lighthouse", state: d === "allow" ? "ok" : d === "quarantine" ? "flag" : "fail", hint: `policy decision: ${d}` },
+      { key: "killswitch", label: "Kill switch", pillar: "lighthouse", state: ks, hint: ks === "fail" ? lhRow.detail ?? "agent halted by the kill switch" : "no halt in effect" },
+      { key: "input", label: "Input guardrail", pillar: "lighthouse", state: input, hint: input === "fail" ? lhRow.detail ?? "blocked before the model" : input === "flag" ? lhRow.detail ?? "flagged for quarantine" : input === "skipped" ? "not reached" : "prompt scanned, clean" },
+      { key: "model", label: "Model inference", pillar: "lighthouse", state: modelS, hint: modelS === "skipped" ? "not reached" : `routed to ${model}` },
+      { key: "output", label: "Output guardrail", pillar: "lighthouse", state: output, hint: output === "fail" ? lhRow.detail ?? "raw PII in the output, blocked" : output === "skipped" ? "not reached" : "output scanned, clean" },
+      { key: "decision", label: "Policy decision", pillar: "lighthouse", state: d === "allow" ? "ok" : d === "quarantine" ? "flag" : "fail", hint: `recorded decision: ${d}` },
     ];
     return { kind: "ask", stages, failIndex: firstFail(stages) };
   }
 
   if (retrieveRow) {
     const stages: Stage[] = [
-      { key: "retrieve", label: "Retrieve", pillar: "harbour", state: "ok", hint: retrieveRow.detail ?? "context fetched" },
-      { key: "killswitch", label: "Kill Switch", pillar: "lighthouse", state: "skipped", hint: "no inference in this trace" },
-      { key: "input", label: "Input Guardrail", pillar: "lighthouse", state: "skipped", hint: "no inference in this trace" },
-      { key: "model", label: "Model", pillar: "lighthouse", state: "skipped", hint: "no inference in this trace" },
-      { key: "decision", label: "Decision", pillar: "lighthouse", state: "skipped", hint: "retrieve only" },
+      { key: "retrieve", label: "Retrieve context", pillar: "harbour", state: "ok", hint: retrieveRow.detail ?? "context fetched" },
+      { key: "killswitch", label: "Kill switch", pillar: "lighthouse", state: "skipped", hint: "no inference in this trace" },
+      { key: "input", label: "Input guardrail", pillar: "lighthouse", state: "skipped", hint: "no inference in this trace" },
+      { key: "model", label: "Model inference", pillar: "lighthouse", state: "skipped", hint: "no inference in this trace" },
+      { key: "decision", label: "Policy decision", pillar: "lighthouse", state: "skipped", hint: "retrieve only" },
     ];
     return { kind: "retrieve", stages, failIndex: -1 };
   }
 
-  // Ingest pipeline (Harbour only).
   const rejected = ingestRow?.policy_decision === "reject";
   const pii = ingestRow?.pii_redacted_count ?? 0;
   const stages: Stage[] = [
-    { key: "quality", label: "Quality Gate", pillar: "harbour", state: rejected ? "fail" : "ok", hint: rejected ? ingestRow?.detail ?? "rejected at the quality gate" : "schema, freshness and duplicate checks passed" },
-    { key: "pii", label: "PII Vault", pillar: "harbour", state: rejected ? "skipped" : "ok", hint: rejected ? "not reached" : `${pii} PII value${pii === 1 ? "" : "s"} vaulted` },
+    { key: "quality", label: "Quality gate", pillar: "harbour", state: rejected ? "fail" : "ok", hint: rejected ? ingestRow?.detail ?? "rejected at the quality gate" : "schema, freshness and duplicate checks passed" },
+    { key: "pii", label: "PII vault", pillar: "harbour", state: rejected ? "skipped" : "ok", hint: rejected ? "not reached" : `${pii} PII value${pii === 1 ? "" : "s"} vaulted` },
     { key: "index", label: "Index", pillar: "harbour", state: rejected ? "skipped" : "ok", hint: rejected ? "not reached" : "chunked, embedded and indexed" },
     { key: "result", label: rejected ? "Rejected" : "Registered", pillar: "harbour", state: rejected ? "fail" : "ok", hint: rejected ? "document rejected" : "document registered with lineage" },
   ];
@@ -173,11 +194,30 @@ function TelemetryStrip() {
   return (
     <div className="flex flex-wrap gap-2">
       {items.map((it) => (
-        <div key={it.label} className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-1.5">
+        <div key={it.label} className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5" title={it.on ? "Active" : "Available, not configured in this environment"}>
           <span className={`h-1.5 w-1.5 rounded-full ${it.on ? "bg-emerald-500" : "bg-slate-300"}`} />
           <span className="text-[11px] text-slate-500">{it.label}:</span>
           <span className="text-[11px] font-medium text-slate-700">{it.value}</span>
         </div>
+      ))}
+    </div>
+  );
+}
+
+function Legend() {
+  const items: { s: StageState; label: string }[] = [
+    { s: "ok", label: "passed" },
+    { s: "fail", label: "stopped here" },
+    { s: "flag", label: "flagged" },
+    { s: "skipped", label: "not reached" },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {items.map((it) => (
+        <span key={it.s} className="flex items-center gap-1.5 text-[11px] text-slate-500">
+          <span className={`h-2.5 w-2.5 rounded-full border-2 ${STATE_RING[it.s]}`} />
+          {it.label}
+        </span>
       ))}
     </div>
   );
@@ -191,14 +231,33 @@ export function ObservabilityExplorer() {
   const [replay, setReplay] = useState(0);
   const [revealed, setRevealed] = useState(0);
   const [activeStage, setActiveStage] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingTrace, setLoadingTrace] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
 
-  const loadTraces = useCallback(async () => {
+  const loadTraces = useCallback(async (manual = false) => {
+    setRefreshing(true);
     try {
       const r = await fetch("/api/traces", { cache: "no-store" });
-      if (r.ok) setTraces(((await r.json()).traces ?? []) as TraceSummary[]);
-      else setTraces([]);
+      if (r.ok) {
+        const list = (((await r.json()).traces ?? []) as TraceSummary[]);
+        setTraces(list);
+        if (manual) {
+          setToast(
+            list.length
+              ? { kind: "info", msg: `Loaded ${list.length} trace${list.length === 1 ? "" : "s"}.` }
+              : { kind: "info", msg: "No traces yet. Run an ask or ingest a document, then refresh." },
+          );
+        }
+      } else {
+        setTraces([]);
+        if (manual) setToast({ kind: "error", msg: "Could not reach the services." });
+      }
     } catch {
       setTraces([]);
+      if (manual) setToast({ kind: "error", msg: "Could not reach the services." });
+    } finally {
+      setRefreshing(false);
     }
   }, []);
 
@@ -206,13 +265,19 @@ export function ObservabilityExplorer() {
     setSelectedId(id);
     setRows(null);
     setActiveStage(null);
+    setLoadingTrace(true);
     try {
       const r = await fetch(`/api/traces/${encodeURIComponent(id)}`, { cache: "no-store" });
       const d = (await r.json()) as TraceDetailResponse;
-      setRows(d.rows ?? []);
+      const rws = d.rows ?? [];
+      setRows(rws);
       setReplay((n) => n + 1);
+      if (rws.length === 0) setToast({ kind: "error", msg: `No audit rows for ${id.slice(0, 14)}...` });
     } catch {
       setRows([]);
+      setToast({ kind: "error", msg: "Could not load that trace." });
+    } finally {
+      setLoadingTrace(false);
     }
   }, []);
 
@@ -220,19 +285,21 @@ export function ObservabilityExplorer() {
     loadTraces();
   }, [loadTraces]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
   const pipeline = useMemo(() => (rows && rows.length > 0 ? derivePipeline(rows) : null), [rows]);
 
-  // Reveal the stages one by one, so the trace visibly flows through the pipeline.
+  // Reveal stages one by one so the trace visibly flows down the pipeline. This runs even under
+  // reduced-motion (the sequence carries meaning); only the tweens and the pulse are toned down there.
   useEffect(() => {
     if (!pipeline) return;
     const n = pipeline.stages.length;
-    const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) {
-      setRevealed(n);
-      setActiveStage(pipeline.failIndex >= 0 ? pipeline.failIndex : n - 1);
-      return;
-    }
     setRevealed(0);
+    setActiveStage(null);
     let i = 0;
     const timer = setInterval(() => {
       i += 1;
@@ -241,13 +308,13 @@ export function ObservabilityExplorer() {
         clearInterval(timer);
         setActiveStage(pipeline.failIndex >= 0 ? pipeline.failIndex : n - 1);
       }
-    }, 480);
+    }, 620);
     return () => clearInterval(timer);
   }, [pipeline, replay]);
 
-  const detailRows = useMemo(() => rows ?? [], [rows]);
-  const shown = pipeline?.stages ?? [];
-  const active = activeStage != null ? shown[activeStage] : undefined;
+  const detailRows = rows ?? [];
+  const stages = pipeline?.stages ?? [];
+  const active = activeStage != null ? stages[activeStage] : undefined;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -263,7 +330,9 @@ export function ObservabilityExplorer() {
         {/* Left: recent traces + search */}
         <aside className="flex flex-col border-r border-slate-200 bg-white max-lg:border-b max-lg:border-r-0">
           <div className="border-b border-slate-100 p-4">
-            <label htmlFor="trace-search" className="sr-only">Find a trace by id</label>
+            <label htmlFor="trace-search" className="mb-1 block text-[11px] font-medium text-slate-500">
+              Find a trace by id
+            </label>
             <div className="flex gap-2">
               <input
                 id="trace-search"
@@ -271,11 +340,13 @@ export function ObservabilityExplorer() {
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && query.trim() && loadTrace(query.trim())}
                 placeholder="Paste a trace_id"
-                className="min-w-0 flex-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="min-w-0 flex-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               />
               <button
                 onClick={() => query.trim() && loadTrace(query.trim())}
-                className="rounded-md bg-slate-900 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-slate-700"
+                disabled={!query.trim()}
+                title="Open this trace_id"
+                className="rounded-md bg-slate-900 px-3 py-2 text-[11px] font-medium text-white hover:bg-slate-700 disabled:opacity-40"
               >
                 Open
               </button>
@@ -283,20 +354,30 @@ export function ObservabilityExplorer() {
           </div>
           <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">Recent traces</span>
-            <button onClick={loadTraces} className="text-[11px] font-medium text-blue-600 hover:text-blue-800">Refresh</button>
+            <button
+              onClick={() => loadTraces(true)}
+              disabled={refreshing}
+              title="Reload the recent traces from both pillars"
+              className="flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-800 disabled:opacity-50"
+            >
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={refreshing ? "animate-spin" : ""}>
+                <path d="M12 7a5 5 0 11-1.5-3.5M12 1v3h-3" />
+              </svg>
+              {refreshing ? "Refreshing" : "Refresh"}
+            </button>
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto max-lg:max-h-72">
             {traces === null && <div className="px-4 py-6 text-[12px] text-slate-400">Loading...</div>}
             {traces && traces.length === 0 && (
-              <div className="px-4 py-6 text-[12px] text-slate-400">No traces yet. Run an ask or ingest a document, then refresh.</div>
+              <div className="px-4 py-6 text-[12px] text-slate-400">No traces yet. Run an ask or ingest a document, then Refresh.</div>
             )}
             {traces?.map((t) => {
-              const activeSel = t.trace_id === selectedId;
+              const sel = t.trace_id === selectedId;
               return (
                 <button
                   key={t.trace_id}
                   onClick={() => loadTrace(t.trace_id)}
-                  className={`flex w-full flex-col gap-1 border-b border-slate-100 px-4 py-3 text-left transition-colors ${activeSel ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                  className={`flex w-full flex-col gap-1 border-b border-slate-100 px-4 py-3 text-left transition-colors ${sel ? "bg-blue-50" : "hover:bg-slate-50"}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-mono text-[11px] text-slate-600">{t.trace_id}</span>
@@ -322,18 +403,21 @@ export function ObservabilityExplorer() {
         </aside>
 
         {/* Right: the pipeline */}
-        <main className="flex flex-col gap-5 overflow-x-hidden p-6">
+        <main className="flex flex-col gap-5 p-6">
           {!selectedId && (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-slate-400">
               <div className="font-display text-[15px] font-medium text-slate-500">Pick a trace to replay its journey</div>
-              <p className="max-w-sm text-[13px]">Every request carries one trace_id across Harbour and Lighthouse. Select a trace to watch it flow through the governed pipeline and see exactly where it stopped.</p>
+              <p className="max-w-sm text-[13px]">
+                Every request carries one trace_id across Harbour and Lighthouse. Select a trace to watch it flow through the
+                governed pipeline and see exactly where it stopped.
+              </p>
             </div>
           )}
 
           {selectedId && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <div className="font-display text-[15px] font-semibold text-slate-900">
                     {pipeline?.kind === "ingest" ? "Ingestion trace" : pipeline?.kind === "retrieve" ? "Retrieve trace" : "Ask trace"}
                   </div>
@@ -342,7 +426,8 @@ export function ObservabilityExplorer() {
                 <button
                   onClick={() => setReplay((n) => n + 1)}
                   disabled={!pipeline}
-                  className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                  title="Replay the flow animation"
+                  className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                 >
                   <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M12 7a5 5 0 11-1.5-3.5M12 1v3h-3" />
@@ -351,71 +436,82 @@ export function ObservabilityExplorer() {
                 </button>
               </div>
 
-              {rows === null && <div className="text-[13px] text-slate-400">Loading trace...</div>}
-              {rows && rows.length === 0 && <div className="text-[13px] text-slate-400">No audit rows for this trace.</div>}
+              {loadingTrace && <div className="text-[13px] text-slate-400">Loading trace...</div>}
+              {!loadingTrace && rows && rows.length === 0 && <div className="text-[13px] text-slate-400">No audit rows for this trace.</div>}
 
               {pipeline && (
                 <>
-                  {/* The animated pipeline */}
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white p-6">
-                    <div className="flex min-w-max items-start">
-                      {shown.map((st, i) => {
-                        const isShown = i < revealed;
-                        const connectorFilled = revealed > i; // fill into node i once it is reached
+                  <div className="rounded-lg border border-slate-200 bg-white p-5">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">Governed pipeline</span>
+                      <Legend />
+                    </div>
+                    <ol className="relative">
+                      {stages.map((st, i) => {
+                        const nodeShown = i < revealed;
+                        const segFilled = revealed > i + 1;
                         const isFail = i === pipeline.failIndex;
+                        const isActive = activeStage === i;
+                        const last = i === stages.length - 1;
                         return (
-                          <div key={st.key} className="flex items-start">
-                            {i > 0 && (
-                              <div className="mt-6 h-0.5 w-10 flex-shrink-0 overflow-hidden rounded-full bg-slate-200 sm:w-14">
-                                <div
-                                  data-filled={connectorFilled}
-                                  className={`ns-connector-fill h-full w-full ${shown[i - 1].state === "fail" || shown[i - 1].state === "flag" ? "bg-red-400" : shown[i - 1].state === "skipped" ? "bg-slate-200" : "bg-emerald-400"} ${connectorFilled && revealed === i ? "ns-connector-flow text-emerald-400" : ""}`}
-                                />
+                          <li key={st.key} className="flex gap-4">
+                            <div className="flex flex-col items-center">
+                              <div
+                                className={`${nodeShown ? (isFail ? "ns-node-fail" : "ns-node") : ""} flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border-2 transition-all ${STATE_RING[nodeShown ? st.state : "idle"]} ${isActive ? "ring-2 ring-slate-900/10 ring-offset-2" : ""}`}
+                                style={{ opacity: nodeShown ? 1 : 0.4 }}
+                              >
+                                {stageIcon(st.state, nodeShown)}
                               </div>
-                            )}
+                              {!last && (
+                                <div className="relative my-1 min-h-[30px] w-0.5 flex-1 overflow-hidden rounded bg-slate-200">
+                                  <div data-filled={segFilled} className={`ns-spine-fill absolute inset-0 ${SPINE_FILL[st.state]}`} />
+                                </div>
+                              )}
+                            </div>
                             <button
-                              onClick={() => isShown && setActiveStage(i)}
-                              className="flex w-24 flex-col items-center gap-2 sm:w-28"
-                              style={{ visibility: isShown ? "visible" : "hidden" }}
+                              onClick={() => nodeShown && setActiveStage(i)}
+                              disabled={!nodeShown}
+                              className={`mb-3 flex-1 rounded-lg border px-4 py-3 text-left transition-all ${isActive ? "border-slate-300 bg-slate-50" : "border-transparent hover:border-slate-200"}`}
+                              style={{ opacity: nodeShown ? 1 : 0.4 }}
                             >
-                              <div className={`${isShown ? (isFail ? "ns-node-fail" : "ns-node") : ""} flex h-12 w-12 items-center justify-center rounded-full border-2 ${STATE_RING[st.state]} ${activeStage === i ? "ring-2 ring-slate-900/10 ring-offset-2" : ""}`}>
-                                {stageIcon(st.state)}
-                              </div>
-                              <div className="text-center">
-                                <div className="text-[12px] font-medium text-slate-800">{st.label}</div>
-                                <div className="mt-0.5 flex items-center justify-center gap-1 text-[9px] text-slate-400">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-display text-[14px] font-semibold text-slate-900">{st.label}</span>
+                                <span className="flex items-center gap-1 text-[10px] text-slate-400">
                                   <span className={`h-1.5 w-1.5 rounded-full ${PILLAR_DOT[st.pillar]}`} />
                                   {st.pillar}
-                                </div>
-                                <div className={`mt-0.5 text-[9px] font-medium ${st.state === "fail" ? "text-red-500" : st.state === "flag" ? "text-amber-500" : st.state === "ok" ? "text-emerald-500" : "text-slate-300"}`}>
-                                  {STATE_LABEL[st.state]}
-                                </div>
+                                </span>
+                                {nodeShown && (
+                                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${STATE_BADGE[st.state]}`}>
+                                    {STATE_LABEL[st.state]}
+                                  </span>
+                                )}
                               </div>
+                              <div className="mt-1 text-[12px] text-slate-500">{nodeShown ? st.hint : "waiting..."}</div>
                             </button>
-                          </div>
+                          </li>
                         );
                       })}
-                    </div>
+                    </ol>
                   </div>
 
-                  {/* Selected stage detail */}
                   {active && (
                     <div className={`rounded-lg border p-4 ${active.state === "fail" ? "border-red-200 bg-red-50/40" : active.state === "flag" ? "border-amber-200 bg-amber-50/40" : "border-slate-200 bg-white"}`}>
-                      <div className="flex items-center gap-2">
-                        <span className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${STATE_RING[active.state]}`}>{stageIcon(active.state)}</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${STATE_RING[active.state]}`}>{stageIcon(active.state, true)}</span>
                         <span className="font-display text-[14px] font-semibold text-slate-900">{active.label}</span>
                         <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium capitalize text-slate-500">{active.pillar}</span>
                         {pipeline.failIndex === activeStage && (
-                          <span className="rounded bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-600">where it stopped</span>
+                          <span className="rounded bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-600">this is where it stopped</span>
                         )}
                       </div>
                       <p className="mt-2 text-[13px] text-slate-700">{active.hint}</p>
                     </div>
                   )}
 
-                  {/* Raw evidence */}
                   <div className="rounded-lg border border-slate-200 bg-white p-4">
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">Audit evidence ({detailRows.length} row{detailRows.length === 1 ? "" : "s"})</div>
+                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">
+                      Audit evidence ({detailRows.length} row{detailRows.length === 1 ? "" : "s"})
+                    </div>
                     <div className="flex flex-col divide-y divide-slate-100">
                       {detailRows.map((r, i) => (
                         <div key={`${r.pillar}-${i}`} className="flex flex-wrap items-center gap-3 py-2 text-[11px]">
@@ -438,6 +534,15 @@ export function ObservabilityExplorer() {
           )}
         </main>
       </div>
+
+      {toast && (
+        <div
+          role="status"
+          className={`ns-toast fixed bottom-6 right-6 z-50 max-w-sm rounded-md border px-4 py-2.5 text-[13px] shadow-lg ${toast.kind === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-slate-200 bg-white text-slate-700"}`}
+        >
+          {toast.msg}
+        </div>
+      )}
     </div>
   );
 }
