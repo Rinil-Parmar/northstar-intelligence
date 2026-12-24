@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { flash, useToast } from "@/components/Toast";
+
 interface Demo {
   email: string;
   password: string;
@@ -14,6 +16,7 @@ export function LoginForm({ demos }: { demos: Demo[] }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { toast } = useToast();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -27,13 +30,17 @@ export function LoginForm({ demos }: { demos: Demo[] }) {
         body: JSON.stringify({ email, password }),
       });
       if (r.ok) {
+        const data = await r.json().catch(() => ({}));
+        flash("success", `Signed in as ${data?.user?.name ?? email}.`);
         window.location.href = "/";
       } else {
         setError("Invalid email or password.");
+        toast("error", "Sign in failed. Check your email and password.");
         setBusy(false);
       }
     } catch {
       setError("Could not reach the service. Is the app running?");
+      toast("error", "Could not reach the service. Is the app running?");
       setBusy(false);
     }
   }

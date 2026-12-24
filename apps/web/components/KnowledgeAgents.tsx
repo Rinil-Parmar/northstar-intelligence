@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useToast } from "@/components/Toast";
 import type { AgentInfo, AgentRunResponse } from "@/lib/types";
 
 type Field = {
@@ -64,6 +65,7 @@ function Citations({ result }: { result: AgentRunResponse }) {
 }
 
 export function KnowledgeAgents() {
+  const { toast } = useToast();
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
@@ -125,10 +127,19 @@ export function KnowledgeAgents() {
         body: JSON.stringify({ agent_id: "navigator-ui", inputs }),
       });
       const data = await r.json();
-      if (!r.ok) setRunError((data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] });
-      else setResult(data as AgentRunResponse);
+      if (!r.ok) {
+        const err = (data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] };
+        setRunError(err);
+        toast("error", err.reasons?.[0] ?? "Agent run failed.");
+      } else {
+        const res = data as AgentRunResponse;
+        setResult(res);
+        if (res.status === "awaiting_human") toast("info", "Agent paused for human review.");
+        else toast("success", "Agent run complete.");
+      }
     } catch {
       setRunError({ reasons: ["Could not reach the Navigator service. Is the local stack running?"] });
+      toast("error", "Could not reach the Navigator service.");
     } finally {
       setBusy(false);
       setRunning(false);
@@ -145,10 +156,17 @@ export function KnowledgeAgents() {
         body: JSON.stringify({ thread_id: result.thread_id, decision: { action, note } }),
       });
       const data = await r.json();
-      if (!r.ok) setRunError((data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] });
-      else setResult(data as AgentRunResponse);
+      if (!r.ok) {
+        const err = (data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] };
+        setRunError(err);
+        toast("error", err.reasons?.[0] ?? "Could not submit the decision.");
+      } else {
+        setResult(data as AgentRunResponse);
+        toast("success", `Decision submitted: ${action}.`);
+      }
     } catch {
       setRunError({ reasons: ["Could not reach the Navigator service."] });
+      toast("error", "Could not reach the Navigator service.");
     } finally {
       setBusy(false);
     }

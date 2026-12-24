@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 
 import "./globals.css";
 import { Sidebar } from "@/components/Sidebar";
+import { ToastProvider } from "@/components/Toast";
 import { getSession } from "@/lib/auth";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -24,14 +25,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={`${inter.variable} ${grotesk.variable} ${jetbrains.variable}`}>
       <body>
-        {session ? (
-          <div className="flex min-h-screen flex-wrap bg-slate-50">
-            <Sidebar user={{ name: session.name, email: session.email, roles: session.roles }} />
-            <div className="flex min-w-0 flex-[999_1_560px] flex-col">{children}</div>
-          </div>
-        ) : (
-          children
-        )}
+        <ToastProvider>
+          {session ? (
+            <div className="flex min-h-screen bg-slate-50">
+              <Sidebar user={{ name: session.name, email: session.email, roles: session.roles }} />
+              <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+            </div>
+          ) : (
+            children
+          )}
+        </ToastProvider>
       </body>
     </html>
   );

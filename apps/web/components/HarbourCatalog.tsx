@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { useToast } from "@/components/Toast";
 import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
 
 const ROLES = ["Risk", "Compliance", "Wealth"] as const;
@@ -39,6 +40,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
   const [error, setError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
+  const { toast } = useToast();
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -65,10 +67,18 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         body: JSON.stringify({ query: q, top_k: 5 }),
       });
       const data = await r.json();
-      if (!r.ok) setError(`Request failed (${r.status})`);
-      else setResult(data as SearchResponse);
+      if (!r.ok) {
+        setError(`Request failed (${r.status})`);
+        toast("error", r.status === 401 ? "Your session expired. Please sign in again." : `Search failed (${r.status}).`);
+      } else {
+        const res = data as SearchResponse;
+        setResult(res);
+        const n = res.hits?.length ?? 0;
+        toast("success", `Found ${n} result${n === 1 ? "" : "s"} for "${q}".`);
+      }
     } catch {
       setError("Could not reach the Harbour service. Is the local stack running?");
+      toast("error", "Could not reach the Harbour service.");
     } finally {
       setLoading(false);
     }
@@ -270,6 +280,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
 }
 
 function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested: () => void }) {
+  const { toast } = useToast();
   const [docId, setDocId] = useState("");
   const [source, setSource] = useState("");
   const [content, setContent] = useState("");
@@ -295,13 +306,17 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
       const data = await r.json();
       if (!r.ok) {
         const reasons = data?.detail?.reasons as string[] | undefined;
-        setError(reasons?.join("; ") ?? `Ingest failed (${r.status})`);
+        const msg = reasons?.join("; ") ?? `Ingest failed (${r.status})`;
+        setError(msg);
+        toast("error", `Ingestion rejected: ${msg}`);
       } else {
         setResult(data as IngestResult);
+        toast("success", `Document "${docId.trim()}" ingested into the catalog.`);
         onIngested();
       }
     } catch {
       setError("Could not reach the Harbour service. Is the local stack running?");
+      toast("error", "Could not reach the Harbour service.");
     } finally {
       setSubmitting(false);
     }
