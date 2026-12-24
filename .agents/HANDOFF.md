@@ -199,3 +199,24 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Next recommended task: T-010 (Navigator Create + Pages). Optional follow-ups: persist per-request
   tokens/cost in the Lighthouse audit log so Token Economics can show real spend; self-host the web
   fonts; bump the pinned GitHub Actions off the deprecated Node 20 runner.
+
+## [T-016] Seed data + governed Harbour ingestion UI
+- Agent: claude
+- Branch: `feat/T-016-seed-ingestion` (merged PR #20); closeout `chore/T-016-closeout`
+- What changed: Phase 1 of the roadmap. The platform now runs with zero secrets and demos with real
+  governed content.
+  - `embeddings.py`: a `DeterministicEmbeddingClient` (normalized bag-of-words) that `create_app`
+    selects when no LiteLLM key is set, so the retrieve-then-infer loop runs locally with no provider
+    key. Set a key for real embeddings, no code change. Gated also by `NORTHSTAR_OFFLINE_EMBEDDINGS`.
+  - `seed/datasets.json`: six synthetic Canadian banking documents (synthetic SIN, card and account
+    numbers) with varied entitlements, so the PII vault and RBAC are both visible.
+  - `scripts/seed_harbour.py`: stdlib-only, idempotent seeding through the real `/ingest` (duplicates
+    skipped by content hash). Run `python scripts/seed_harbour.py` with Harbour up.
+  - Web: the Harbour `Ingest Dataset` button opens a modal that posts through `/api/ingest` and shows
+    the masked preview, entities vaulted, chunks indexed, and trace_id, then refreshes the catalog.
+- How to test: `cd services/harbour-data && uv run pytest` = 22 passed (set a valid
+  VAULT_ENCRYPTION_KEY). Start Harbour (no key is fine, it uses offline embeddings), run
+  `python scripts/seed_harbour.py`, then open /harbour. Seeding yields 6 documents, 12 chunks, 3 PII
+  tokens, quality 100%, and RBAC search returns different hits for Risk vs Wealth.
+- Verified: 2026-12-24 yes (merged #20)
+- Next recommended task: T-017 (Observability Trace Explorer), the next Phase 1 item.
