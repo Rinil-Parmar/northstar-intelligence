@@ -25,3 +25,74 @@ a {
 a:hover {
   color: #1e40af;
 }
+
+/* Observability Trace Explorer: pipeline flow animation (T-017). */
+@keyframes ns-node-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ns-pulse-fail {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(220, 38, 38, 0.14);
+  }
+}
+
+.ns-node {
+  animation: ns-node-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ns-node-fail {
+  animation:
+    ns-node-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both,
+    ns-pulse-fail 1.8s ease-in-out 0.5s infinite;
+}
+
+/* Vertical spine between stages: a colored fill grows downward as the flow reaches the next stage. */
+.ns-spine-fill {
+  transform: scaleY(0);
+  transform-origin: top center;
+  transition: transform 0.45s ease;
+}
+.ns-spine-fill[data-filled="true"] {
+  transform: scaleY(1);
+}
+
+@keyframes ns-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ns-toast {
+  animation: ns-toast-in 0.22s ease both;
+}
+
+/* Reduce-motion users still see the step-by-step reveal (it carries meaning); we only drop the
+   decorative tweens and the looping pulse. */
+@media (prefers-reduced-motion: reduce) {
+  .ns-node,
+  .ns-node-fail {
+    animation: none;
+  }
+  .ns-spine-fill {
+    transition: none;
+  }
+  .ns-toast {
+    animation: none;
+  }
+}

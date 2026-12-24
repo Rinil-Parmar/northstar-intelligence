@@ -128,6 +128,37 @@ export interface CatalogResponse {
   stats: CatalogStats;
 }
 
+// Observability Trace Explorer (T-017). Audit rows merged across pillars by trace_id.
+export interface TraceStepRow {
+  pillar: "harbour" | "lighthouse";
+  trace_id: string;
+  agent_id?: string | null;
+  model_id: string | null;
+  policy_decision: string; // retrieve | allow | reject | block | quarantine | halt
+  pii_redacted_count: number;
+  detail: string | null;
+  created_at: string | null;
+}
+
+export interface TraceSummary {
+  trace_id: string;
+  kind: "ask" | "retrieve" | "ingest";
+  pillars: string[];
+  decisions: string[];
+  final_decision: string;
+  steps: number;
+  last_at: string | null;
+}
+
+export interface TracesResponse {
+  traces: TraceSummary[];
+}
+
+export interface TraceDetailResponse {
+  trace_id: string;
+  rows: TraceStepRow[];
+}
+
 // The governed result of ingesting one document through Harbour.
 export interface IngestResult {
   trace_id: string;
