@@ -1,0 +1,38 @@
+[
+  {
+    "id": "comm_lending_memo_q4",
+    "source": "commercial-lending",
+    "entitlements": ["Risk"],
+    "content": "Commercial lending credit memo for Maple Ridge Logistics Inc. The borrower requested a 4.5 million dollar revolving facility to fund fleet expansion. Primary contact Daniel Okafor, SIN 046 454 286, operating account 100-928-4471 at the Toronto main branch. Debt service coverage ratio is 1.8 and the facility is secured against receivables and two commercial properties. Recommendation: approve at prime plus 150 basis points with quarterly covenant review. Risk rating BBB, internal grade 4, with a watchlist flag removed in November after the refinancing of the subordinated note."
+  },
+  {
+    "id": "retail_mortgage_summary",
+    "source": "retail-mortgages",
+    "entitlements": ["Wealth"],
+    "content": "Residential mortgage renewal summary for a primary residence in Oakville. Borrower Priya Nair, SIN 123 456 782, holds a five year fixed mortgage with an outstanding balance of 612000 dollars at 4.79 percent. Linked payment card 4111 1111 1111 1111 is used for the monthly draw. Loan to value is 68 percent after the latest appraisal. The client qualifies for the wealth banking tier and was offered a blended rate renewal to avoid a discharge. No arrears in the trailing 24 months and the stress test passes at the qualifying rate."
+  },
+  {
+    "id": "aml_screening_note",
+    "source": "financial-crime",
+    "entitlements": ["Compliance", "Risk"],
+    "content": "AML transaction screening note. A series of structured cash deposits into account 200-553-9981 triggered rule TM-14 for potential smurfing. Aggregate value 48500 dollars across nine deposits in eleven days, each below the 10000 dollar reporting threshold. The counterparty account 200-553-0147 is linked to a money services business under enhanced due diligence. A suspicious transaction report is being prepared for FINTRAC. Recommend a temporary hold and escalation to the financial crime unit for interview. No prior STR on file for this client, onboarded in 2024."
+  },
+  {
+    "id": "credit_bureau_extract",
+    "source": "credit-bureau",
+    "entitlements": ["Risk"],
+    "content": "Credit bureau extract for an unsecured lending decision. Applicant Grace Thompson, SIN 046 454 287, bureau score 742, three active tradelines with a total limit of 55000 dollars and 31 percent utilization. One historical late payment 38 months ago, no collections, no bankruptcies. Hard inquiries in the last six months total two. The adjudication model recommends approval for a 20000 dollar line at a 12.9 percent annual rate. Thin-file indicators are absent and the income verification passed through the payroll connector."
+  },
+  {
+    "id": "osfi_e23_model_note",
+    "source": "model-risk",
+    "entitlements": ["Compliance"],
+    "content": "OSFI E-23 model inventory note for the commercial credit scoring model version 3.2. The model is tier 1 under the model risk management framework and is owned by Risk Analytics with annual independent validation. Last validation concluded in September with no high findings and two medium findings on data drift monitoring, both remediated. The model registry records the training window, feature lineage, challenger results, and the approval of the senior model risk committee. A kill switch and an immutable audit trail are in place for every scoring request routed through the control plane."
+  },
+  {
+    "id": "fx_desk_commentary",
+    "source": "market-data",
+    "entitlements": ["Risk", "Wealth"],
+    "content": "FX desk commentary for the Canadian dollar. The pair traded in a narrow band ahead of the central bank decision, with implied volatility falling to the low end of the quarterly range. Corporate hedging flow was two-way, with exporters selling US dollars into strength and importers buying on dips. The desk expects range-bound trading until the employment print, with risk skewed to a stronger loonie if the data surprises to the upside. Derivatives book delta is near flat and the overnight gamma position is small."
+  }
+]

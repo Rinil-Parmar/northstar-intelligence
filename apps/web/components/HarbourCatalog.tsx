@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { RoleSelect } from "@/components/RoleSelect";
 import { useRole } from "@/lib/store";
-import type { CatalogResponse, Dataset, SearchResponse } from "@/lib/types";
+import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
+
+const ROLES = ["Risk", "Compliance", "Wealth"] as const;
 
 const FILTERS = ["All", "Lending", "Risk", "Compliance", "Market Data"];
 
@@ -38,21 +40,20 @@ export function HarbourCatalog() {
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
+  const [ingestOpen, setIngestOpen] = useState(false);
+
+  const loadCatalog = useCallback(async () => {
+    try {
+      const r = await fetch("/api/catalog", { cache: "no-store" });
+      if (r.ok) setCatalog((await r.json()) as CatalogResponse);
+    } catch {
+      /* leave catalog as-is: the UI shows an offline fallback */
+    }
+  }, []);
 
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const r = await fetch("/api/catalog", { cache: "no-store" });
-        if (alive && r.ok) setCatalog((await r.json()) as CatalogResponse);
-      } catch {
-        /* leave catalog null: the UI shows an offline fallback */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
+    loadCatalog();
+  }, [loadCatalog]);
 
   async function search() {
     const q = query.trim();
@@ -110,7 +111,10 @@ export function HarbourCatalog() {
             <path d="M9 9l3 3" />
           </svg>
         </div>
-        <button className="flex items-center gap-1.5 rounded-md bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700">
+        <button
+          onClick={() => setIngestOpen(true)}
+          className="flex items-center gap-1.5 rounded-md bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700 focus-visible:ring-2 focus-visible:ring-teal-500"
+        >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M7 3v8M3 7h8" />
           </svg>
@@ -255,6 +259,142 @@ export function HarbourCatalog() {
             <span className="font-mono text-[11px] text-slate-600">(doc_id, chunk_index)</span>
           </div>
         </div>
+      </div>
+
+      {ingestOpen && <IngestModal onClose={() => setIngestOpen(false)} onIngested={loadCatalog} />}
+    </div>
+  );
+}
+
+function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested: () => void }) {
+  const [docId, setDocId] = useState("");
+  const [source, setSource] = useState("");
+  const [content, setContent] = useState("");
+  const [roles, setRoles] = useState<string[]>(["Risk"]);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<IngestResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function toggleRole(r: string) {
+    setRoles((cur) => (cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]));
+  }
+
+  async function submit() {
+    if (!docId.trim() || !content.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: docId.trim(), source: source.trim(), content, entitlements: roles }),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        const reasons = data?.detail?.reasons as string[] | undefined;
+        setError(reasons?.join("; ") ?? `Ingest failed (${r.status})`);
+      } else {
+        setResult(data as IngestResult);
+        onIngested();
+      }
+    } catch {
+      setError("Could not reach the Harbour service. Is the local stack running?");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const field = "w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-500";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-6" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ingest a dataset"
+        className="mt-10 w-full max-w-[560px] rounded-lg border border-slate-200 bg-white p-6 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="font-display text-[15px] font-semibold text-slate-900">Ingest a dataset</h2>
+          <button onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+
+        {result ? (
+          <div className="flex flex-col gap-3">
+            <div className="rounded-md bg-green-50 px-3 py-2 text-[13px] font-medium text-emerald-700">
+              Ingested and governed. {result.pii_redacted_count} PII value{result.pii_redacted_count === 1 ? "" : "s"} vaulted,{" "}
+              {result.chunks_indexed} chunk{result.chunks_indexed === 1 ? "" : "s"} indexed.
+            </div>
+            {result.entities.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-400">Entities masked:</span>
+                {result.entities.map((e, i) => (
+                  <span key={`${e}-${i}`} className="rounded bg-teal-50 px-2 py-0.5 font-medium text-teal-600">{e}</span>
+                ))}
+              </div>
+            )}
+            <div>
+              <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">Masked content (what the index stores)</div>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-[12px] leading-relaxed text-slate-700">{result.masked_content}</pre>
+            </div>
+            <div className="flex items-center gap-2 rounded bg-slate-50 px-3 py-2">
+              <span className="text-[11px] font-medium text-slate-400">trace_id:</span>
+              <span className="break-all font-mono text-[11px] text-slate-600">{result.trace_id}</span>
+            </div>
+            <div className="flex justify-end">
+              <button onClick={onClose} className="rounded-md bg-teal-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-700">Done</button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex gap-3">
+              <div className="flex-1">
+                <label htmlFor="ing-id" className="mb-1 block text-[11px] font-medium text-slate-500">Document id</label>
+                <input id="ing-id" value={docId} onChange={(e) => setDocId(e.target.value)} placeholder="q4_credit_memo" className={field} />
+              </div>
+              <div className="flex-1">
+                <label htmlFor="ing-src" className="mb-1 block text-[11px] font-medium text-slate-500">Source</label>
+                <input id="ing-src" value={source} onChange={(e) => setSource(e.target.value)} placeholder="commercial-lending" className={field} />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="ing-content" className="mb-1 block text-[11px] font-medium text-slate-500">Content</label>
+              <textarea id="ing-content" value={content} onChange={(e) => setContent(e.target.value)} rows={6} placeholder="Paste the document text. Any SIN, card or account numbers are detected and vaulted before indexing." className={`${field} resize-y font-mono`} />
+            </div>
+            <div>
+              <span className="mb-1 block text-[11px] font-medium text-slate-500">Entitlements (RBAC)</span>
+              <div className="flex gap-2">
+                {ROLES.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => toggleRole(r)}
+                    aria-pressed={roles.includes(r)}
+                    className={`rounded px-3 py-1.5 text-[11px] font-medium ${roles.includes(r) ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {error && <p className="text-[12px] text-red-600">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <button onClick={onClose} className="rounded-md border border-slate-200 px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
+              <button
+                onClick={submit}
+                disabled={submitting || !docId.trim() || !content.trim() || roles.length === 0}
+                className="rounded-md bg-teal-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-700 disabled:opacity-40"
+              >
+                {submitting ? "Ingesting..." : "Ingest"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
