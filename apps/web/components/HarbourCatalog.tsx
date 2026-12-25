@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 
+import { DocumentModal } from "@/components/DocumentModal";
 import { useToast } from "@/components/Toast";
 import { ENTITLEMENTS } from "@/lib/entitlements";
 import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
@@ -10,11 +11,50 @@ function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "document";
 }
 
+// Wrap query terms in the result text so the reader sees why a chunk matched. Plain substring scan,
+// no dynamic RegExp (keeps it off the ReDoS path and cheaper than compiling a pattern per render).
+function highlightTerms(text: string, query: string): ReactNode {
+  const terms = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+  if (terms.length === 0) return text;
+
+  const lower = text.toLowerCase();
+  const out: ReactNode[] = [];
+  let pos = 0;
+  let key = 0;
+  while (pos < text.length) {
+    let hitIdx = -1;
+    let hitLen = 0;
+    for (const t of terms) {
+      const idx = lower.indexOf(t, pos);
+      if (idx !== -1 && (hitIdx === -1 || idx < hitIdx)) {
+        hitIdx = idx;
+        hitLen = t.length;
+      }
+    }
+    if (hitIdx === -1) {
+      out.push(<span key={key++}>{text.slice(pos)}</span>);
+      break;
+    }
+    if (hitIdx > pos) out.push(<span key={key++}>{text.slice(pos, hitIdx)}</span>);
+    out.push(
+      <mark key={key++} className="rounded bg-amber-100 px-0.5 text-slate-900">
+        {text.slice(hitIdx, hitIdx + hitLen)}
+      </mark>,
+    );
+    pos = hitIdx + hitLen;
+  }
+  return out;
+}
+
 const LINEAGE = [
   { label: "Source", node: "Core Banking DB", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
   { label: "Ingestion", node: "Quality Gates", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
   { label: "PII Vault", node: "Presidio + SIN", tint: "bg-teal-50 border-teal-200", labelColor: "text-teal-600" },
-  { label: "Catalog", node: "pgvector + BM25", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
+  { label: "Index", node: "pgvector + ts_rank", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
   { label: "Consumer", node: "Navigator RBAC", tint: "bg-blue-50 border-blue-200", labelColor: "text-blue-600" },
 ];
 
@@ -42,6 +82,8 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
   const [filter, setFilter] = useState("All");
+  const [openDoc, setOpenDoc] = useState<string | null>(null);
+  const [searchedQuery, setSearchedQuery] = useState("");
   const { toast } = useToast();
 
   const loadCatalog = useCallback(async () => {
@@ -75,6 +117,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
       } else {
         const res = data as SearchResponse;
         setResult(res);
+        setSearchedQuery(q);
         const n = res.hits?.length ?? 0;
         toast("success", `Found ${n} result${n === 1 ? "" : "s"} for "${q}".`);
       }
@@ -91,6 +134,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
   const presentTags = Array.from(new Set(datasets.flatMap((d) => d.entitlements))).sort();
   const filterOptions = ["All", ...presentTags];
   const shownDatasets = filter === "All" ? datasets : datasets.filter((d) => d.entitlements.includes(filter));
+  const topScore = result && result.hits.length > 0 ? Math.max(...result.hits.map((h) => h.score)) || 1 : 1;
   const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "-" : String(n));
 
   const th = "sticky top-0 bg-[#FAFBFC] border-b border-slate-200 px-3.5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400";
@@ -178,6 +222,18 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             <div className="mb-3 flex items-center gap-2">
               <div className="font-display text-sm font-semibold text-slate-900">Retrieval results</div>
               <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">live · as {roleLabel}</span>
+              <div className="flex-1" />
+              {(result || error) && !loading && (
+                <button
+                  onClick={() => {
+                    setResult(null);
+                    setError(null);
+                  }}
+                  className="rounded border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-50"
+                >
+                  Clear
+                </button>
+              )}
             </div>
             {loading && <p className="text-[13px] text-slate-500">Searching the trusted index...</p>}
             {error && <p className="text-[13px] text-red-600">{error}</p>}
@@ -186,17 +242,30 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             )}
             {result && result.hits.length > 0 && (
               <div className="divide-y divide-slate-100">
-                {result.hits.map((h) => (
+                {result.hits.map((h, i) => (
                   <div key={`${h.doc_id}-${h.chunk_index}`} className="py-3">
-                    <div className="mb-1 flex items-center justify-between text-[11px]">
-                      <span className="font-mono text-teal-600">
+                    <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px]">
+                      <button
+                        onClick={() => setOpenDoc(h.doc_id)}
+                        title="Open this document"
+                        className="truncate font-mono text-teal-600 hover:underline"
+                      >
                         {h.doc_id} #chunk{h.chunk_index}
-                      </span>
-                      <span className="text-slate-500">
-                        score <span className="font-mono tabular-nums text-slate-900">{h.score.toFixed(4)}</span>
-                      </span>
+                      </button>
+                      <div className="flex flex-shrink-0 items-center gap-2">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-500">#{i + 1}</span>
+                        <div
+                          className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100"
+                          title={`relevance score ${h.score.toFixed(4)}`}
+                        >
+                          <div
+                            className="h-full rounded-full bg-teal-500"
+                            style={{ width: `${Math.max(6, (h.score / topScore) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-[13px] leading-relaxed text-slate-800">{h.content}</p>
+                    <p className="text-[13px] leading-relaxed text-slate-800">{highlightTerms(h.content, searchedQuery)}</p>
                   </div>
                 ))}
               </div>
@@ -219,7 +288,13 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             {shownDatasets.map((d) => (
               <tr key={d.doc_id} className="hover:bg-slate-50">
                 <td className="border-b border-slate-100 p-3.5">
-                  <div className="font-mono font-semibold text-slate-900">{d.doc_id}</div>
+                  <button
+                    onClick={() => setOpenDoc(d.doc_id)}
+                    title="Open document"
+                    className="font-mono font-semibold text-slate-900 hover:text-teal-700 hover:underline"
+                  >
+                    {d.doc_id}
+                  </button>
                 </td>
                 <td className="border-b border-slate-100 p-3.5 tabular-nums text-slate-700">{d.chunks}</td>
                 <td className="border-b border-slate-100 p-3.5">
@@ -260,10 +335,15 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
           <div className="mb-4 flex items-center justify-between">
             <div>
               <div className="font-display text-[15px] font-semibold text-slate-900">Data Lineage</div>
-              <div className="mt-0.5 text-xs text-slate-500">ingest to retrieval, every chunk traceable to its source</div>
+              <div className="mt-0.5 text-xs text-slate-500">illustrative: ingest to retrieval, every chunk traceable by (doc_id, chunk_index)</div>
             </div>
             <div className="flex gap-1.5">
-              <div className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-600">BM25 Indexed</div>
+              <div
+                className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-600"
+                title="Postgres full-text (ts_rank) fused with pgvector cosine search by Reciprocal Rank Fusion"
+              >
+                Hybrid retrieval
+              </div>
               <div className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-600">Vector Embedded</div>
             </div>
           </div>
@@ -286,6 +366,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
       </div>
 
       {ingestOpen && <IngestModal onClose={() => setIngestOpen(false)} onIngested={loadCatalog} />}
+      {openDoc && <DocumentModal docId={openDoc} onClose={() => setOpenDoc(null)} />}
     </div>
   );
 }

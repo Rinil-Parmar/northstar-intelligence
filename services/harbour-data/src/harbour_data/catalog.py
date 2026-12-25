@@ -6,12 +6,16 @@ catalog and the RAG path can never disagree about what Harbour holds.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry
+
+# Vault tokens embedded in masked chunk text, e.g. tok_ca_sin_1a2b... .
+_TOKEN_RE = re.compile(r"tok_[a-z0-9_]+")
 
 
 def list_datasets(session_factory: sessionmaker) -> list[dict[str, Any]]:
@@ -57,6 +61,45 @@ def catalog_stats(session_factory: sessionmaker) -> dict[str, Any]:
         "ingest_allow": allow,
         "ingest_reject": reject,
         "quality_score": quality_score,
+    }
+
+
+def document_detail(session_factory: sessionmaker, doc_id: str) -> dict[str, Any] | None:
+    """One document's governed view: its masked chunks, entitlements, and the PII tokens it holds.
+
+    PII is reported as metadata only (entity type, token, last 4 for cards). The original values stay
+    Fernet-encrypted in the vault and are revealed one at a time through /detokenize, gated by role.
+    """
+    with session_factory() as s:
+        rows = s.execute(
+            select(Chunk.chunk_index, Chunk.content, Chunk.entitlements)
+            .where(Chunk.doc_id == doc_id)
+            .order_by(Chunk.chunk_index)
+        ).all()
+        if not rows:
+            return None
+        entitlements = [e for e in rows[0].entitlements.split(",") if e]
+        created = s.scalar(
+            select(DocRegistry.created_at).where(DocRegistry.doc_id == doc_id).limit(1)
+        )
+
+        seen: set[str] = set()
+        pii: list[dict[str, Any]] = []
+        for _, content, _ in rows:
+            for token in _TOKEN_RE.findall(content):
+                if token in seen:
+                    continue
+                seen.add(token)
+                entry = s.get(PiiVaultEntry, token)
+                if entry is not None:
+                    pii.append({"token": token, "entity_type": entry.entity_type, "last4": entry.last4})
+
+    return {
+        "doc_id": doc_id,
+        "entitlements": entitlements,
+        "created_at": created.isoformat() if created else None,
+        "chunks": [{"chunk_index": ci, "content": content} for ci, content, _ in rows],
+        "pii": pii,
     }
 
 

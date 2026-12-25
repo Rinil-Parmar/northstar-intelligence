@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .audit import list_audit, record_audit
 from .catalog import catalog as build_catalog
+from .catalog import document_detail
 from .config import Settings, get_settings
 from .db import DocRegistry, init_db, make_engine, make_session_factory
 from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
@@ -180,6 +181,13 @@ def create_app(
     @app.get("/catalog")
     def catalog() -> dict:
         return build_catalog(session_factory)
+
+    @app.get("/document/{doc_id}")
+    def document(doc_id: str) -> dict:
+        detail = document_detail(session_factory, doc_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="document not found")
+        return detail
 
     @app.post("/detokenize")
     def detokenize(req: DetokenizeRequest) -> dict:
