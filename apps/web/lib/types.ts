@@ -169,3 +169,22 @@ export interface IngestResult {
   chunks_indexed: number;
   extraction?: { kind: string; pages: number; ocr_used: boolean };
 }
+
+export interface PiiToken {
+  token: string;
+  entity_type: string;
+  last4: string | null;
+}
+
+export interface DocumentChunk {
+  chunk_index: number;
+  content: string;
+}
+
+export interface DocumentDetail {
+  doc_id: string;
+  entitlements: string[];
+  created_at: string | null;
+  chunks: DocumentChunk[];
+  pii: PiiToken[];
+}
