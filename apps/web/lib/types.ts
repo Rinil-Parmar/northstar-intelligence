@@ -167,4 +167,5 @@ export interface IngestResult {
   entitlements: string[];
   entities: string[];
   chunks_indexed: number;
+  extraction?: { kind: string; pages: number; ocr_used: boolean };
 }

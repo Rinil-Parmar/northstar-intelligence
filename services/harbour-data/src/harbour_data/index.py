@@ -6,6 +6,7 @@ fusion, then RBAC-filtered. See docs/adr/ADR-003 for why ts_rank stands in for B
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -17,18 +18,44 @@ from .embeddings import EmbeddingClient
 # Reciprocal-rank-fusion constant. Larger flattens the contribution of top ranks.
 _RRF_K = 60
 
+# Split on sentence-ending punctuation followed by whitespace. Good enough for prose;
+# a tokenizer-aware splitter (tiktoken) is the future upgrade.
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
 
 def chunk_text(content: str, size: int = 60, overlap: int = 15) -> list[str]:
-    """Split into fixed-size word windows with overlap, so a clause is rarely cut clean."""
-    words = content.split()
-    if not words:
+    """Pack whole sentences into windows of up to `size` words, so a chunk rarely cuts a
+    clause mid-sentence. A single sentence longer than `size` is split into word windows
+    with `overlap` so nothing is lost."""
+    sentences = [s.strip() for s in _SENTENCE_SPLIT.split(content.strip()) if s.strip()]
+    if not sentences:
         return []
-    step = max(1, size - overlap)
+
     chunks: list[str] = []
-    for start in range(0, len(words), step):
-        chunks.append(" ".join(words[start : start + size]))
-        if start + size >= len(words):
-            break
+    cur: list[str] = []
+    cur_words = 0
+    step = max(1, size - overlap)
+
+    for sentence in sentences:
+        words = sentence.split()
+        if len(words) > size:
+            # Oversized sentence: flush what we have, then window it so no clause is dropped.
+            if cur:
+                chunks.append(" ".join(cur))
+                cur, cur_words = [], 0
+            for start in range(0, len(words), step):
+                chunks.append(" ".join(words[start : start + size]))
+                if start + size >= len(words):
+                    break
+            continue
+        if cur and cur_words + len(words) > size:
+            chunks.append(" ".join(cur))
+            cur, cur_words = [], 0
+        cur.append(sentence)
+        cur_words += len(words)
+
+    if cur:
+        chunks.append(" ".join(cur))
     return chunks
 
 

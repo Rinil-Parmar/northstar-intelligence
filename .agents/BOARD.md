@@ -31,6 +31,7 @@ Status values: `TODO` -> `PLANNING` -> `IN_PROGRESS` -> `AWAITING_VERIFICATION` 
 | T-021 | Token and cost accounting: persist per-request tokens and cost on the audit log, add budgets and rate limits, so Token Economics shows real spend | Lighthouse | unassigned | TODO | - | - | T-004, T-015 |
 | T-022 | Navigator persistence + streaming: store notebooks and chats, stream model answers token by token | Navigator | unassigned | TODO | - | - | T-007 |
 | T-023 | Hardening: load tests, broader eval coverage, SBOM and dependency audit, and bump the pinned GitHub Actions off the deprecated Node 20 runner | Core | unassigned | TODO | - | - | T-009 |
+| T-024 | Ingestion depth: file loaders (PDF/DOCX/text) and a `/ingest/file` endpoint through the same governed pipeline, optional OCR, sentence-aware chunking, and a file-upload UI | Harbour | claude | IN_PROGRESS | `feat/T-024-ingestion-depth` | `services/harbour-data/`, `apps/web/app/api/ingest/`, `apps/web/components/HarbourCatalog.tsx` | T-016 |
 
 > Roadmap: T-016 to T-023 take the platform from a working 3-pillar demo to a real product. See
 > `docs/ROADMAP.md` for the phases and why each matters.
