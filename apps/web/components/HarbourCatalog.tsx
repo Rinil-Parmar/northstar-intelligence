@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useToast } from "@/components/Toast";
+import { ENTITLEMENTS } from "@/lib/entitlements";
 import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
 
-const ROLES = ["Risk", "Compliance", "Wealth"] as const;
-
-const FILTERS = ["All", "Lending", "Risk", "Compliance", "Market Data"];
+function slugify(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "document";
+}
 
 const LINEAGE = [
   { label: "Source", node: "Core Banking DB", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
@@ -33,13 +34,14 @@ function StatTile({ label, value }: { label: string; value: string }) {
 }
 
 export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
-  const roleLabel = userRoles.join(", ") || "no entitlements";
+  const roleLabel = userRoles.length === 0 ? "no entitlements" : userRoles.length > 4 ? `${userRoles.length} entitlements` : userRoles.join(", ");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
+  const [filter, setFilter] = useState("All");
   const { toast } = useToast();
 
   const loadCatalog = useCallback(async () => {
@@ -86,6 +88,9 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
 
   const stats = catalog?.stats ?? null;
   const datasets: Dataset[] = catalog?.datasets ?? [];
+  const presentTags = Array.from(new Set(datasets.flatMap((d) => d.entitlements))).sort();
+  const filterOptions = ["All", ...presentTags];
+  const shownDatasets = filter === "All" ? datasets : datasets.filter((d) => d.entitlements.includes(filter));
   const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "-" : String(n));
 
   const th = "sticky top-0 bg-[#FAFBFC] border-b border-slate-200 px-3.5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400";
@@ -146,11 +151,13 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
         <span className="text-xs font-medium text-slate-500">Filter:</span>
-        {FILTERS.map((f, i) => (
+        {filterOptions.map((f) => (
           <button
             key={f}
+            onClick={() => setFilter(f)}
+            aria-pressed={filter === f}
             className={`rounded px-3 py-1.5 text-[11px] font-medium ${
-              i === 0 ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              filter === f ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
             {f}
@@ -158,7 +165,9 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         ))}
         <div className="flex-1" />
         <span className="text-[11px] text-slate-400">
-          {catalog ? `${datasets.length} dataset${datasets.length === 1 ? "" : "s"}` : "catalog offline"}
+          {catalog
+            ? `${shownDatasets.length} dataset${shownDatasets.length === 1 ? "" : "s"}${filter === "All" ? "" : ` · ${filter}`}`
+            : "catalog offline"}
         </span>
       </div>
 
@@ -207,7 +216,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             </tr>
           </thead>
           <tbody>
-            {datasets.map((d) => (
+            {shownDatasets.map((d) => (
               <tr key={d.doc_id} className="hover:bg-slate-50">
                 <td className="border-b border-slate-100 p-3.5">
                   <div className="font-mono font-semibold text-slate-900">{d.doc_id}</div>
@@ -232,12 +241,14 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
                 <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-500">{fmtDate(d.created_at)}</td>
               </tr>
             ))}
-            {datasets.length === 0 && (
+            {shownDatasets.length === 0 && (
               <tr>
                 <td colSpan={5} className="border-b border-slate-100 p-8 text-center text-[13px] text-slate-400">
-                  {catalog
-                    ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."
-                    : "Catalog unavailable. Is the Harbour service running?"}
+                  {!catalog
+                    ? "Catalog unavailable. Is the Harbour service running?"
+                    : datasets.length === 0
+                      ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."
+                      : `No datasets tagged "${filter}".`}
                 </td>
               </tr>
             )}
@@ -281,7 +292,6 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
 
 function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested: () => void }) {
   const { toast } = useToast();
-  const [docId, setDocId] = useState("");
   const [source, setSource] = useState("");
   const [content, setContent] = useState("");
   const [mode, setMode] = useState<"text" | "file">("text");
@@ -290,12 +300,17 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<IngestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The system assigns the document id; the operator never types one. Derived from the file name
+  // (upload) or the source (paste), with a stable random suffix so re-tagging the same source stays unique.
+  const [idSuffix] = useState(() => Math.random().toString(36).slice(2, 6));
 
   function toggleRole(r: string) {
     setRoles((cur) => (cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]));
   }
 
-  const canSubmit = Boolean(docId.trim() && roles.length > 0 && (mode === "text" ? content.trim() : file));
+  const idBase = mode === "file" ? (file ? file.name.replace(/\.[^.]+$/, "") : "upload") : source.trim() || "document";
+  const autoId = `${slugify(idBase)}-${idSuffix}`;
+  const canSubmit = Boolean(roles.length > 0 && (mode === "text" ? content.trim() : file));
 
   async function submit() {
     if (!canSubmit || submitting) return;
@@ -306,7 +321,7 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
       if (mode === "file" && file) {
         const fd = new FormData();
         fd.set("file", file, file.name);
-        fd.set("id", docId.trim());
+        fd.set("id", autoId);
         fd.set("source", source.trim() || "file-upload");
         fd.set("entitlements", roles.join(","));
         r = await fetch("/api/ingest/file", { method: "POST", body: fd });
@@ -314,7 +329,7 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
         r = await fetch("/api/ingest", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: docId.trim(), source: source.trim(), content, entitlements: roles }),
+          body: JSON.stringify({ id: autoId, source: source.trim() || "manual-entry", content, entitlements: roles }),
         });
       }
       const data = await r.json();
@@ -325,7 +340,7 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
         toast("error", `Ingestion rejected: ${msg}`);
       } else {
         setResult(data as IngestResult);
-        toast("success", `Document "${docId.trim()}" ingested into the catalog.`);
+        toast("success", `Document "${autoId}" ingested into the catalog.`);
         onIngested();
       }
     } catch {
@@ -392,12 +407,14 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
         ) : (
           <div className="flex flex-col gap-3">
             <div className="flex gap-3">
-              <div className="flex-1">
-                <label htmlFor="ing-id" className="mb-1 block text-[11px] font-medium text-slate-500">Document id</label>
-                <input id="ing-id" value={docId} onChange={(e) => setDocId(e.target.value)} placeholder="q4_credit_memo" className={field} />
+              <div className="flex-1 min-w-0">
+                <label className="mb-1 block text-[11px] font-medium text-slate-500">Document id (assigned by the system)</label>
+                <div className="truncate rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[12px] text-slate-500" title={autoId}>
+                  {autoId}
+                </div>
               </div>
-              <div className="flex-1">
-                <label htmlFor="ing-src" className="mb-1 block text-[11px] font-medium text-slate-500">Source</label>
+              <div className="flex-1 min-w-0">
+                <label htmlFor="ing-src" className="mb-1 block text-[11px] font-medium text-slate-500">Source / department</label>
                 <input id="ing-src" value={source} onChange={(e) => setSource(e.target.value)} placeholder="commercial-lending" className={field} />
               </div>
             </div>
@@ -438,20 +455,24 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
               )}
             </div>
             <div>
-              <span className="mb-1 block text-[11px] font-medium text-slate-500">Entitlements (RBAC)</span>
-              <div className="flex gap-2">
-                {ROLES.map((r) => (
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-medium text-slate-500">Entitlements (RBAC) · who can retrieve this</span>
+                <span className="text-[10px] text-slate-400">{roles.length} selected</span>
+              </div>
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2">
+                {ENTITLEMENTS.map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => toggleRole(r)}
                     aria-pressed={roles.includes(r)}
-                    className={`rounded px-3 py-1.5 text-[11px] font-medium ${roles.includes(r) ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                    className={`rounded px-2.5 py-1 text-[11px] font-medium ${roles.includes(r) ? "bg-teal-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"}`}
                   >
                     {r}
                   </button>
                 ))}
               </div>
+              {roles.length === 0 && <p className="mt-1 text-[11px] text-amber-600">Pick at least one entitlement.</p>}
             </div>
             {error && <p className="text-[12px] text-red-600">{error}</p>}
             <div className="flex justify-end gap-2">

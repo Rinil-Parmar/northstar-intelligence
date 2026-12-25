@@ -231,7 +231,9 @@ export function Sidebar({ user }: { user: { name: string; email: string; roles: 
         {!collapsed && (
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-medium text-white">{user.name}</div>
-            <div className="truncate text-[11px] text-slate-500">{user.roles.join(" · ") || "No roles"}</div>
+            <div className="truncate text-[11px] text-slate-500" title={user.roles.join(", ")}>
+              {user.roles.length > 3 ? `${user.roles.length} entitlements` : user.roles.join(" · ") || "No roles"}
+            </div>
           </div>
         )}
         <button
