@@ -285,6 +285,16 @@ export function ObservabilityExplorer() {
     loadTraces();
   }, [loadTraces]);
 
+  // Deep link: /observability?trace=<id> (e.g. a row clicked in the Lighthouse activity log) opens
+  // that trace straight away. Read from the URL on the client so no Suspense boundary is needed.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("trace");
+    if (id) {
+      setQuery(id);
+      loadTrace(id);
+    }
+  }, [loadTrace]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 3200);
