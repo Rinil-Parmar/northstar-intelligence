@@ -141,7 +141,7 @@ def create_app(
             detail=f"task={req.task_type}",
             tokens=tokens,
         )
-        logger.info("inference allowed: agent=%s model=%s tokens=%s", req.agent_id, model, tokens)
+        logger.info("inference allowed: agent=%s model=%s usage=%s", req.agent_id, model, tokens)
         return {
             "trace_id": trace_id,
             "model_id": model,
