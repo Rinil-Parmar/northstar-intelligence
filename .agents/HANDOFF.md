@@ -264,3 +264,50 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-24 yes (merged #24)
 - Next recommended task: T-019 (deployment) to unlock real OIDC, or ingestion depth (PDF/OCR, real
   embeddings, true BM25) scoped from the Harbour audit.
+
+## [T-024] Ingestion depth: file loaders + /ingest/file
+- Agent: claude
+- Branch: `feat/T-024-ingestion-depth` (merged PR #26)
+- What changed: Harbour ingests real files, not just pasted text, through the same governed pipeline.
+  - Backend: `loaders.py` extracts text from PDF (pypdf), DOCX (python-docx) and plain text, with
+    optional OCR (pytesseract/pdf2image imported lazily, so OCR is a soft dependency); 5 MB cap. A new
+    async `POST /ingest/file` (multipart) shares the `_ingest` helper with `/ingest`, so quality
+    gates, PII vaulting, chunking and audit are identical. Chunking is now sentence-aware.
+  - Web: an upload BFF `/api/ingest/file` and a paste/upload toggle in the Harbour ingest modal.
+  - Ingest UX fixes in the same PR: the system assigns the document id (the operator never types one),
+    the catalog filter actually filters by entitlement, and a realistic 10-value RBAC vocabulary
+    (shared in `lib/entitlements.ts`, mirrored in `rbac.py`) replaces the 3-role stub.
+- How to test: Harbour `uv run pytest` (real PDF + DOCX end to end, SIN vaulted); web typecheck;
+  upload a PDF through the Harbour modal.
+- Verified: 2026-12-24 yes (merged #26)
+- Next recommended task: T-025 (Harbour workspace: document viewer, PII inspector, retrieval UX).
+
+## [T-025] Harbour workspace: document viewer, PII inspector, retrieval UX
+- Agent: claude
+- Branch: `feat/T-025-harbour-workspace` (PR #27; board and handoff folded into this PR, no separate
+  closeout PR)
+- What changed: an operator can inspect what Harbour holds, not just count it.
+  - Backend: `GET /document/{doc_id}` returns a document's masked chunks, entitlements, and the PII
+    tokens it holds as metadata only (entity type, token, last 4 for cards). Original values stay
+    Fernet-encrypted; `document_detail` in `catalog.py` reads them back from `chunks` + `pii_vault`.
+  - Web: a document modal (opens from any catalog row or retrieval hit) with a PII vault inspector.
+    Each token has a Reveal action; the BFF `/api/detokenize` reads the caller's roles from the
+    session and the document's required roles server-side (the browser cannot forge them), and the
+    token must belong to the document. Harbour decrypts only on role intersection; unentitled reveals
+    read "Not entitled".
+  - Retrieval presentation: a Clear control, a rank badge and relevance bar per hit (relative
+    relevance, since RRF scores are not a probability), and query-term highlighting (plain substring
+    scan, no dynamic RegExp, so it stays off the ReDoS path Semgrep flags).
+  - Honest lineage: the panel called the lexical arm "BM25"; it is Postgres `ts_rank` (ADR-003).
+    Relabelled to `pgvector + ts_rank` / "Hybrid retrieval" and marked illustrative.
+  - Test isolation: the Harbour suite now runs against a dedicated `northstar_test` database, so it
+    no longer truncates the local catalog.
+- How to test: Harbour `uv run pytest` = 38 passed / 1 skipped (document detail, 404, entitlement-
+  gated reveal); web typecheck; CI green. Live: search shows Clear + relevance bars + highlighting,
+  and the document modal opens from any row/hit. The live PII inspector needs Harbour restarted on
+  this branch to serve `/document`.
+- Honest boundary: PII reveal is gated by document entitlement; a dedicated "PII unmask" privilege
+  plus an audit row on every reveal is the next hardening step.
+- Verified: 2026-12-24 (PR #27)
+- Next recommended task: T-019 (deployment), or retrieval quality (true BM25/ParadeDB, real
+  embeddings via a LiteLLM key, re-ranking).
