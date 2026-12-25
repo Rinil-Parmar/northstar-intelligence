@@ -240,3 +240,27 @@ entries. Each agent reads the latest 2 entries at session startup.
   Refresh, pick the trace, and watch it flow and stop at the right node. Replay re-runs the animation.
 - Verified: 2026-12-24 yes (merged #22)
 - Next recommended task: T-018 (real auth + server-enforced RBAC), the top credibility gap.
+
+## [T-018] Real identity + server-enforced RBAC
+- Agent: claude
+- Branch: `feat/T-018-auth` (merged PR #24); closeout `chore/T-018-closeout`
+- What changed: entitlements no longer come from a client-side dropdown. The role is established
+  by a real login and a server-verified session.
+  - Auth: a Credentials login backed by seeded synthetic users, a signed session cookie (Web Crypto
+    HMAC, zero new dependencies so the supply-chain hardening stays intact), and middleware that
+    gates every route. Pages redirect to /login; BFF /api/* routes return 401 without a session.
+  - Server-enforced RBAC: the BFF (/api/search, /api/ask, agent run) derives roles from the session
+    and sends those to Harbour/Lighthouse. The browser never sends its own roles. RoleSelect and its
+    store are gone; the sidebar shows the signed-in identity with sign-out, headers show entitlements
+    read-only. Verified: /api/search, /api/metrics, /api/catalog all 401 when signed out.
+  - UX follow-up in the same PR: a global toast system (login, sign out, search, ingest, agent runs,
+    HITL decisions, kill switch), a resizable + collapsible + responsive sidebar, and the Next.js dev
+    indicator removed.
+- How to test: sign in as risk@ vs wealth@ (demo accounts on the login screen) and run the same
+  Harbour search; the RBAC-filtered results differ. Signed out, pages bounce to /login and API calls
+  return 401. Verified live in the browser pane 2026-12-24; web typecheck + CI green (merged #24).
+- Honest boundary: the web/BFF is the trust boundary; the Python services still trust the roles it
+  sends. Per-service token validation and a real OIDC provider are the deployment-stage follow-up.
+- Verified: 2026-12-24 yes (merged #24)
+- Next recommended task: T-019 (deployment) to unlock real OIDC, or ingestion depth (PDF/OCR, real
+  embeddings, true BM25) scoped from the Harbour audit.
