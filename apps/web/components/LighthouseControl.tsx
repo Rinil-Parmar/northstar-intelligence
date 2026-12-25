@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { useToast } from "@/components/Toast";
 import type {
   AuditEntry,
   GuardrailInfo,
@@ -99,6 +100,7 @@ export function LighthouseControl() {
   const [ks, setKs] = useState<KillSwitchState | null>(null);
   const [busy, setBusy] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const { toast } = useToast();
 
   useEffect(() => {
     let alive = true;
@@ -137,10 +139,18 @@ export function LighthouseControl() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ agent_id: agentId, action, reason: "operator action from console" }),
       });
-      if (!r.ok) setSwitchError(`Request failed (${r.status})`);
+      if (!r.ok) {
+        setSwitchError(`Request failed (${r.status})`);
+        toast("error", `Kill switch ${action} failed (${r.status}).`);
+      } else if (action === "trip") {
+        toast("info", `Kill switch tripped. ${agentId} is halted.`);
+      } else {
+        toast("success", `Kill switch reset. ${agentId} is active.`);
+      }
       await loadKs(agentId);
     } catch {
       setSwitchError("Could not reach the Lighthouse service.");
+      toast("error", "Could not reach the Lighthouse service.");
     } finally {
       setBusy(false);
     }

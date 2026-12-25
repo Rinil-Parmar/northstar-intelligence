@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { RoleSelect } from "@/components/RoleSelect";
-import { useRole } from "@/lib/store";
+import { useToast } from "@/components/Toast";
 import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
 
 const ROLES = ["Risk", "Compliance", "Wealth"] as const;
@@ -33,14 +32,15 @@ function StatTile({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function HarbourCatalog() {
-  const role = useRole((s) => s.role);
+export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
+  const roleLabel = userRoles.join(", ") || "no entitlements";
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
+  const { toast } = useToast();
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -64,13 +64,21 @@ export function HarbourCatalog() {
       const r = await fetch("/api/search", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ query: q, roles: [role], top_k: 5 }),
+        body: JSON.stringify({ query: q, top_k: 5 }),
       });
       const data = await r.json();
-      if (!r.ok) setError(`Request failed (${r.status})`);
-      else setResult(data as SearchResponse);
+      if (!r.ok) {
+        setError(`Request failed (${r.status})`);
+        toast("error", r.status === 401 ? "Your session expired. Please sign in again." : `Search failed (${r.status}).`);
+      } else {
+        const res = data as SearchResponse;
+        setResult(res);
+        const n = res.hits?.length ?? 0;
+        toast("success", `Found ${n} result${n === 1 ? "" : "s"} for "${q}".`);
+      }
     } catch {
       setError("Could not reach the Harbour service. Is the local stack running?");
+      toast("error", "Could not reach the Harbour service.");
     } finally {
       setLoading(false);
     }
@@ -90,7 +98,12 @@ export function HarbourCatalog() {
         <div className="h-5 w-px bg-slate-200" />
         <span className="text-[13px] text-slate-500">Data Catalog</span>
         <div className="flex-1" />
-        <RoleSelect />
+        <span
+          title="Your entitlements come from your signed-in account and are enforced on the server."
+          className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-600"
+        >
+          Entitlements: <span className="text-slate-900">{roleLabel}</span>
+        </span>
         <div className="relative w-[300px]">
           <label htmlFor="catalog-search" className="sr-only">
             Search catalog
@@ -155,7 +168,7 @@ export function HarbourCatalog() {
           <div className="mt-5 rounded-lg border border-slate-200 bg-white p-5">
             <div className="mb-3 flex items-center gap-2">
               <div className="font-display text-sm font-semibold text-slate-900">Retrieval results</div>
-              <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">live · as {role}</span>
+              <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">live · as {roleLabel}</span>
             </div>
             {loading && <p className="text-[13px] text-slate-500">Searching the trusted index...</p>}
             {error && <p className="text-[13px] text-red-600">{error}</p>}
@@ -267,6 +280,7 @@ export function HarbourCatalog() {
 }
 
 function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested: () => void }) {
+  const { toast } = useToast();
   const [docId, setDocId] = useState("");
   const [source, setSource] = useState("");
   const [content, setContent] = useState("");
@@ -292,13 +306,17 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
       const data = await r.json();
       if (!r.ok) {
         const reasons = data?.detail?.reasons as string[] | undefined;
-        setError(reasons?.join("; ") ?? `Ingest failed (${r.status})`);
+        const msg = reasons?.join("; ") ?? `Ingest failed (${r.status})`;
+        setError(msg);
+        toast("error", `Ingestion rejected: ${msg}`);
       } else {
         setResult(data as IngestResult);
+        toast("success", `Document "${docId.trim()}" ingested into the catalog.`);
         onIngested();
       }
     } catch {
       setError("Could not reach the Harbour service. Is the local stack running?");
+      toast("error", "Could not reach the Harbour service.");
     } finally {
       setSubmitting(false);
     }
