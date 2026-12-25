@@ -10,7 +10,7 @@ import logging
 import os
 import uuid
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
@@ -20,6 +20,7 @@ from .config import Settings, get_settings
 from .db import DocRegistry, init_db, make_engine, make_session_factory
 from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
 from .index import index_document, search
+from .loaders import LoaderError, extract
 from .pii import detect, mask
 from .quality import run_quality_gates
 from .rbac import can_access, validate_entitlements
@@ -81,12 +82,12 @@ def create_app(
     def health() -> dict:
         return {"status": "ok"}
 
-    @app.post("/ingest")
-    def ingest(req: IngestRequest) -> dict:
+    def _ingest(payload: dict) -> dict:
+        """The one governed ingestion path: quality gates, PII vault, RBAC, index, audit.
+        Both the text endpoint and the file endpoint funnel through here, so governance is
+        never special-cased per input format."""
         trace_id = current_trace_id() or str(uuid.uuid4())
-        result, doc = run_quality_gates(
-            req.model_dump(), session_factory, settings.freshness_max_age_days
-        )
+        result, doc = run_quality_gates(payload, session_factory, settings.freshness_max_age_days)
         if not result.passed or doc is None:
             record_audit(
                 session_factory,
@@ -139,6 +140,42 @@ def create_app(
             "entities": [sp.entity_type for sp in spans],
             "chunks_indexed": chunks_indexed,
         }
+
+    @app.post("/ingest")
+    def ingest(req: IngestRequest) -> dict:
+        return _ingest(req.model_dump())
+
+    @app.post("/ingest/file")
+    async def ingest_file(
+        file: UploadFile = File(...),
+        id: str = Form(...),
+        created_at: str = Form(...),
+        source: str = Form("file-upload"),
+        entitlements: str = Form(""),
+    ) -> dict:
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        data = await file.read()
+        try:
+            ex = extract(file.filename or id, file.content_type, data)
+        except LoaderError as e:
+            record_audit(
+                session_factory, trace_id=trace_id, policy_decision="reject", detail=f"loader: {e}"
+            )
+            raise HTTPException(
+                status_code=422, detail={"trace_id": trace_id, "reasons": [str(e)]}
+            ) from e
+
+        roles = [r.strip() for r in entitlements.split(",") if r.strip()]
+        payload = {
+            "id": id,
+            "source": source,
+            "content": ex.text,
+            "created_at": created_at,
+            "entitlements": roles,
+        }
+        out = _ingest(payload)
+        out["extraction"] = {"kind": ex.kind, "pages": ex.pages, "ocr_used": ex.ocr_used}
+        return out
 
     @app.get("/catalog")
     def catalog() -> dict:

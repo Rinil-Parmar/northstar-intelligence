@@ -284,6 +284,8 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
   const [docId, setDocId] = useState("");
   const [source, setSource] = useState("");
   const [content, setContent] = useState("");
+  const [mode, setMode] = useState<"text" | "file">("text");
+  const [file, setFile] = useState<File | null>(null);
   const [roles, setRoles] = useState<string[]>(["Risk"]);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<IngestResult | null>(null);
@@ -293,16 +295,28 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
     setRoles((cur) => (cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]));
   }
 
+  const canSubmit = Boolean(docId.trim() && roles.length > 0 && (mode === "text" ? content.trim() : file));
+
   async function submit() {
-    if (!docId.trim() || !content.trim() || submitting) return;
+    if (!canSubmit || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const r = await fetch("/api/ingest", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: docId.trim(), source: source.trim(), content, entitlements: roles }),
-      });
+      let r: Response;
+      if (mode === "file" && file) {
+        const fd = new FormData();
+        fd.set("file", file, file.name);
+        fd.set("id", docId.trim());
+        fd.set("source", source.trim() || "file-upload");
+        fd.set("entitlements", roles.join(","));
+        r = await fetch("/api/ingest/file", { method: "POST", body: fd });
+      } else {
+        r = await fetch("/api/ingest", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: docId.trim(), source: source.trim(), content, entitlements: roles }),
+        });
+      }
       const data = await r.json();
       if (!r.ok) {
         const reasons = data?.detail?.reasons as string[] | undefined;
@@ -348,6 +362,13 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
               Ingested and governed. {result.pii_redacted_count} PII value{result.pii_redacted_count === 1 ? "" : "s"} vaulted,{" "}
               {result.chunks_indexed} chunk{result.chunks_indexed === 1 ? "" : "s"} indexed.
             </div>
+            {result.extraction && (
+              <div className="text-[11px] text-slate-500">
+                Extracted from a {result.extraction.kind.toUpperCase()} file · {result.extraction.pages} page
+                {result.extraction.pages === 1 ? "" : "s"}
+                {result.extraction.ocr_used ? " · OCR used" : ""}
+              </div>
+            )}
             {result.entities.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="text-slate-400">Entities masked:</span>
@@ -381,8 +402,40 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
               </div>
             </div>
             <div>
-              <label htmlFor="ing-content" className="mb-1 block text-[11px] font-medium text-slate-500">Content</label>
-              <textarea id="ing-content" value={content} onChange={(e) => setContent(e.target.value)} rows={6} placeholder="Paste the document text. Any SIN, card or account numbers are detected and vaulted before indexing." className={`${field} resize-y font-mono`} />
+              <div className="mb-2 inline-flex rounded-md border border-slate-200 p-0.5 text-[11px] font-medium">
+                {(["text", "file"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMode(m)}
+                    aria-pressed={mode === m}
+                    className={`rounded px-3 py-1 ${mode === m ? "bg-teal-600 text-white" : "text-slate-500 hover:text-slate-700"}`}
+                  >
+                    {m === "text" ? "Paste text" : "Upload file"}
+                  </button>
+                ))}
+              </div>
+              {mode === "text" ? (
+                <textarea id="ing-content" value={content} onChange={(e) => setContent(e.target.value)} rows={6} placeholder="Paste the document text. Any SIN, card or account numbers are detected and vaulted before indexing." className={`${field} resize-y font-mono`} />
+              ) : (
+                <div>
+                  <input
+                    id="ing-file"
+                    type="file"
+                    accept=".pdf,.docx,.txt,.md,application/pdf,text/plain,text/markdown"
+                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                    className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-700 file:mr-3 file:rounded file:border-0 file:bg-teal-50 file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-teal-700 hover:file:bg-teal-100"
+                  />
+                  <p className="mt-1.5 text-[11px] text-slate-400">
+                    PDF, DOCX, TXT or MD (max 5 MB). The file is parsed server-side, then any SIN, card or account numbers are detected and vaulted before indexing.
+                  </p>
+                  {file && (
+                    <p className="mt-1 text-[11px] font-medium text-slate-600">
+                      Selected: {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <span className="mb-1 block text-[11px] font-medium text-slate-500">Entitlements (RBAC)</span>
@@ -405,7 +458,7 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
               <button onClick={onClose} className="rounded-md border border-slate-200 px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
               <button
                 onClick={submit}
-                disabled={submitting || !docId.trim() || !content.trim() || roles.length === 0}
+                disabled={submitting || !canSubmit}
                 className="rounded-md bg-teal-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-700 disabled:opacity-40"
               >
                 {submitting ? "Ingesting..." : "Ingest"}

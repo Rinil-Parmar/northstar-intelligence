@@ -33,6 +33,17 @@ def test_chunk_text_overlaps():
     assert all(chunks)
 
 
+def test_chunk_text_keeps_sentences_whole():
+    s1 = " ".join(f"a{i}" for i in range(30)) + "."
+    s2 = " ".join(f"b{i}" for i in range(30)) + "."
+    s3 = " ".join(f"c{i}" for i in range(30)) + "."
+    chunks = chunk_text(f"{s1} {s2} {s3}", size=60, overlap=15)
+    # 90 words at size 60: sentences pack into [s1+s2] then [s3], never cutting a sentence.
+    assert len(chunks) == 2
+    assert chunks[0].endswith(".")
+    assert "c0" in chunks[1] and "a0" not in chunks[1]
+
+
 def test_hybrid_search_finds_relevant_chunk(session_factory):
     embed = FakeEmbed()
     index_document(
