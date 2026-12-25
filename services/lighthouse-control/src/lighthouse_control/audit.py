@@ -19,6 +19,7 @@ def record_audit(
     model_id: str | None = None,
     pii_redacted_count: int = 0,
     detail: str | None = None,
+    tokens: int = 0,
 ) -> None:
     with session_factory() as s:
         s.add(
@@ -29,6 +30,7 @@ def record_audit(
                 pii_redacted_count=pii_redacted_count,
                 policy_decision=policy_decision,
                 detail=detail,
+                tokens=tokens,
             )
         )
         s.commit()
@@ -69,24 +71,32 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
             ).all()
         )
         model_rows = s.execute(
-            select(LhAuditLog.model_id, func.count())
+            select(
+                LhAuditLog.model_id,
+                func.count(),
+                func.coalesce(func.sum(LhAuditLog.tokens), 0),
+            )
             .where(LhAuditLog.model_id.is_not(None))
             .group_by(LhAuditLog.model_id)
         ).all()
         pii_total = s.scalar(select(func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0))) or 0
+        tokens_used = s.scalar(select(func.coalesce(func.sum(LhAuditLog.tokens), 0))) or 0
 
-    model_total = sum(count for _, count in model_rows)
+    model_total = sum(count for _, count, _ in model_rows)
     by_model = [
         {
             "model_id": model_id,
             "count": count,
+            "tokens": int(tok),
             "share": round(count / model_total, 4) if model_total else 0.0,
         }
-        for model_id, count in sorted(model_rows, key=lambda r: r[1], reverse=True)
+        for model_id, count, tok in sorted(model_rows, key=lambda r: r[1], reverse=True)
     ]
     return {
         "total_requests": int(total),
         "by_decision": {k: int(v) for k, v in by_decision.items()},
         "by_model": by_model,
         "pii_redacted_total": int(pii_total),
+        "tokens_used": int(tokens_used),
+        "tokens_by_model": {model_id: int(tok) for model_id, _, tok in model_rows},
     }

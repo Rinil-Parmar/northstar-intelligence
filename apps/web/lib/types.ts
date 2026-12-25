@@ -76,6 +76,7 @@ export interface AuditEntry {
 export interface ModelShare {
   model_id: string;
   count: number;
+  tokens: number;
   share: number;
 }
 
@@ -86,6 +87,10 @@ export interface MetricsResponse {
   pii_redacted_total: number;
   cost_rates: Record<string, number>;
   routes: Record<string, string>;
+  tokens_used: number;
+  token_budget: number;
+  tokens_remaining: number;
+  cost_usd: number;
 }
 
 export interface GuardrailInfo {
@@ -94,6 +99,13 @@ export interface GuardrailInfo {
   action: string; // block | quarantine
   rules: number;
   entities?: string[];
+  patterns?: string[];
+}
+
+export interface GuardrailTestResult {
+  decision: string; // allow | block | quarantine
+  reasons: string[];
+  pii_count: number;
 }
 
 export interface GuardrailsResponse {
