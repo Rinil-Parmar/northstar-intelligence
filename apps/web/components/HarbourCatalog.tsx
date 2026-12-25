@@ -11,25 +11,43 @@ function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "document";
 }
 
-// Wrap query terms in the result text so the reader sees why a chunk matched.
+// Wrap query terms in the result text so the reader sees why a chunk matched. Plain substring scan,
+// no dynamic RegExp (keeps it off the ReDoS path and cheaper than compiling a pattern per render).
 function highlightTerms(text: string, query: string): ReactNode {
   const terms = query
     .trim()
+    .toLowerCase()
     .split(/\s+/)
-    .filter((t) => t.length >= 2)
-    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    .filter((t) => t.length >= 2);
   if (terms.length === 0) return text;
-  const splitRe = new RegExp(`(${terms.join("|")})`, "gi");
-  const matchRe = new RegExp(`^(?:${terms.join("|")})$`, "i");
-  return text.split(splitRe).map((part, i) =>
-    matchRe.test(part) ? (
-      <mark key={i} className="rounded bg-amber-100 px-0.5 text-slate-900">
-        {part}
-      </mark>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
-  );
+
+  const lower = text.toLowerCase();
+  const out: ReactNode[] = [];
+  let pos = 0;
+  let key = 0;
+  while (pos < text.length) {
+    let hitIdx = -1;
+    let hitLen = 0;
+    for (const t of terms) {
+      const idx = lower.indexOf(t, pos);
+      if (idx !== -1 && (hitIdx === -1 || idx < hitIdx)) {
+        hitIdx = idx;
+        hitLen = t.length;
+      }
+    }
+    if (hitIdx === -1) {
+      out.push(<span key={key++}>{text.slice(pos)}</span>);
+      break;
+    }
+    if (hitIdx > pos) out.push(<span key={key++}>{text.slice(pos, hitIdx)}</span>);
+    out.push(
+      <mark key={key++} className="rounded bg-amber-100 px-0.5 text-slate-900">
+        {text.slice(hitIdx, hitIdx + hitLen)}
+      </mark>,
+    );
+    pos = hitIdx + hitLen;
+  }
+  return out;
 }
 
 const LINEAGE = [
