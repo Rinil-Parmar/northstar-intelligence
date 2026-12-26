@@ -302,7 +302,7 @@ export function NavigatorWorkspace() {
                           {m.grounded ? (
                             <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">Grounded</span>
                           ) : (
-                            <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600">No entitled sources</span>
+                            <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600">Not grounded in sources</span>
                           )}
                         </div>
                         {m.content}
