@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import type {
+  AgentRegistryEntry,
+  AgentRegistryResponse,
   AuditEntry,
   GuardrailInfo,
   GuardrailTestResult,
@@ -131,6 +133,7 @@ export function LighthouseControl() {
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [guardrails, setGuardrails] = useState<GuardrailInfo[] | null>(null);
+  const [inventory, setInventory] = useState<AgentRegistryResponse | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [agentId, setAgentId] = useState("navigator-default");
   const [customAgent, setCustomAgent] = useState(false);
@@ -171,17 +174,19 @@ export function LighthouseControl() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [reg, aud, met, gr] = await Promise.all([
+      const [reg, aud, met, gr, inv] = await Promise.all([
         getJson<{ models: ModelInfo[] }>("/api/registry"),
         getJson<{ entries: AuditEntry[] }>("/api/audit"),
         getJson<MetricsResponse>("/api/metrics"),
         getJson<{ guardrails: GuardrailInfo[] }>("/api/guardrails"),
+        getJson<AgentRegistryResponse>("/api/agent-registry"),
       ]);
       if (!alive) return;
       setModels(reg?.models ?? []);
       setAudit(aud?.entries ?? null);
       setMetrics(met);
       setGuardrails(gr?.guardrails ?? null);
+      setInventory(inv);
       setLoaded(true);
     })();
     return () => {
@@ -228,10 +233,14 @@ export function LighthouseControl() {
   const registryLive = Boolean(models && models.length > 0);
   const tripped = ks?.tripped ?? null;
 
-  const agentOptions = useMemo(
-    () => Array.from(new Set([...KNOWN_AGENTS, ...(audit?.map((a) => a.agent_id) ?? [])])).filter(Boolean),
-    [audit],
-  );
+  // The picker reads from the agent inventory (registered agents first, then any unregistered ids the
+  // audit log has seen), falling back to the known defaults before the inventory loads.
+  const agentOptions = useMemo(() => {
+    const registered = inventory?.agents.map((a) => a.agent_id) ?? [];
+    const unregistered = inventory?.unregistered.map((a) => a.agent_id) ?? [];
+    const base = registered.length > 0 ? [...registered, ...unregistered] : KNOWN_AGENTS;
+    return Array.from(new Set([...base, ...(audit?.map((a) => a.agent_id) ?? [])])).filter(Boolean);
+  }, [inventory, audit]);
 
   // Honest health: derive it from which control-plane signals actually answered, not a hardcoded label.
   const health = useMemo(() => {
@@ -605,6 +614,109 @@ export function LighthouseControl() {
             </div>
           </Card>
         </div>
+
+        {/* Agent inventory (T-027) */}
+        <Card>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <CardTitle
+              title="Agent Inventory"
+              sub="Every agent on the platform, and who owns it"
+              info="The governance registry for agent caller identities: owner, purpose, risk tier and entitlements, plus each agent's live kill-switch state. Any id seen acting that is not registered is flagged for review. Tier 1 is the highest risk."
+            />
+            <LivePill live={Boolean(inventory && inventory.agents.length > 0)} />
+          </div>
+          <div className="mb-4 mt-0.5 text-[11px] text-slate-500">
+            {inventory
+              ? `${inventory.agents.length} registered ${inventory.agents.length === 1 ? "agent" : "agents"}, ${inventory.unregistered.length} unregistered`
+              : loaded
+                ? "The inventory endpoint is not answering yet. Restart Lighthouse on this branch to seed it."
+                : "Loading the agent inventory..."}
+          </div>
+
+          {inventory && inventory.agents.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-separate border-spacing-0 text-xs">
+                <thead>
+                  <tr className="text-[10px] uppercase tracking-[0.4px] text-slate-400">
+                    <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Agent</th>
+                    <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Owner</th>
+                    <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Purpose</th>
+                    <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Entitlements</th>
+                    <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Tier</th>
+                    <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inventory.agents.map((a: AgentRegistryEntry) => (
+                    <tr key={a.agent_id} className="align-top">
+                      <td className="border-b border-slate-100 px-2 py-2.5">
+                        <div className="font-mono text-[12px] font-semibold text-slate-900">{a.agent_id}</div>
+                        <div className="text-[11px] text-slate-500">{a.name}</div>
+                      </td>
+                      <td className="border-b border-slate-100 px-2 py-2.5 text-slate-600">{a.owner}</td>
+                      <td className="max-w-[260px] border-b border-slate-100 px-2 py-2.5 text-[11px] leading-relaxed text-slate-500">
+                        {a.purpose}
+                      </td>
+                      <td className="border-b border-slate-100 px-2 py-2.5">
+                        {a.entitlements.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {a.entitlements.map((e) => (
+                              <span key={e} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                                {e}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">none</span>
+                        )}
+                      </td>
+                      <td className="border-b border-slate-100 px-2 py-2.5">
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-semibold ${a.risk_tier === 1 ? "bg-amber-50 text-amber-700" : "bg-green-50 text-emerald-600"}`}
+                        >
+                          Tier {a.risk_tier}
+                        </span>
+                      </td>
+                      <td className="border-b border-slate-100 px-2 py-2.5">
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-semibold ${a.tripped ? "bg-red-50 text-red-600" : "bg-green-50 text-emerald-600"}`}
+                        >
+                          {a.tripped ? "Halted" : "Active"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-[12px] text-slate-400">
+              No registered agents yet. Restart Lighthouse on this branch to seed the inventory.
+            </div>
+          )}
+
+          {inventory && inventory.unregistered.length > 0 && (
+            <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
+              <div className="mb-1.5 text-[11px] font-semibold text-amber-800">
+                {inventory.unregistered.length} unregistered {inventory.unregistered.length === 1 ? "agent" : "agents"} seen acting on the platform
+              </div>
+              <div className="mb-2 text-[11px] leading-relaxed text-amber-700">
+                These ids have sent requests but are not in the registry, so nobody owns them. A bank tracks every identity acting on the platform, so registering or retiring these is a governance follow-up.
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {inventory.unregistered.map((a) => (
+                  <span
+                    key={a.agent_id}
+                    className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 font-mono text-[11px] text-amber-800"
+                  >
+                    {a.agent_id}
+                    {a.tripped && <span className="text-red-600">halted</span>}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
 
         {/* Audit trail (live) */}
         <Card>

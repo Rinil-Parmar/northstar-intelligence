@@ -42,6 +42,22 @@ class ModelRegistry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AgentRegistry(Base):
+    """Inventory of AI agents (caller identities) under governance: the agentic twin of the model
+    registry. Each agent has an owner, a purpose, a risk tier and the entitlements it may use."""
+
+    __tablename__ = "agent_registry"
+
+    agent_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    owner: Mapped[str] = mapped_column(String(80))
+    purpose: Mapped[str] = mapped_column(String(300))
+    risk_tier: Mapped[int] = mapped_column(Integer)
+    entitlements: Mapped[str] = mapped_column(String(256), default="")
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, future=True)
 
