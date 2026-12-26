@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from _fakes import FakeInference, FakeRetrieval
+from fastapi.testclient import TestClient
+
+from navigator_engine.api import create_app
+
+ALICE = {"X-NS-User": "alice@northstar.test"}
+BOB = {"X-NS-User": "bob@northstar.test"}
+
+
+def _client(session_factory, sample_hits, ok_response) -> TestClient:
+    return TestClient(
+        create_app(
+            retrieval=FakeRetrieval(sample_hits),
+            inference=FakeInference(response=ok_response),
+            session_factory=session_factory,
+        )
+    )
+
+
+def test_notebooks_are_owner_scoped(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    nb = c.post("/v1/notebooks", json={"title": "Credit memo"}, headers=ALICE).json()
+    assert nb["title"] == "Credit memo"
+
+    alice_list = c.get("/v1/notebooks", headers=ALICE).json()
+    assert any(n["id"] == nb["id"] for n in alice_list)
+    # Bob sees none of Alice's notebooks, and cannot open one by id.
+    assert c.get("/v1/notebooks", headers=BOB).json() == []
+    assert c.get(f"/v1/notebooks/{nb['id']}", headers=BOB).status_code == 404
+
+
+def test_ask_persists_both_messages_and_self_titles(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    nb = c.post("/v1/notebooks", json={}, headers=ALICE).json()  # default "Untitled notebook"
+    assert nb["title"] == "Untitled notebook"
+
+    r = c.post(
+        f"/v1/notebooks/{nb['id']}/ask",
+        json={"question": "What is the wire transfer limit?", "roles": ["Risk"]},
+        headers=ALICE,
+    )
+    assert r.status_code == 200, r.text
+    msgs = r.json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"]
+    assert msgs[1]["grounded"] is True
+    assert msgs[1]["trace_id"]
+    assert msgs[1]["citations"][0]["doc_id"] == "policy-1"
+
+    # Persisted across a fresh read, and the notebook self-titled from the first question.
+    detail = c.get(f"/v1/notebooks/{nb['id']}", headers=ALICE).json()
+    assert detail["title"] == "What is the wire transfer limit?"
+    assert detail["message_count"] == 2
+    assert len(detail["messages"]) == 2
+
+
+def test_rename_and_delete_are_scoped(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    nb = c.post("/v1/notebooks", json={"title": "draft"}, headers=ALICE).json()
+
+    assert c.patch(f"/v1/notebooks/{nb['id']}", json={"title": "Renamed"}, headers=ALICE).json()["title"] == "Renamed"
+    # Bob can neither rename nor delete Alice's notebook.
+    assert c.patch(f"/v1/notebooks/{nb['id']}", json={"title": "hack"}, headers=BOB).status_code == 404
+    assert c.delete(f"/v1/notebooks/{nb['id']}", headers=BOB).status_code == 404
+
+    assert c.delete(f"/v1/notebooks/{nb['id']}", headers=ALICE).status_code == 200
+    assert c.get(f"/v1/notebooks/{nb['id']}", headers=ALICE).status_code == 404

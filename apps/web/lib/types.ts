@@ -12,6 +12,31 @@ export interface AskResponse {
   model_id: string | null;
 }
 
+// Navigator notebooks (T-022): saved, user-scoped conversations.
+export interface NotebookMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  trace_id: string | null;
+  model_id: string | null;
+  grounded: boolean;
+  citations: Citation[];
+  created_at: string | null;
+}
+
+export interface NotebookSummary {
+  id: string;
+  title: string;
+  owner: string;
+  message_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface NotebookDetail extends NotebookSummary {
+  messages: NotebookMessage[];
+}
+
 export interface SearchHit {
   doc_id: string;
   chunk_index: number;

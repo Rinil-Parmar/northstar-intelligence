@@ -48,3 +48,46 @@ class AgentRunResponse(BaseModel):
     model_id: str | None = None
     decision: HumanDecision | None = None
     review: dict[str, Any] | None = None  # set when status == awaiting_human
+
+
+# --- Notebooks (T-022): saved, user-scoped conversations ---
+class NotebookMessageOut(BaseModel):
+    id: str
+    role: str  # user | assistant
+    content: str
+    trace_id: str | None = None
+    model_id: str | None = None
+    grounded: bool = False
+    citations: list[Citation] = Field(default_factory=list)
+    created_at: str | None = None
+
+
+class NotebookSummary(BaseModel):
+    id: str
+    title: str
+    owner: str
+    message_count: int = 0
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class NotebookDetail(NotebookSummary):
+    messages: list[NotebookMessageOut] = Field(default_factory=list)
+
+
+class CreateNotebookRequest(BaseModel):
+    title: str = "Untitled notebook"
+
+
+class RenameNotebookRequest(BaseModel):
+    title: str
+
+
+class NotebookAskRequest(BaseModel):
+    question: str
+    roles: list[str] = Field(default_factory=list)
+    agent_id: str = "navigator-default"
+
+
+class NotebookAskResponse(BaseModel):
+    messages: list[NotebookMessageOut]  # the persisted [user, assistant] pair

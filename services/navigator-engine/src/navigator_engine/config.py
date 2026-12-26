@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     harbour_base_url: str = "http://localhost:8001"
     lighthouse_base_url: str = "http://localhost:8002"
+    database_url: str = "postgresql+psycopg://northstar:northstar@localhost:5432/northstar"
 
 
 @lru_cache

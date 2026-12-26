@@ -1,0 +1,30 @@
+import { type NextRequest, NextResponse } from "next/server";
+
+import { getSession } from "@/lib/auth";
+import { PILLARS } from "@/lib/pillars";
+
+export const dynamic = "force-dynamic";
+
+// Ask within a notebook: Navigator runs the grounded pipeline and persists both the question and the
+// answer. RBAC roles come from the session, never the browser.
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ detail: { reasons: ["unauthorized"] } }, { status: 401 });
+  const { id } = await params;
+  const body = await req.json().catch(() => ({}));
+  try {
+    const r = await fetch(`${PILLARS.navigator}/v1/notebooks/${encodeURIComponent(id)}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ns-user": session.email },
+      body: JSON.stringify({ question: body.question ?? "", roles: session.roles }),
+      cache: "no-store",
+    });
+    const data = await r.json().catch(() => ({}));
+    return NextResponse.json(data, { status: r.status });
+  } catch {
+    return NextResponse.json(
+      { detail: { reasons: ["Navigator service is unreachable"] } },
+      { status: 502 },
+    );
+  }
+}

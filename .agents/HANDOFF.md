@@ -409,3 +409,33 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-25 (PR #30)
 - Next recommended task: T-020 (editable, versioned guardrails with a prohibited-advice scope rule) or
   the ML injection scanner (roadmap P1).
+
+## T-022 - Navigator persistence: real notebooks (Phase 1)
+- Agent: claude
+- Branch: `feat/T-022-navigator-notebooks` (PR #31)
+- What changed: the Navigator Workspace was a shell (hardcoded notebook list, state-only chat wiped on
+  refresh, a fake HITL block and a hardcoded guardrail checklist). This makes notebooks real.
+  - Engine gains persistence: a `db.py` with `nav_notebook` and `nav_notebook_message` tables and a
+    `store` module. Notebooks are owner-scoped, and the ownership check lives in the store so a route
+    cannot forget it. Endpoints: list / create / get-with-messages / rename / delete, and
+    `POST /v1/notebooks/{id}/ask` which runs the existing grounded pipeline and persists both the
+    question and the answer (trace_id, model, grounding, citations). Owner comes from the `X-NS-User`
+    header the session-gated BFF sets. A fresh notebook self-titles from its first question.
+  - Web: `/api/notebooks` BFF routes that inject the signed-in user as owner; a rewired workspace
+    (create, search, open with saved history, rename, delete with a confirm modal; history survives a
+    refresh); an honest context panel (real trace with an Observability deep-link, grounding, model);
+    clickable source citations that open the governed DocumentModal; the dashboard's Recent Notebooks
+    show the user's real notebooks. The fake HITL block and hardcoded checklist are removed.
+  - UI fixes: both Navigator pages are pinned (`overflow-hidden`) with inner panes scrolling on their
+    own, so tall content no longer scrolls the sidebar and header off-screen. Removed a dead header
+    button.
+  - Decision: kept both Notebooks (saved, multi-turn) and Knowledge Agents (one-shot, HITL sign-off);
+    they serve different jobs.
+- Verified: navigator-engine pytest 16 passed (3 new: owner scoping, ask persists both messages and
+  self-titles, rename/delete scoped) against the isolated `northstar_test` DB; web typecheck clean; CI
+  4/4 green on #31. Live: created a notebook, asked a grounded question, confirmed it persists on
+  refresh, opened a cited document, and verified the scroll fix.
+- Verified: 2026-12-25 (PR #31)
+- Next recommended task: T-022 Phase 2 (streaming answers token by token), or a "go greater"
+  differentiator (tamper-evident audit, groundedness/prohibited-advice guardrails, or T-020
+  policy-as-code admin).
