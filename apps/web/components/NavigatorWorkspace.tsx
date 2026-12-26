@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import type { NotebookDetail, NotebookMessage, NotebookSummary } from "@/lib/types";
@@ -45,6 +46,7 @@ export function NavigatorWorkspace() {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [openDoc, setOpenDoc] = useState<string | null>(null);
 
   const loadList = useCallback(async () => {
     const list = await getJson<NotebookSummary[]>("/api/notebooks");
@@ -230,7 +232,7 @@ export function NavigatorWorkspace() {
       </aside>
 
       {/* Conversation */}
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         {activeId && detail ? (
           <>
             <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-3.5">
@@ -273,7 +275,7 @@ export function NavigatorWorkspace() {
               </button>
             </div>
 
-            <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
               {messages.length === 0 && !pending && !loadingDetail && (
                 <div className="m-auto max-w-sm text-center">
                   <p className="text-sm text-slate-500">
@@ -308,9 +310,14 @@ export function NavigatorWorkspace() {
                       {m.citations.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {m.citations.map((c, j) => (
-                            <span key={`${c.doc_id}-${c.chunk_index}`} className="flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 font-mono text-[11px] text-slate-600">
+                            <button
+                              key={`${c.doc_id}-${c.chunk_index}`}
+                              onClick={() => setOpenDoc(c.doc_id)}
+                              title={`Open ${c.doc_id}`}
+                              className="flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 font-mono text-[11px] text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                            >
                               [{j + 1}] {c.doc_id} #chunk{c.chunk_index}
-                            </span>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -391,8 +398,8 @@ export function NavigatorWorkspace() {
       </section>
 
       {/* Context panel */}
-      <aside className="flex w-70 flex-shrink-0 flex-col border-l border-slate-200 bg-[#FAFBFC] text-[13px]">
-        <div className="border-b border-slate-200 px-4 py-3.5 text-[13px] font-semibold text-slate-900">Context</div>
+      <aside className="flex w-70 min-h-0 flex-shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-[#FAFBFC] text-[13px]">
+        <div className="flex-shrink-0 border-b border-slate-200 px-4 py-3.5 text-[13px] font-semibold text-slate-900">Context</div>
 
         <div className="border-b border-slate-100 px-4 py-3.5">
           <div className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">Trace ID</div>
@@ -439,10 +446,15 @@ export function NavigatorWorkspace() {
           {lastAnswer && lastAnswer.citations.length > 0 ? (
             <div className="flex flex-col gap-2">
               {lastAnswer.citations.map((c) => (
-                <div key={`${c.doc_id}-${c.chunk_index}`} className="rounded-md border border-slate-200 bg-white px-2.5 py-2">
-                  <div className="font-mono text-[11px] font-medium text-slate-900">{c.doc_id}</div>
-                  <div className="mt-0.5 text-[10px] text-slate-400">Harbour · chunk {c.chunk_index}</div>
-                </div>
+                <button
+                  key={`${c.doc_id}-${c.chunk_index}`}
+                  onClick={() => setOpenDoc(c.doc_id)}
+                  title={`Open ${c.doc_id}`}
+                  className="group rounded-md border border-slate-200 bg-white px-2.5 py-2 text-left hover:border-blue-300 hover:bg-blue-50"
+                >
+                  <div className="font-mono text-[11px] font-medium text-slate-900 group-hover:text-blue-700">{c.doc_id}</div>
+                  <div className="mt-0.5 text-[10px] text-slate-400">Harbour · chunk {c.chunk_index} · open →</div>
+                </button>
               ))}
             </div>
           ) : (
@@ -450,6 +462,8 @@ export function NavigatorWorkspace() {
           )}
         </div>
       </aside>
+
+      {openDoc && <DocumentModal docId={openDoc} onClose={() => setOpenDoc(null)} />}
 
       {confirmDelete && detail && (
         <Modal
