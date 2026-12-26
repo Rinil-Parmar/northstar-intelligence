@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     litellm_api_key: str = Field(
         default="", validation_alias=AliasChoices("LITELLM_API_KEY", "LITELLM_MASTER_KEY")
     )
+    # Token budget for the current period. Spend is measured against this in the control plane so an
+    # operator sees how much headroom is left. Tune per environment.
+    token_budget: int = 2_000_000
 
 
 @lru_cache

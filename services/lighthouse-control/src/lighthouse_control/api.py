@@ -38,6 +38,15 @@ class KillSwitchRequest(BaseModel):
     reason: str = "tripped"
 
 
+class GuardrailTestRequest(BaseModel):
+    prompt: str
+
+
+def _estimate_tokens(*parts: str) -> int:
+    """Fallback token count when the proxy reports no usage: roughly 4 characters per token."""
+    return max(1, sum(len(p) for p in parts) // 4)
+
+
 def create_app(
     *,
     redis_client=None,
@@ -121,6 +130,7 @@ def create_app(
                 status_code=502, detail={"trace_id": trace_id, "reasons": gout.reasons}
             )
 
+        tokens = int(result.get("tokens", 0)) or _estimate_tokens(req.prompt, result["content"])
         record_audit(
             session_factory,
             trace_id=trace_id,
@@ -129,14 +139,16 @@ def create_app(
             policy_decision="allow",
             pii_redacted_count=gin.pii_count,
             detail=f"task={req.task_type}",
+            tokens=tokens,
         )
-        logger.info("inference allowed: agent=%s model=%s", req.agent_id, model)
+        logger.info("inference allowed: agent=%s model=%s usage=%s", req.agent_id, model, tokens)
         return {
             "trace_id": trace_id,
             "model_id": model,
             "content": result["content"],
             "decision": "allow",
-            "cost_estimate": estimate_cost(model, result.get("tokens", 0)),
+            "tokens": tokens,
+            "cost_estimate": estimate_cost(model, tokens),
         }
 
     @app.post("/v1/killswitch/{agent_id}")
@@ -162,11 +174,23 @@ def create_app(
         m = audit_metrics(session_factory)
         m["cost_rates"] = COST_RATES
         m["routes"] = TASK_ROUTES
+        # Turn token counts into money and headroom. Cost is each model's tokens at its own rate.
+        tokens_by_model = m.pop("tokens_by_model", {})
+        cost = sum(COST_RATES.get(mid, 0.0) * tok / 1000 for mid, tok in tokens_by_model.items())
+        m["cost_usd"] = round(cost, 4)
+        m["token_budget"] = settings.token_budget
+        m["tokens_remaining"] = max(settings.token_budget - m["tokens_used"], 0)
         return m
 
     @app.get("/v1/guardrails")
     def guardrails() -> dict:
         return {"guardrails": guardrail_catalog()}
+
+    @app.post("/v1/guardrails/test")
+    def guardrails_test(req: GuardrailTestRequest) -> dict:
+        # Run the real input scanner so an operator can see how a prompt is judged, and why.
+        r = scan_input(req.prompt)
+        return {"decision": r.decision, "reasons": r.reasons, "pii_count": r.pii_count}
 
     @app.get("/v1/killswitch/{agent_id}")
     def killswitch_state(agent_id: str) -> dict:

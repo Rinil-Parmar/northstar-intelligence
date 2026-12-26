@@ -69,12 +69,14 @@ def catalog() -> list[dict]:
             "stage": "input",
             "action": "block",
             "rules": len(_INJECTION),
+            "patterns": list(_INJECTION),
         },
         {
             "name": "Data-poisoning guard",
             "stage": "input",
             "action": "quarantine",
             "rules": len(_POISON),
+            "patterns": list(_POISON),
         },
         {
             "name": "PII output filter",
@@ -82,5 +84,6 @@ def catalog() -> list[dict]:
             "action": "block",
             "rules": len(_PII),
             "entities": sorted(_PII.keys()),
+            "patterns": list(_PII.values()),
         },
     ]

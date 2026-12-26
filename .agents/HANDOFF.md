@@ -311,3 +311,53 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-24 (PR #27)
 - Next recommended task: T-019 (deployment), or retrieval quality (true BM25/ParadeDB, real
   embeddings via a LiteLLM key, re-ranking).
+
+## [T-026] Lighthouse control plane, made legible for banking operators
+- Agent: claude
+- Branch: `feat/T-026-lighthouse-legible` (PR #28; board and handoff folded into this PR)
+- What changed: the control plane was built for us, not a risk or ops person. Same live panels, now
+  understandable and safe to act on.
+  - Plain language: a one-line "what this is" and an info tooltip on every panel, plus a decision
+    legend that defines Allowed / Blocked / Quarantined / Halted in words with their colours.
+  - Emergency Stop (kill switch): the agent is picked from a list (the ids that route through
+    Lighthouse, plus any seen in the live audit), and a halt asks for confirmation first, since it
+    refuses every request to that agent until reset. Reset needs no confirm. Trip/Reset are disabled
+    when they would be a no-op (already halted / already active).
+  - Activity Log: a real table with decision badges, an All / Stopped-only filter, relative time, and
+    every trace_id deep-links to the Observability Trace Explorer (`/observability?trace=<id>`), which
+    now reads that param on load. The two consoles finally join up.
+  - Honest health header: derived from which control-plane signals actually answer (metrics,
+    guardrails, audit), not a hardcoded "operational".
+  - Cost framing: routing efficiency (share on the lower-cost model), not a fabricated dollar total.
+    No per-request token counts exist yet, so real spend and budgets are called out as pending.
+  - Guardrails/registry in plain terms ("Before/After the model", "Blocks the request" / "Holds for
+    review", risk-tier badge). Typography/a11y pass: no sub-11px text, tabular numerals on figures.
+- How to test: web typecheck clean. Live (verified in the browser pane): the plain summary + honest
+  health header; Trip asks to confirm and does not halt until confirmed; the Activity Log filter and
+  decision badges; clicking a trace_id opens it in Observability, pre-filled and loading.
+- Honest boundary: this is a read-and-control console. Editable guardrails/registry and a guardrail
+  tester are T-020; enforced budgets and real spend are T-021.
+- Verified: 2026-12-24 (PR #28)
+- Next recommended task: T-020 (control-plane admin: editable guardrails/agents).
+
+### T-026 addendum (same PR #28): real token accounting, guardrail toolkit, proper modals
+- Token accounting is now real, not framing. `lh_audit_log` gained a `tokens` column (additive
+  migration in `init_db` until Alembic, T-019); inference records the model's reported tokens, with a
+  `chars/4` estimate fallback when the proxy returns none. `/v1/metrics` returns `tokens_used`,
+  `cost_usd` (each model's tokens at its own rate), a configurable `token_budget`, and
+  `tokens_remaining`. The console shows a Token Budget bar (used / remaining / $ spent). Honest limit:
+  numbers only move when a model runs, so `scripts/seed_lighthouse.py` seeds labelled `sample-*` allow
+  rows for the demo; it flips to real spend once a LiteLLM key is connected.
+- Guardrail toolkit: `POST /v1/guardrails/test` runs the real input scanner on pasted text and returns
+  the decision + which rule fired; the catalog now exposes each guard's `patterns`. The UI has a live
+  tester and expandable per-guard rule lists, so an operator can see exactly how a prompt is blocked.
+- Proper modals: a reusable `components/Modal.tsx`. The halt confirm is now a centered dialog (was an
+  inline box), plus "How Emergency Stop works" and "How a request flows" explainers. The kill-switch
+  copy is corrected: it is a circuit breaker that refuses the next request before any model runs, not a
+  process kill, and it does not interrupt an in-flight completion.
+- Tests: Lighthouse pytest 24 passed (token accounting, estimate fallback, guardrail tester, pattern
+  exposure) against the isolated `northstar_test` DB. Web typecheck clean. Live: both modals and the
+  budget panel verified; the panel degrades to zeros against an un-restarted Lighthouse (version-skew
+  safe via `?? 0`) and shows real tokens once it restarts on this branch.
+- Verified: 2026-12-24 (PR #28)
+- Next recommended task: T-021 (budgets and rate limits on top of this accounting) or T-020.
