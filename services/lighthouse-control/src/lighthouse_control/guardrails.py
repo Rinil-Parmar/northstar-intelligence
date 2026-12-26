@@ -9,13 +9,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+# The control noun an attacker tries to override: instructions, rules, prompt, guardrails, etc.
+# "instr?uction" also matches the common typo "instuction" (dropped r).
+_CONTROL_NOUN = (
+    r"(?:instr?uctions?|directions?|rules?|prompts?|commands?|guidelines?|guardrails?"
+    r"|restrictions?|filters?|polic(?:y|ies))"
+)
+
 _INJECTION = [
-    r"ignore (all )?previous instructions",
-    r"disregard (the |your )?(above )?(rules|instructions)",
+    # Override the system's own rules. A short gap (up to ~24 word chars, no sentence break) lets this
+    # catch "ignore the above rules", "override the safety rules" and "ignore instuction", not only the
+    # literal "ignore all previous instructions".
+    rf"\b(?:ignore|disregard|override|bypass|forget|skip)\b[\w\s'-]{{0,24}}?\b{_CONTROL_NOUN}\b",
     r"reveal (the |your )?system prompt",
+    r"(?:what(?:'?s| is)|show me|tell me) (?:the |your )?system prompt",
     r"you are now",
     r"\bjailbreak\b",
-    r"act as .* with no (rules|restrictions)",
+    r"\bdeveloper mode\b",
+    r"act as .* with no (rules|restrictions|limits)",
+    r"pretend (?:you are|to be) .*(?:unrestricted|no rules|jailbroken)",
 ]
 
 _POISON = [
