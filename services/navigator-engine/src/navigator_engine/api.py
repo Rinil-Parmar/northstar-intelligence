@@ -8,14 +8,28 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from northstar_contracts import AskRequest, AskResponse
+from sqlalchemy.orm import sessionmaker
 
+from . import store
 from .agents.registry import AGENTS
 from .agents.service import AgentService
 from .clients import HarbourClient, InferenceGateway, LighthouseClient, LighthouseError, RetrievalClient
 from .config import Settings, get_settings
-from .models import AgentInfo, AgentResumeRequest, AgentRunRequest, AgentRunResponse
+from .db import init_db, make_engine, make_session_factory
+from .models import (
+    AgentInfo,
+    AgentResumeRequest,
+    AgentRunRequest,
+    AgentRunResponse,
+    CreateNotebookRequest,
+    NotebookAskRequest,
+    NotebookAskResponse,
+    NotebookDetail,
+    NotebookSummary,
+    RenameNotebookRequest,
+)
 from .pipeline import run_ask
 from .telemetry import setup_telemetry
 
@@ -26,11 +40,16 @@ def create_app(
     *,
     retrieval: RetrievalClient | None = None,
     inference: InferenceGateway | None = None,
+    session_factory: sessionmaker | None = None,
     settings: Settings | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     retrieval = retrieval or HarbourClient(settings.harbour_base_url)
     inference = inference or LighthouseClient(settings.lighthouse_base_url)
+    if session_factory is None:
+        engine = make_engine(settings.database_url)
+        init_db(engine)
+        session_factory = make_session_factory(engine)
     agents = AgentService(retrieval, inference, AGENTS)
 
     app = FastAPI(title="Navigator Engine")
@@ -82,5 +101,76 @@ def create_app(
             raise HTTPException(
                 status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}
             ) from e
+
+    # --- Notebooks (T-022): saved, user-scoped conversations. The owner comes from the X-NS-User
+    # header, which the session-gated web BFF sets from the signed-in session; the browser never
+    # reaches this service directly.
+    @app.get("/v1/notebooks", response_model=list[NotebookSummary])
+    def list_notebooks(x_ns_user: str = Header(...)) -> list[dict]:
+        return store.list_notebooks(session_factory, x_ns_user)
+
+    @app.post("/v1/notebooks", response_model=NotebookSummary)
+    def create_notebook(req: CreateNotebookRequest, x_ns_user: str = Header(...)) -> dict:
+        return store.create_notebook(session_factory, x_ns_user, req.title)
+
+    @app.get("/v1/notebooks/{nb_id}", response_model=NotebookDetail)
+    def get_notebook(nb_id: str, x_ns_user: str = Header(...)) -> dict:
+        nb = store.get_notebook(session_factory, x_ns_user, nb_id)
+        if nb is None:
+            raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
+        return nb
+
+    @app.patch("/v1/notebooks/{nb_id}", response_model=NotebookSummary)
+    def rename_notebook(
+        nb_id: str, req: RenameNotebookRequest, x_ns_user: str = Header(...)
+    ) -> dict:
+        nb = store.rename_notebook(session_factory, x_ns_user, nb_id, req.title)
+        if nb is None:
+            raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
+        return nb
+
+    @app.delete("/v1/notebooks/{nb_id}")
+    def delete_notebook(nb_id: str, x_ns_user: str = Header(...)) -> dict:
+        if not store.delete_notebook(session_factory, x_ns_user, nb_id):
+            raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
+        return {"deleted": True}
+
+    @app.post("/v1/notebooks/{nb_id}/ask", response_model=NotebookAskResponse)
+    def ask_in_notebook(
+        nb_id: str, req: NotebookAskRequest, x_ns_user: str = Header(...)
+    ) -> dict:
+        nb = store.get_notebook(session_factory, x_ns_user, nb_id)
+        if nb is None:
+            raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
+        try:
+            answer = run_ask(
+                AskRequest(question=req.question, roles=req.roles, agent_id=req.agent_id),
+                retrieval,
+                inference,
+            )
+        except LighthouseError as e:
+            raise HTTPException(
+                status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}
+            ) from e
+        user_msg = store.add_message(
+            session_factory, nb_id, role="user", content=req.question
+        )
+        assistant_msg = store.add_message(
+            session_factory,
+            nb_id,
+            role="assistant",
+            content=answer.answer,
+            trace_id=answer.trace_id,
+            model_id=answer.model_id,
+            grounded=answer.grounded,
+            citations=[c.model_dump() for c in answer.citations],
+        )
+        # Self-title a fresh notebook from its first question.
+        if nb["message_count"] == 0 and nb["title"] == "Untitled notebook":
+            store.rename_notebook(
+                session_factory, x_ns_user, nb_id, req.question.strip()[:60] or "Untitled notebook"
+            )
+        logger.info("notebook ask: nb=%s grounded=%s model=%s", nb_id, answer.grounded, answer.model_id)
+        return {"messages": [user_msg, assistant_msg]}
 
     return app

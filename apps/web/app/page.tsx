@@ -1,14 +1,15 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { getSession } from "@/lib/auth";
 import { PILLARS } from "@/lib/pillars";
-import type { CatalogResponse, GuardrailsResponse, MetricsResponse } from "@/lib/types";
+import type { CatalogResponse, GuardrailsResponse, MetricsResponse, NotebookSummary } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-async function getJson<T>(url: string): Promise<T | null> {
+async function getJson<T>(url: string, headers?: Record<string, string>): Promise<T | null> {
   try {
-    const r = await fetch(url, { cache: "no-store" });
+    const r = await fetch(url, { cache: "no-store", headers });
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
@@ -18,6 +19,20 @@ async function getJson<T>(url: string): Promise<T | null> {
 
 // Plain hyphen, never a long dash, when a number is not available yet.
 const fmt = (n: number | null | undefined): string => (n === null || n === undefined ? "-" : String(n));
+
+function fmtWhen(iso: string | null): string {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const s = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return d < 7 ? `${d}d ago` : new Date(iso).toLocaleDateString();
+}
 
 const Arrow = (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -139,6 +154,12 @@ export default async function DashboardPage() {
     : null;
   const guardrailCount = guardrails?.guardrails.length ?? null;
 
+  const session = await getSession();
+  const notebooks = session
+    ? (await getJson<NotebookSummary[]>(`${PILLARS.navigator}/v1/notebooks`, { "x-ns-user": session.email })) ?? []
+    : [];
+  const recentNotebooks = notebooks.slice(0, 4);
+
   return (
     <>
       {/* Top bar */}
@@ -245,19 +266,28 @@ export default async function DashboardPage() {
           {/* Recent notebooks */}
           <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-6">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-slate-900">Recent Notebooks</h2>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">sample</span>
-              </div>
+              <h2 className="text-[15px] font-semibold text-slate-900">Recent Notebooks</h2>
               <Link href="/navigator" className="text-xs font-medium">
                 View all
               </Link>
             </div>
             <div className="flex flex-col">
-              <NotebookRow title="Q4 Credit Risk Analysis" meta="In progress · 2h ago" tag="Analysis" tagClass="bg-blue-100 text-blue-700" iconBg="bg-blue-50" icon={lineIcon("#2563EB")} />
-              <NotebookRow title="Market Volatility Assessment" meta="Completed · Yesterday" tag="Research" tagClass="bg-teal-50 text-teal-600" iconBg="bg-amber-100" icon={lineIcon("#D97706")} />
-              <NotebookRow title="OSFI E-23 Compliance Review" meta="In progress · 2 days ago" tag="Compliance" tagClass="bg-red-50 text-red-600" iconBg="bg-red-50" icon={lineIcon("#DC2626")} />
-              <NotebookRow title="Portfolio Stress Testing" meta="Completed · 3 days ago" tag="Testing" tagClass="bg-slate-100 text-slate-600" iconBg="bg-sky-50" icon={lineIcon("#0369A1")} last />
+              {recentNotebooks.length === 0 ? (
+                <p className="py-3 text-[13px] text-slate-400">No notebooks yet. Open Navigator to start one.</p>
+              ) : (
+                recentNotebooks.map((n, i) => (
+                  <NotebookRow
+                    key={n.id}
+                    title={n.title}
+                    meta={`${n.message_count} ${n.message_count === 1 ? "message" : "messages"} · ${fmtWhen(n.updated_at)}`}
+                    tag="Notebook"
+                    tagClass="bg-blue-100 text-blue-700"
+                    iconBg="bg-blue-50"
+                    icon={lineIcon("#2563EB")}
+                    last={i === recentNotebooks.length - 1}
+                  />
+                ))
+              )}
             </div>
           </div>
 
