@@ -13,7 +13,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
-from .audit import audit_metrics, list_audit, record_audit
+from .agent_inventory import list_registered, seed_agents
+from .audit import agent_ids_seen, audit_metrics, list_audit, record_audit
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
 from .guardrails import catalog as guardrail_catalog
@@ -68,6 +69,7 @@ def create_app(
 
     killswitch = KillSwitch(redis_client)
     seed_defaults(session_factory)
+    seed_agents(session_factory)
     app = FastAPI(title="Lighthouse Control Plane")
     setup_telemetry(app, "lighthouse-control")
 
@@ -164,6 +166,21 @@ def create_app(
     @app.get("/v1/registry")
     def registry() -> dict:
         return {"models": list_models(session_factory)}
+
+    @app.get("/v1/agents")
+    def agents() -> dict:
+        # The agent inventory: who owns each agent and its live kill-switch state, plus any agent id
+        # seen acting on the platform that is not registered (a governance finding).
+        registered = list_registered(session_factory)
+        for a in registered:
+            a["tripped"] = killswitch.is_tripped(a["agent_id"])
+            a["registered"] = True
+        known = {a["agent_id"] for a in registered}
+        unregistered = [
+            {"agent_id": aid, "tripped": killswitch.is_tripped(aid), "registered": False}
+            for aid in sorted(set(agent_ids_seen(session_factory)) - known)
+        ]
+        return {"agents": registered, "unregistered": unregistered}
 
     @app.get("/v1/audit")
     def audit_trail(limit: int = 20, trace_id: str | None = None) -> dict:

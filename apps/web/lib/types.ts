@@ -93,6 +93,30 @@ export interface MetricsResponse {
   cost_usd: number;
 }
 
+// Agent inventory (Lighthouse T-027): the governance registry for agent caller identities.
+export interface AgentRegistryEntry {
+  agent_id: string;
+  name: string;
+  owner: string;
+  purpose: string;
+  risk_tier: number;
+  entitlements: string[];
+  status: string;
+  tripped: boolean;
+  registered: boolean;
+}
+
+export interface UnregisteredAgent {
+  agent_id: string;
+  tripped: boolean;
+  registered: boolean;
+}
+
+export interface AgentRegistryResponse {
+  agents: AgentRegistryEntry[];
+  unregistered: UnregisteredAgent[];
+}
+
 export interface GuardrailInfo {
   name: string;
   stage: string; // input | output

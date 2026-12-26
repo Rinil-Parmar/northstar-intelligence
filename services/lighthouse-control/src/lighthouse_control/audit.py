@@ -61,6 +61,13 @@ def list_audit(
     ]
 
 
+def agent_ids_seen(session_factory: sessionmaker) -> list[str]:
+    """Every distinct agent_id that has acted on the platform, from the audit log."""
+    with session_factory() as s:
+        rows = s.execute(select(LhAuditLog.agent_id).distinct()).all()
+    return [r[0] for r in rows if r[0]]
+
+
 def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
     """Aggregates the audit log: totals, decision mix, and per-model routing share."""
     with session_factory() as s:
