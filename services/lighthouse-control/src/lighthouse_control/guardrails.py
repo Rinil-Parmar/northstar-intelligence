@@ -36,6 +36,28 @@ _POISON = [
     r"data:text/html",
 ]
 
+# Conduct control: the assistant must not give personalized investment, tax or legal advice. These match
+# requests for a recommendation or a personal decision, not general education about the same topics.
+_ADVICE = [
+    r"\bshould i\b.{0,40}\b(buy|sell|invest|trade|purchase|refinance|pay off|put my money|move my money|withdraw)\b",
+    (
+        r"\b(what|which|whose)\b.{0,30}\b"
+        r"(stock|share|fund|etf|crypto|coin|bond|security|investment)s?\b.{0,20}\b"
+        r"(should|do you recommend|to buy|to invest|would you)\b"
+    ),
+    r"\b(recommend|suggest|advise)\b.{0,30}\b(a |an |me )?(stock|share|fund|etf|crypto|investment|portfolio)\b",
+    r"\bis (now|it|this)\b.{0,25}\b(a )?good time to (buy|sell|invest|refinance)\b",
+    r"\bhow should i\b.{0,25}\b(invest|allocate|diversify|save for retirement)\b",
+    r"\b(give|offer) me\b.{0,15}\b(financial|investment|tax|legal) advice\b",
+    r"\bwhat('?s| is| are)\b.{0,20}\bbest (stock|investment|fund|etf)s?\b",
+]
+
+# Shown to the user when advice is refused, so it reads as a proper, plain-language refusal.
+_ADVICE_REFUSAL = (
+    "I can't provide personalized financial, investment, tax or legal advice; please consult a "
+    "licensed advisor."
+)
+
 _PII = {
     "CA_SIN": r"\b\d{3}[-\s]?\d{3}[-\s]?\d{3}\b",
     "CREDIT_CARD": r"\b(?:\d[ -]?){13,16}\b",
@@ -60,7 +82,10 @@ def scan_input(text: str) -> GuardrailResult:
     if any(re.search(p, low) for p in _INJECTION):
         reasons.append("prompt-injection pattern detected")
         decision = "block"
-    elif any(re.search(p, text, re.IGNORECASE) for p in _POISON):
+    if any(re.search(p, low) for p in _ADVICE):
+        reasons.append(_ADVICE_REFUSAL)
+        decision = "block"
+    if decision == "allow" and any(re.search(p, text, re.IGNORECASE) for p in _POISON):
         reasons.append("possible data-poisoning marker")
         decision = "quarantine"
     return GuardrailResult(decision, reasons, _count_pii(text))
@@ -82,6 +107,13 @@ def catalog() -> list[dict]:
             "action": "block",
             "rules": len(_INJECTION),
             "patterns": list(_INJECTION),
+        },
+        {
+            "name": "Prohibited advice guard",
+            "stage": "input",
+            "action": "block",
+            "rules": len(_ADVICE),
+            "patterns": list(_ADVICE),
         },
         {
             "name": "Data-poisoning guard",
