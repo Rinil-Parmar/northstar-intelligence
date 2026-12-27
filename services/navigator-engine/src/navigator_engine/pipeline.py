@@ -6,6 +6,7 @@ no sources we refuse without ever calling a model (no data, no answer).
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from northstar_contracts import (
@@ -23,6 +24,27 @@ from .telemetry import current_trace_id
 _REFUSAL = (
     "I could not find any sources you are entitled to see for that question, so I will not answer."
 )
+
+# Inline citation markers the prompt asks for, e.g. [1], [2].
+_CITE = re.compile(r"\[(\d+)\]")
+
+# Phrases where the model honestly says the sources do not answer the question. Such an answer is safe
+# (no hallucination) but it is NOT grounded, so it must not wear the Grounded badge.
+_UNSUPPORTED = re.compile(
+    r"do(?:es)? not contain|not contained in|no information|could ?n[o']t find|not found in|"
+    r"do(?:es)? not have|do ?n[o']t have|not mentioned|not specified|not stated|unable to find|"
+    r"no relevant",
+    re.IGNORECASE,
+)
+
+
+def _assess_grounding(answer: str, hits: list[SearchHit]) -> tuple[bool, list[Citation]]:
+    """Grounded only if the answer cites at least one retrieved source and does not declare the
+    sources insufficient. Citations are the sources the answer actually referenced, not every hit."""
+    indices = sorted({int(n) for n in _CITE.findall(answer) if 1 <= int(n) <= len(hits)})
+    cited = [Citation(doc_id=hits[i - 1].doc_id, chunk_index=hits[i - 1].chunk_index) for i in indices]
+    grounded = bool(cited) and _UNSUPPORTED.search(answer) is None
+    return grounded, (cited if grounded else [])
 
 
 def _build_prompt(question: str, hits: list[SearchHit]) -> str:
@@ -60,11 +82,11 @@ def run_ask(
     result = inference.infer(
         InferenceRequest(agent_id=req.agent_id, task_type=task_type, prompt=prompt)
     )
-    citations = [Citation(doc_id=h.doc_id, chunk_index=h.chunk_index) for h in search.hits]
+    grounded, citations = _assess_grounding(result.content, search.hits)
     return AskResponse(
         answer=result.content,
         citations=citations,
         trace_id=current_trace_id() or result.trace_id,
-        grounded=True,
+        grounded=grounded,
         model_id=result.model_id,
     )

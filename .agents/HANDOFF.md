@@ -439,3 +439,23 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Next recommended task: T-022 Phase 2 (streaming answers token by token), or a "go greater"
   differentiator (tamper-evident audit, groundedness/prohibited-advice guardrails, or T-020
   policy-as-code admin).
+
+## T-029 - Honest groundedness (Navigator)
+- Agent: claude
+- Branch: `feat/T-029-groundedness` (PR #32)
+- What changed: the workspace could show "Grounded" with every retrieved hit as a citation on an answer
+  that said "the sources do not contain this". `run_ask` hardcoded `grounded=True` whenever any source
+  came back, so the badge meant "we fetched something", not "the answer is backed by sources".
+  - `pipeline.py` now judges grounding from the answer: it parses the inline `[n]` citation markers and
+    marks grounded only when the answer cites at least one retrieved source AND does not declare the
+    sources insufficient (a regex of phrases like "do not contain", "no information", "could not find").
+    Citations attached are only the sources the answer referenced, not every hit. Fixes both `/v1/ask`
+    and notebook ask, since both go through `run_ask`.
+  - The workspace labels the honest-but-unsupported case "Not grounded in sources" instead of "Grounded".
+- Verified: navigator-engine pytest 20 passed (4 new: unsupported not grounded, cited grounded with only
+  the referenced source, uncited not grounded, no-sources refusal; existing citation test corrected to
+  referenced-only) against the isolated `northstar_test` DB. Web typecheck clean. CI 4/4 green on #32.
+  Live: re-asked the wire-transfer question and the unsupported answer now reads "Not grounded in sources".
+- Verified: 2026-12-27 (PR #32)
+- Next recommended task: LLM-judge groundedness score, or the no-unlicensed-advice (prohibited-advice)
+  guardrail; then T-022 Phase 2 (streaming).
