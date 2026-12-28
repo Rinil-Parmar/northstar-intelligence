@@ -18,3 +18,8 @@ def load_golden() -> list[dict[str, Any]]:
 def load_adversarial() -> dict[str, list[dict[str, Any]]]:
     """The adversarial cases: injection, poisoning, and raw-PII-output."""
     return yaml.safe_load((_DATA / "adversarial.yaml").read_text(encoding="utf-8"))
+
+
+def load_distractors() -> list[dict[str, Any]]:
+    """Hard-negative documents for the retrieval eval: confusable near-misses, never a gold answer."""
+    return yaml.safe_load((_DATA / "retrieval_distractors.yaml").read_text(encoding="utf-8"))

@@ -1,0 +1,51 @@
+# Hard negatives for the retrieval eval. Each is a document that is topically and lexically close to a
+# golden source but answers a different question (a different client segment, ratio, window or product).
+# They are ingested as noise, never as a gold answer, so the query's qualifier has to disambiguate. On a
+# strong retriever the gold still wins; a weak embedding or a chunking regression lets a distractor
+# out-rank it, which is exactly what we want the score to catch.
+
+- id: d-wire-retail
+  roles: [Risk]
+  content: The daily wire transfer limit for retail clients is ten thousand dollars.
+- id: d-etransfer-weekly
+  roles: [Wealth]
+  content: The weekly Interac e-Transfer send limit for retail clients is ten thousand dollars.
+- id: d-nsfr
+  roles: [Risk]
+  content: The bank must maintain a Net Stable Funding Ratio of at least one hundred percent.
+- id: d-total-capital
+  roles: [Risk]
+  content: The internal Total Capital ratio target is fifteen percent, above the regulatory minimum.
+- id: d-connected-group
+  roles: [Risk]
+  content: Aggregate exposure to a single connected group must not exceed twenty-five percent of total capital.
+- id: d-insured-mortgage
+  roles: [Wealth, Risk]
+  content: An insured residential mortgage qualifies at the contract rate without an additional stress buffer.
+- id: d-kyc-low-risk
+  roles: [Compliance]
+  content: Know-your-customer information for low-risk clients must be refreshed at least every thirty-six months.
+- id: d-chargeback-merchant
+  roles: [Compliance, Wealth]
+  content: A merchant has forty-five days to respond to a cardholder chargeback before it is finalized.
+- id: d-str-window
+  roles: [Compliance]
+  content: A suspicious transaction report must be filed with FINTRAC within thirty days of detection.
+- id: d-margin-liquidation
+  roles: [Wealth, Risk]
+  content: A margin account is force-liquidated when the loan-to-value reaches ninety percent.
+- id: d-retail-review
+  roles: [Risk]
+  content: A retail credit line is subject to a behavioural review at least every twenty-four months.
+- id: d-tfsa-2025
+  roles: [Wealth]
+  content: The annual TFSA contribution limit for 2025 was seven thousand dollars.
+- id: d-rrsp-max
+  roles: [Wealth]
+  content: The RRSP annual dollar maximum for 2026 is thirty-two thousand four hundred and ninety dollars.
+- id: d-sector-connected
+  roles: [Risk]
+  content: Total credit exposure to any single borrower must not exceed ten percent of the loan book.
+- id: d-dormant-escheat
+  roles: [Wealth]
+  content: A dormant deposit account with no activity for ten years is remitted to the Bank of Canada.
