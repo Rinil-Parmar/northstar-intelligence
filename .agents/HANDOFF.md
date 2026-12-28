@@ -459,3 +459,24 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-27 (PR #32)
 - Next recommended task: LLM-judge groundedness score, or the no-unlicensed-advice (prohibited-advice)
   guardrail; then T-022 Phase 2 (streaming).
+
+## T-030 - Prohibited-advice guardrail (Lighthouse)
+- Agent: claude
+- Branch: `feat/T-030-advice-guardrail` (PR #33)
+- What changed: a banking assistant must not give personalized investment, tax or legal advice. The
+  Lighthouse input scanner (`guardrails.py`) gains an advice stage.
+  - `_ADVICE` is a set of patterns for a recommendation or a personal money decision ("should I
+    buy/sell/invest", "which fund do you recommend", "is now a good time to invest", "give me investment
+    advice"). `scan_input` now runs injection (block), advice (block) and poisoning (quarantine) as
+    independent checks; poisoning only runs if nothing already blocked. A blocked input surfaces as the
+    existing 403, whose reason is the plain refusal the user reads ("I can't provide personalized
+    financial, investment, tax or legal advice; please consult a licensed advisor").
+  - Educational and policy questions that merely mention finance stay allowed ("risks of a variable-rate
+    mortgage", "our wire-transfer policy", "what stocks does the Balanced Fund hold").
+  - The advice guard is added to `catalog()`, so it shows in the console rule inspector and live tester.
+- Verified: Lighthouse guardrail suite 19 passed (12 new: 7 advice prompts blocked, 6 benign prompts
+  allowed, catalog exposes the guard). ruff clean. CI 4/4 green on #33, including the DB-backed suite on
+  CI's Postgres. (Local DB tests were skipped because Docker was down; CI is the source of truth there.)
+- Verified: 2026-12-28 (PR #33)
+- Next recommended task: LLM-judge groundedness score (stronger than the T-029 cite-based check), or
+  T-022 Phase 2 (streaming answers).
