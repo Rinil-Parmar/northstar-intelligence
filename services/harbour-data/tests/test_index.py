@@ -65,6 +65,42 @@ def test_hybrid_search_finds_relevant_chunk(session_factory):
     assert hits[0].doc_id == "policy-1"
 
 
+def _seed_two(session_factory, embed):
+    index_document(
+        session_factory, embed, doc_id="policy-1",
+        content="The wire transfer limit for commercial clients is fifty thousand dollars per day.",
+        entitlements=["Risk"],
+    )
+    index_document(
+        session_factory, embed, doc_id="policy-2",
+        content="Branch holiday hours differ in December and the cafeteria menu changes weekly.",
+        entitlements=["Risk"],
+    )
+
+
+def test_keyword_mode_ranks_the_lexical_match(session_factory):
+    embed = FakeEmbed()
+    _seed_two(session_factory, embed)
+    hits = search(session_factory, embed, query="wire transfer limit", roles=["Risk"], top_k=3, mode="keyword")
+    assert hits and hits[0].doc_id == "policy-1"
+
+
+def test_vector_mode_ranks_the_semantic_match(session_factory):
+    embed = FakeEmbed()
+    _seed_two(session_factory, embed)
+    hits = search(
+        session_factory, embed, query="what is the wire transfer limit", roles=["Risk"], top_k=3, mode="vector"
+    )
+    assert hits and hits[0].doc_id == "policy-1"
+
+
+def test_mode_still_enforces_rbac(session_factory):
+    embed = FakeEmbed()
+    _seed_two(session_factory, embed)
+    for mode in ("keyword", "vector", "hybrid"):
+        assert search(session_factory, embed, query="wire transfer limit", roles=["Wealth"], top_k=3, mode=mode) == []
+
+
 def test_rbac_filters_out_unentitled(session_factory):
     embed = FakeEmbed()
     index_document(
@@ -104,3 +140,16 @@ def test_search_endpoint_returns_lineage(session_factory, settings):
     assert hits
     assert hits[0]["doc_id"] == "policy-3"
     assert "chunk_index" in hits[0]
+
+    # Each mode works through the endpoint; an unknown mode is rejected.
+    for mode in ("keyword", "vector", "hybrid"):
+        r = client.post(
+            "/search",
+            json={"query": "overdraft protection", "roles": ["Compliance"], "top_k": 3, "mode": mode},
+        )
+        assert r.status_code == 200, (mode, r.text)
+        assert r.json()["hits"][0]["doc_id"] == "policy-3"
+    bad = client.post(
+        "/search", json={"query": "x", "roles": ["Compliance"], "top_k": 3, "mode": "bogus"}
+    )
+    assert bad.status_code == 422
