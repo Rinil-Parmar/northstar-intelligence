@@ -509,3 +509,24 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-28 (PR #34)
 - Next recommended task: T-020 Phase 2 (author/edit rule patterns and agents with maker-checker approval
   and ReDoS protection), or T-031 (answer-quality harness: RAG retrieval + embedding + accuracy evals).
+
+## T-031 - Retrieval-quality harness, Phase 1 (evals)
+- Agent: claude
+- Branch: `feat/T-031-retrieval-evals` (PR #35)
+- What changed: we scored whether answers are faithful to given sources, but never whether Harbour would
+  retrieve them. Retrieval is the ceiling on RAG accuracy, so this measures it.
+  - `retrieval.py` ingests the labelled golden corpus into a live Harbour (idempotent, `eval-` doc-id
+    prefix), runs the real hybrid search per question, and computes recall@1/3/5, MRR and answer-coverage
+    against the gold document. `report.py` is a one-command scorecard.
+  - `datasets/retrieval_distractors.yaml`: 15 hard negatives (confusable near-miss docs). Without them
+    every query trivially wins and the score is a meaningless 1.00; with them the metric discriminates.
+    First run was a flat 1.000 everywhere (treated as a benchmark failure, not a success); distractors
+    dropped recall@1 to 0.97.
+  - `tests/test_retrieval.py`: Harbour-gated CI test (recall@5 >= 0.95, MRR >= 0.90, coverage >= 0.95);
+    skips when Harbour is unreachable, like the judged faithfulness eval, so it never blocks a PR.
+- Baseline (31 questions + 15 distractors): recall@5 1.00, recall@3 1.00, recall@1 0.97, MRR 0.98,
+  answer-coverage 1.00. Verified: evals pytest 77 passed, 3 skipped (retrieval ran live); ruff clean; CI
+  4/4 green on #35. Verified live by Rinil via report.py.
+- Verified: 2026-12-28 (PR #35)
+- Next recommended task: T-031 Phase 2 (keyword/vector/hybrid ablation to isolate the embedding
+  contribution; larger corpus; CI with a spun-up Harbour), or T-020 Phase 2.
