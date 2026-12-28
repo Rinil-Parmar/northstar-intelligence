@@ -20,12 +20,6 @@ function fmtInt(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-const CHECK = (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#059669" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-    <path d="M3 8.5l3 3 7-7" />
-  </svg>
-);
-
 // What each policy decision means, in plain words, with its colour. Shared by the legend and the
 // audit badges so an operator never has to guess what "quarantine" or "halt" implies.
 const DECISIONS: { key: string; label: string; meaning: string; badge: string; dot: string }[] = [
@@ -127,7 +121,7 @@ function OfflineNote({ what }: { what: string }) {
   );
 }
 
-export function LighthouseControl() {
+export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const router = useRouter();
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
@@ -148,7 +142,55 @@ export function LighthouseControl() {
   const [probe, setProbe] = useState("");
   const [probeResult, setProbeResult] = useState<GuardrailTestResult | null>(null);
   const [probing, setProbing] = useState(false);
+  const [pendingDisable, setPendingDisable] = useState<GuardrailInfo | null>(null);
+  const [disableReason, setDisableReason] = useState("");
+  const [savingGuard, setSavingGuard] = useState<string | null>(null);
   const { toast } = useToast();
+
+  const loadGuardrails = useCallback(async () => {
+    const gr = await getJson<{ guardrails: GuardrailInfo[] }>("/api/guardrails");
+    setGuardrails(gr?.guardrails ?? null);
+  }, []);
+
+  // Enable or disable a control. Re-enabling is safe and immediate; disabling is confirmed first (below)
+  // because it turns a safety check off for every request until it is switched back on.
+  const patchGuard = useCallback(
+    async (key: string, enabled: boolean, note: string) => {
+      setSavingGuard(key);
+      try {
+        const r = await fetch(`/api/guardrails/${encodeURIComponent(key)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled, note }),
+        });
+        if (r.ok) {
+          toast("success", `Guardrail ${enabled ? "enabled" : "disabled"}.`);
+          await loadGuardrails();
+        } else if (r.status === 403) {
+          toast("error", "Only Compliance can change guardrails.");
+        } else {
+          toast("error", `Could not update the guardrail (${r.status}).`);
+        }
+      } catch {
+        toast("error", "Could not reach the guardrail service.");
+      } finally {
+        setSavingGuard(null);
+      }
+    },
+    [toast, loadGuardrails],
+  );
+
+  const onToggleGuard = useCallback(
+    (g: GuardrailInfo) => {
+      if (g.enabled) {
+        setDisableReason("");
+        setPendingDisable(g);
+      } else {
+        void patchGuard(g.key, true, "");
+      }
+    },
+    [patchGuard],
+  );
 
   const runProbe = useCallback(async () => {
     const prompt = probe.trim();
@@ -486,21 +528,33 @@ export function LighthouseControl() {
               />
               <LivePill live={Boolean(guardrails && guardrails.length > 0)} />
             </div>
-            <div className="mt-4 flex flex-col gap-2">
+            <p className="mt-1 text-[11px] text-slate-400">
+              {canManage
+                ? "You hold the Compliance role: you can enable or disable a control. Every change is versioned and written to the audit log."
+                : "Controls are owned by Compliance. You have read-only access here."}
+            </p>
+            <div className="mt-3 flex flex-col gap-2">
               {guardrails && guardrails.length > 0 ? (
                 guardrails.map((g) => {
-                  const open = expandedGuard === g.name;
+                  const open = expandedGuard === g.key;
+                  const saving = savingGuard === g.key;
                   return (
-                    <div key={g.name} className="rounded-md bg-slate-50">
+                    <div
+                      key={g.key}
+                      className={`rounded-md ${g.enabled ? "bg-slate-50" : "bg-amber-50/60 ring-1 ring-amber-200"}`}
+                    >
                       <button
-                        onClick={() => setExpandedGuard(open ? null : g.name)}
+                        onClick={() => setExpandedGuard(open ? null : g.key)}
                         aria-expanded={open}
                         className="flex w-full items-center justify-between px-3 py-2.5 text-left"
                       >
                         <div className="flex items-center gap-2">
-                          {CHECK}
+                          <span
+                            aria-hidden="true"
+                            className={`h-2 w-2 flex-shrink-0 rounded-full ${g.enabled ? "bg-emerald-500" : "bg-amber-500"}`}
+                          />
                           <div>
-                            <div className="text-[13px] text-slate-900">{g.name}</div>
+                            <div className={`text-[13px] ${g.enabled ? "text-slate-900" : "text-slate-500"}`}>{g.name}</div>
                             <div className="text-[11px] text-slate-400">
                               {STAGE_LABEL[g.stage] ?? g.stage} · {g.rules} rule{g.rules === 1 ? "" : "s"}
                               {g.entities && g.entities.length > 0 ? ` · ${g.entities.join(", ")}` : ""}
@@ -508,12 +562,33 @@ export function LighthouseControl() {
                           </div>
                         </div>
                         <div className="flex flex-shrink-0 items-center gap-2">
-                          <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
-                            {ACTION_LABEL[g.action] ?? g.action}
+                          <span
+                            className={`rounded px-2 py-0.5 text-[11px] font-semibold ${g.enabled ? "bg-emerald-50 text-emerald-700" : "bg-amber-100 text-amber-800"}`}
+                          >
+                            {g.enabled ? "Enabled" : "Disabled"}
                           </span>
                           <span className="text-[11px] text-blue-600">{open ? "Hide" : "Rules"}</span>
                         </div>
                       </button>
+                      {(canManage || g.updated_by) && (
+                        <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 px-3 py-1.5">
+                          <span className="truncate text-[10px] text-slate-400">
+                            {ACTION_LABEL[g.action] ?? g.action} · v{g.version}
+                            {g.updated_by ? `, last changed by ${g.updated_by}` : ""}
+                          </span>
+                          {canManage && (
+                            <button
+                              onClick={() => onToggleGuard(g)}
+                              disabled={saving}
+                              className={`flex-shrink-0 rounded px-2 py-1 text-[11px] font-semibold disabled:opacity-40 ${
+                                g.enabled ? "text-red-600 hover:bg-red-50" : "text-emerald-700 hover:bg-emerald-50"
+                              }`}
+                            >
+                              {saving ? "Saving..." : g.enabled ? "Disable" : "Enable"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {open && (
                         <div className="border-t border-slate-200 px-3 py-2">
                           <div className="mb-1 text-[10px] uppercase tracking-[0.4px] text-slate-400">
@@ -896,6 +971,52 @@ export function LighthouseControl() {
               returned and the request is logged as Allowed, with its tokens and cost.
             </li>
           </ol>
+        </Modal>
+      )}
+
+      {pendingDisable && (
+        <Modal
+          title={`Disable ${pendingDisable.name}?`}
+          subtitle="Turning a control off is recorded against your name"
+          tone="danger"
+          onClose={() => setPendingDisable(null)}
+          footer={
+            <>
+              <button
+                onClick={() => setPendingDisable(null)}
+                className="rounded px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={!disableReason.trim() || savingGuard === pendingDisable.key}
+                onClick={() => {
+                  const g = pendingDisable;
+                  setPendingDisable(null);
+                  void patchGuard(g.key, false, disableReason.trim());
+                }}
+                className="rounded bg-red-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+              >
+                {savingGuard === pendingDisable.key ? "Disabling..." : "Disable control"}
+              </button>
+            </>
+          }
+        >
+          <p className="mb-3">
+            This guard will stop running on every request until it is switched back on. The change is
+            versioned and written to the audit log with your name and this reason.
+          </p>
+          <label htmlFor="disable-reason" className="mb-1 block text-[11px] font-medium uppercase tracking-[0.4px] text-slate-400">
+            Reason (required)
+          </label>
+          <textarea
+            id="disable-reason"
+            value={disableReason}
+            onChange={(e) => setDisableReason(e.target.value)}
+            rows={3}
+            placeholder="e.g. high false-positive rate during incident #1234; re-enable after tuning"
+            className="w-full resize-y rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+          />
         </Modal>
       )}
     </div>

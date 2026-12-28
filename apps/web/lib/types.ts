@@ -143,12 +143,18 @@ export interface AgentRegistryResponse {
 }
 
 export interface GuardrailInfo {
+  key: string;
   name: string;
   stage: string; // input | output
   action: string; // block | quarantine
   rules: number;
   entities?: string[];
   patterns?: string[];
+  enabled: boolean;
+  version: number;
+  updated_by?: string | null;
+  updated_at?: string | null;
+  note?: string | null;
 }
 
 export interface GuardrailTestResult {

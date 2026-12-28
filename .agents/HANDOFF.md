@@ -480,3 +480,32 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-28 (PR #33)
 - Next recommended task: LLM-judge groundedness score (stronger than the T-029 cite-based check), or
   T-022 Phase 2 (streaming answers).
+
+## T-020 - Self-serve guardrail control plane, Phase 1 (Lighthouse + web)
+- Agent: claude
+- Branch: `feat/T-020-control-plane-admin` (PR #34)
+- What changed: guardrails were code-defined, so adding or pausing one needed an engineer and a redeploy.
+  Now the Compliance role (second line of defence) owns them as data.
+  - Lighthouse: a `guardrail_rule` table seeded idempotently from the code defaults (injection, advice,
+    exfiltration, poison, PII output), so behaviour is identical on day one and a toggle survives a
+    restart. The exfiltration guard (added in review) blocks bulk requests for raw identifiers ("give me
+    all the sin numbers", "list every customer's credit card") while leaving education and policy
+    questions about the same identifiers allowed; it is the input-intent complement to the downstream
+    RBAC + PII-vault + PII-output-filter controls.
+    `guardrails.py` is now rule-driven (scan_input/scan_output/catalog take a list of Rule); with the
+    default set behaviour is unchanged. A `GuardrailRegistry` caches the enabled rules, reloads on change
+    (no DB hit per inference), and fails closed to the code defaults if the registry is empty or
+    unreadable. `GET /v1/guardrails` carries enabled + version; `PATCH /v1/guardrails/{key}` toggles with
+    a required actor, bumps the version, and writes a `policy-change` audit row. The tester respects the
+    toggles.
+  - Web: `PATCH /api/guardrails/{key}` with server-enforced RBAC (Compliance only; signed-in email is the
+    audited actor). The Lighthouse page reads the role on the server and passes it to the console. A
+    Policy Controls panel shows each guard's state/version/last-changed; Compliance can enable/disable,
+    disabling needs a reason (confirm dialog); everyone else is read-only.
+  - RBAC role for management: "Compliance" (compliance@northstar.test and the all-access lead qualify).
+- Verified: lighthouse pytest 63 passed (11 new: registry seed/toggle/version/fail-closed, admin
+  endpoints incl. audit row + actor requirement; existing guardrail behaviour unchanged). Web typecheck
+  clean. CI 4/4 green on #34 (one web re-run for the flaky next/font fetch). Verified live by Rinil.
+- Verified: 2026-12-28 (PR #34)
+- Next recommended task: T-020 Phase 2 (author/edit rule patterns and agents with maker-checker approval
+  and ReDoS protection), or T-031 (answer-quality harness: RAG retrieval + embedding + accuracy evals).
