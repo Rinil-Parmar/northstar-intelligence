@@ -100,6 +100,9 @@ def _rbac_ok(entitlements: str, roles: list[str]) -> bool:
     return bool(allowed & set(roles))
 
 
+SEARCH_MODES = ("keyword", "vector", "hybrid")
+
+
 def search(
     session_factory: sessionmaker,
     embed_client: EmbeddingClient,
@@ -108,29 +111,49 @@ def search(
     roles: list[str],
     top_k: int = 5,
     candidates: int = 20,
+    mode: str = "hybrid",
 ) -> list[Hit]:
-    qvec = embed_client.embed([query])[0]
+    """Retrieve chunks the caller is entitled to, ranked by `mode`:
+
+    - "keyword": lexical only (Postgres ts_rank over to_tsvector), good on exact and rare terms;
+    - "vector": dense only (pgvector cosine distance over the embedding), good on paraphrase;
+    - "hybrid" (default): Reciprocal Rank Fusion of the two, the shipped behaviour.
+
+    Keeping the modes selectable lets the eval ablation measure what the embeddings add over keyword
+    search; "hybrid" is unchanged, so every existing caller behaves exactly as before.
+    """
     cols = (Chunk.id, Chunk.doc_id, Chunk.chunk_index, Chunk.content, Chunk.entitlements)
+    dense: list = []
+    lexical: list = []
 
     with session_factory() as s:
-        dense = s.execute(
-            select(*cols).order_by(Chunk.embedding.cosine_distance(qvec)).limit(candidates)
-        ).all()
-        tsv = func.to_tsvector("english", Chunk.content)
-        tsq = func.plainto_tsquery("english", query)
-        lexical = s.execute(
-            select(*cols).where(tsv.op("@@")(tsq)).order_by(func.ts_rank(tsv, tsq).desc()).limit(candidates)
-        ).all()
+        if mode in ("vector", "hybrid"):
+            qvec = embed_client.embed([query])[0]
+            dense = s.execute(
+                select(*cols).order_by(Chunk.embedding.cosine_distance(qvec)).limit(candidates)
+            ).all()
+        if mode in ("keyword", "hybrid"):
+            tsv = func.to_tsvector("english", Chunk.content)
+            tsq = func.plainto_tsquery("english", query)
+            lexical = s.execute(
+                select(*cols).where(tsv.op("@@")(tsq)).order_by(func.ts_rank(tsv, tsq).desc()).limit(candidates)
+            ).all()
 
-    fused: dict[int, float] = {}
+    scores: dict[int, float] = {}
     meta: dict[int, tuple] = {}
-    for ranked in (dense, lexical):
-        for rank, row in enumerate(ranked):
-            fused[row[0]] = fused.get(row[0], 0.0) + 1.0 / (_RRF_K + rank + 1)
+    if mode == "hybrid":
+        for ranked in (dense, lexical):
+            for rank, row in enumerate(ranked):
+                scores[row[0]] = scores.get(row[0], 0.0) + 1.0 / (_RRF_K + rank + 1)
+                meta[row[0]] = row
+    else:
+        # Single mode: rank order is the ranking, so a reciprocal-rank score preserves it.
+        for rank, row in enumerate(dense if mode == "vector" else lexical):
+            scores[row[0]] = 1.0 / (rank + 1)
             meta[row[0]] = row
 
     hits: list[Hit] = []
-    for chunk_id, score in sorted(fused.items(), key=lambda kv: kv[1], reverse=True):
+    for chunk_id, score in sorted(scores.items(), key=lambda kv: kv[1], reverse=True):
         _, doc_id, chunk_index, content, entitlements = meta[chunk_id]
         if not _rbac_ok(entitlements, roles):
             continue

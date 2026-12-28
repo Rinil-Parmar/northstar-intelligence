@@ -18,6 +18,14 @@ The CI quality and safety gate. It runs two layers:
    recall@1/3/5, MRR and answer-coverage. Skips when Harbour is unreachable, so it never blocks a PR.
    Baseline on the seed set: recall@5 1.00, recall@1 0.97, MRR 0.98 (the distractors are what keep it from
    a meaningless perfect score).
+4. **Retrieval ablation** (`tests/test_ablation.py` + `ablation.py`, Harbour-gated). Runs the same set in
+   each retrieval mode (keyword / vector / hybrid, via Harbour's `mode` parameter) so the embeddings'
+   value is a measured number. On the seed set with offline embeddings: keyword-only recall@5 0.39,
+   vector 1.00, hybrid 1.00, for an embedding lift of +0.56 MRR. Keyword is weak because Postgres
+   `plainto_tsquery` ANDs every query term, so a question that does not lexically overlap its source finds
+   nothing; semantic retrieval is what covers that gap. The gate asserts the invariant (hybrid is no
+   worse than the best single mode) rather than hard-coded per-mode numbers, since those move with the
+   embedding backend.
 
 ## Datasets
 - `datasets/golden_qa.yaml` - 30+ banking Q&A, each with its entitled sources.
@@ -35,6 +43,9 @@ uv run --group judged pytest -q
 
 # the retrieval scorecard (needs a running Harbour with seed data; HARBOUR_URL defaults to :8001)
 uv run python report.py
+
+# the keyword/vector/hybrid ablation (shows what the embeddings add over keyword search)
+uv run python ablation.py
 ```
 
 Run `report.py` before and after a retrieval change (a new embedding model, a chunking tweak, a reranker)

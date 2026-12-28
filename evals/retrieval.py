@@ -83,12 +83,14 @@ def _first_gold_rank(gold: set[str], retrieved_ids: list[str]) -> int | None:
     return None
 
 
-def evaluate(cases: list[dict], client: httpx.Client, top_k: int = TOP_K) -> list[CaseResult]:
+def evaluate(
+    cases: list[dict], client: httpx.Client, top_k: int = TOP_K, mode: str = "hybrid"
+) -> list[CaseResult]:
     results: list[CaseResult] = []
     for case in cases:
         r = client.post(
             f"{HARBOUR_URL}/search",
-            json={"query": case["question"], "roles": case["roles"], "top_k": top_k},
+            json={"query": case["question"], "roles": case["roles"], "top_k": top_k, "mode": mode},
         )
         r.raise_for_status()
         hits = r.json().get("hits", [])
