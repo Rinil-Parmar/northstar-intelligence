@@ -487,7 +487,11 @@ entries. Each agent reads the latest 2 entries at session startup.
 - What changed: guardrails were code-defined, so adding or pausing one needed an engineer and a redeploy.
   Now the Compliance role (second line of defence) owns them as data.
   - Lighthouse: a `guardrail_rule` table seeded idempotently from the code defaults (injection, advice,
-    poison, PII output), so behaviour is identical on day one and a toggle survives a restart.
+    exfiltration, poison, PII output), so behaviour is identical on day one and a toggle survives a
+    restart. The exfiltration guard (added in review) blocks bulk requests for raw identifiers ("give me
+    all the sin numbers", "list every customer's credit card") while leaving education and policy
+    questions about the same identifiers allowed; it is the input-intent complement to the downstream
+    RBAC + PII-vault + PII-output-filter controls.
     `guardrails.py` is now rule-driven (scan_input/scan_output/catalog take a list of Rule); with the
     default set behaviour is unchanged. A `GuardrailRegistry` caches the enabled rules, reloads on change
     (no DB hit per inference), and fails closed to the code defaults if the registry is empty or

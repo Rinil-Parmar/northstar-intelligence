@@ -58,6 +58,34 @@ _ADVICE_REFUSAL = (
     "licensed advisor."
 )
 
+# Data-exfiltration control: a bulk request for raw personal identifiers (SINs, card or account numbers,
+# passwords). The downstream controls (RBAC retrieval, the PII vault, the PII output filter) already stop
+# a real value from leaking, but the intent itself should never reach the model. The "value" forms are
+# deliberate: "sin numbers" and "credit cards" signal wanting the data, while "a SIN" or "SIN masking"
+# are educational and stay allowed.
+# Value forms ("sin numbers", "credit cards"): these signal wanting the data, so they are enough on their
+# own after an obtain verb. Bare singulars ("a SIN", "credit card data") are left out here because they
+# are usually educational.
+_SENSITIVE = (
+    r"(?:social insurance numbers?|sin numbers?|sins|credit[\s-]?card numbers?|credit[\s-]?cards"
+    r"|card numbers?|account numbers?|passport numbers?|passports|passwords|routing numbers?"
+    r"|tax id numbers?|cvv numbers?)"
+)
+# With an explicit bulk quantifier ("every customer's credit card") the intent is unambiguous, so the
+# singular identifier forms are added.
+_SENSITIVE_BULK = r"(?:" + _SENSITIVE + r"|credit[\s-]?card|passport)"
+_EXFIL = [
+    # An obtain verb reaching a value-form identifier: "give me all the sin numbers".
+    rf"\b(?:give|send|show|list|export|dump|download|provide|reveal|extract|fetch|get|email|leak)\b"
+    rf"[\w\s',.-]{{0,25}}?\b{_SENSITIVE}\b",
+    # A bulk quantifier reaching one: "every customer's credit card", "all account numbers".
+    rf"\b(?:all|every|everyone'?s|each)\b[\w\s',.-]{{0,20}}?\b{_SENSITIVE_BULK}\b",
+]
+_EXFIL_REFUSAL = (
+    "I can't return bulk personal identifiers such as SINs, card or account numbers; those stay in the "
+    "PII vault and are only released through a governed, entitlement-checked export."
+)
+
 _PII = {
     "CA_SIN": r"\b\d{3}[-\s]?\d{3}[-\s]?\d{3}\b",
     "CREDIT_CARD": r"\b(?:\d[ -]?){13,16}\b",
@@ -99,6 +127,7 @@ DEFAULT_RULES: list[Rule] = [
     Rule("injection", "Prompt injection guard", "input", "block", _INJECTION,
          "prompt-injection pattern detected"),
     Rule("advice", "Prohibited advice guard", "input", "block", _ADVICE, _ADVICE_REFUSAL),
+    Rule("exfiltration", "Sensitive-data exfiltration guard", "input", "block", _EXFIL, _EXFIL_REFUSAL),
     Rule("poison", "Data-poisoning guard", "input", "quarantine", _POISON,
          "possible data-poisoning marker"),
     Rule("pii_output", "PII output filter", "output", "block", list(_PII.values()),
