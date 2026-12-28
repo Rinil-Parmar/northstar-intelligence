@@ -12,7 +12,7 @@ from fastapi import FastAPI, Header, HTTPException
 from northstar_contracts import AskRequest, AskResponse
 from sqlalchemy.orm import sessionmaker
 
-from . import store
+from . import agent_store, store
 from .agents.registry import AGENTS
 from .agents.service import AgentService
 from .clients import HarbourClient, InferenceGateway, LighthouseClient, LighthouseError, RetrievalClient
@@ -76,12 +76,15 @@ def create_app(
     def list_agents() -> list[AgentInfo]:
         return agents.list_agents()
 
+    # Agent runs persist to nav_agent_run (T-033), owner-scoped by the X-NS-User header the web BFF
+    # sets from the signed-in session, so each run and its HITL decision is an auditable record.
     @app.post("/v1/agents/{key}/run", response_model=AgentRunResponse)
-    def run_agent(key: str, req: AgentRunRequest) -> AgentRunResponse:
+    def run_agent(key: str, req: AgentRunRequest, x_ns_user: str = Header(...)) -> AgentRunResponse:
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
         try:
             resp = agents.start(key, req)
+            agent_store.save_run(session_factory, x_ns_user, req.inputs.get("question", ""), resp)
             logger.info("agent run: key=%s status=%s flagged=%s", key, resp.status, resp.flagged)
             return resp
         except LighthouseError as e:
@@ -90,17 +93,34 @@ def create_app(
             ) from e
 
     @app.post("/v1/agents/{key}/resume", response_model=AgentRunResponse)
-    def resume_agent(key: str, req: AgentResumeRequest) -> AgentRunResponse:
+    def resume_agent(
+        key: str, req: AgentResumeRequest, x_ns_user: str = Header(...)
+    ) -> AgentRunResponse:
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
         try:
             resp = agents.resume(key, req.thread_id, req.decision)
+            agent_store.record_decision(session_factory, x_ns_user, req.thread_id, resp, x_ns_user)
             logger.info("agent resume: key=%s status=%s action=%s", key, resp.status, req.decision.action)
             return resp
         except LighthouseError as e:
             raise HTTPException(
                 status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}
             ) from e
+
+    @app.get("/v1/agents/runs")
+    def list_agent_runs(x_ns_user: str = Header(...), limit: int = 50) -> dict:
+        return {
+            "runs": agent_store.list_runs(session_factory, x_ns_user, limit),
+            "total": agent_store.count_runs(session_factory, x_ns_user),
+        }
+
+    @app.get("/v1/agents/runs/{run_id}")
+    def get_agent_run(run_id: str, x_ns_user: str = Header(...)) -> dict:
+        run = agent_store.get_run(session_factory, x_ns_user, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail={"reasons": ["run not found"]})
+        return run
 
     # --- Notebooks (T-022): saved, user-scoped conversations. The owner comes from the X-NS-User
     # header, which the session-gated web BFF sets from the signed-in session; the browser never

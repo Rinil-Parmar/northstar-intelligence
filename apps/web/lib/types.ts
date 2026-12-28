@@ -87,6 +87,20 @@ export interface AgentRunResponse {
   review: Record<string, unknown> | null;
 }
 
+// A persisted agent run (T-033): an AgentRunResponse plus its stored identity and audit fields.
+export interface StoredRun extends AgentRunResponse {
+  id: string;
+  question: string;
+  decided_by: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AgentRunHistory {
+  runs: StoredRun[];
+  total: number;
+}
+
 // Lighthouse control-plane panels (T-015 Slice B). Mirrors the /v1 read endpoints.
 export interface AuditEntry {
   trace_id: string;

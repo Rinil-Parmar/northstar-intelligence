@@ -66,6 +66,40 @@ class NotebookMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AgentRun(Base):
+    """One Knowledge Agent run, owned by a single user.
+
+    A run is an auditable record: the question asked, the grounded result, the trace, the groundedness
+    and guardrail flags, and the human's approve/reject decision at the HITL gate. Keeping it means an
+    agent's activity and the human judgements over it survive the session, which is the point of an
+    OSFI E-23 model: you can show who ran what and who signed off.
+    """
+
+    __tablename__ = "nav_agent_run"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    owner: Mapped[str] = mapped_column(String(160), index=True)
+    agent_key: Mapped[str] = mapped_column(String(80), index=True)
+    thread_id: Mapped[str] = mapped_column(String(80), index=True)  # the LangGraph thread, for resume
+    question: Mapped[str] = mapped_column(Text)
+    # awaiting_human | approved | rejected | completed | refused
+    status: Mapped[str] = mapped_column(String(24))
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    assessment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    trace_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    grounded: Mapped[bool] = mapped_column(Boolean, default=False)
+    flagged: Mapped[bool] = mapped_column(Boolean, default=False)
+    citations: Mapped[list] = mapped_column(JSON, default=list)
+    review: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # the HITL review shown to the human
+    decision: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {action, note}
+    decided_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, future=True)
 

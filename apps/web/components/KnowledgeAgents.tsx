@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useToast } from "@/components/Toast";
-import type { AgentInfo, AgentRunResponse } from "@/lib/types";
+import type { AgentInfo, AgentRunResponse, StoredRun } from "@/lib/types";
 
 type Field = {
   label: string;
@@ -48,6 +48,31 @@ function TraceChip({ traceId }: { traceId: string }) {
   );
 }
 
+function relTime(iso: string | null): string {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const secs = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (secs < 60) return "just now";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+}
+
+function StatusDot({ status }: { status: string }) {
+  const color =
+    status === "completed"
+      ? "bg-emerald-500"
+      : status === "awaiting_human"
+        ? "bg-amber-500"
+        : status === "refused"
+          ? "bg-red-500"
+          : "bg-slate-400";
+  return <span className={`h-2 w-2 flex-shrink-0 rounded-full ${color}`} aria-hidden="true" />;
+}
+
 function Citations({ result }: { result: AgentRunResponse }) {
   if (result.citations.length === 0) return null;
   return (
@@ -75,6 +100,22 @@ export function KnowledgeAgents() {
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [runs, setRuns] = useState<StoredRun[]>([]);
+
+  async function loadRuns() {
+    try {
+      const r = await fetch("/api/agents/runs", { cache: "no-store" });
+      if (!r.ok) return;
+      const data = await r.json();
+      setRuns(Array.isArray(data?.runs) ? (data.runs as StoredRun[]) : []);
+    } catch {
+      /* history is best-effort; a live run still works without it */
+    }
+  }
+
+  useEffect(() => {
+    void loadRuns();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -113,6 +154,15 @@ export function KnowledgeAgents() {
     setNote("");
   }
 
+  // Reopen a persisted run in the result pane. A StoredRun is an AgentRunResponse plus audit fields,
+  // so a still-pending run can be resumed straight from history.
+  function openRun(rn: StoredRun) {
+    setResult(rn);
+    setRunError(null);
+    setRunning(false);
+    setNote("");
+  }
+
   async function run() {
     if (!selected || busy) return;
     setBusy(true);
@@ -134,6 +184,7 @@ export function KnowledgeAgents() {
       } else {
         const res = data as AgentRunResponse;
         setResult(res);
+        void loadRuns();
         if (res.status === "awaiting_human") toast("info", "Agent paused for human review.");
         else toast("success", "Agent run complete.");
       }
@@ -162,6 +213,7 @@ export function KnowledgeAgents() {
         toast("error", err.reasons?.[0] ?? "Could not submit the decision.");
       } else {
         setResult(data as AgentRunResponse);
+        void loadRuns();
         toast("success", `Decision submitted: ${action}.`);
       }
     } catch {
@@ -269,6 +321,46 @@ export function KnowledgeAgents() {
             </button>
             <p className="text-[11px] text-slate-400">Runs with your signed-in entitlements, enforced on the server, which set what Harbour will return.</p>
           </form>
+        )}
+
+        {runs.length > 0 && (
+          <div className="flex flex-col gap-2 border-t border-slate-200 pt-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">Recent runs</h3>
+              <span className="text-[10px] text-slate-400">{runs.length}</span>
+            </div>
+            <ul className="flex flex-col gap-1.5">
+              {runs.map((rn) => {
+                const active = result && "id" in result && (result as StoredRun).id === rn.id;
+                const agentName = agents?.find((a) => a.key === rn.agent_key)?.name ?? rn.agent_key;
+                return (
+                  <li key={rn.id}>
+                    <button
+                      onClick={() => openRun(rn)}
+                      aria-pressed={!!active}
+                      className={`w-full rounded-md border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        active ? "border-indigo-600 bg-indigo-50" : "border-slate-200 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <StatusDot status={rn.status} />
+                        <span className="truncate text-[12px] font-medium text-slate-800">
+                          {rn.question || "(no question)"}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                        <span>{agentName}</span>
+                        <span>·</span>
+                        <span>{relTime(rn.created_at)}</span>
+                        {rn.status === "awaiting_human" && <span className="text-amber-600">· awaiting review</span>}
+                        {rn.decision && <span className="text-slate-500">· {rn.decision.action}</span>}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </aside>
 
