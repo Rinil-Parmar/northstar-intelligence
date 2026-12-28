@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import AuditLog
@@ -33,13 +33,17 @@ def record_audit(
 
 
 def list_audit(
-    session_factory: sessionmaker, limit: int = 50, trace_id: str | None = None
+    session_factory: sessionmaker, limit: int = 50, trace_id: str | None = None, offset: int = 0
 ) -> list[dict[str, Any]]:
-    """Recent audit rows (newest first), optionally narrowed to one trace_id."""
+    """A page of audit rows (newest first), optionally narrowed to one trace_id.
+
+    offset skips rows already seen, so the catalog view can page back through the log. The ordering
+    is stable (created_at then id), so a row never falls between pages.
+    """
     stmt = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
     if trace_id:
         stmt = stmt.where(AuditLog.trace_id == trace_id)
-    stmt = stmt.limit(limit)
+    stmt = stmt.offset(max(offset, 0)).limit(limit)
     with session_factory() as s:
         rows = s.scalars(stmt).all()
     return [
@@ -54,3 +58,12 @@ def list_audit(
         }
         for r in rows
     ]
+
+
+def count_audit(session_factory: sessionmaker, trace_id: str | None = None) -> int:
+    """Total audit rows, so the catalog view can show a count and detect the last page."""
+    stmt = select(func.count()).select_from(AuditLog)
+    if trace_id:
+        stmt = stmt.where(AuditLog.trace_id == trace_id)
+    with session_factory() as s:
+        return int(s.scalar(stmt) or 0)

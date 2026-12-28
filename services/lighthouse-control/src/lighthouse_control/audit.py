@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import LhAuditLog
@@ -36,14 +36,29 @@ def record_audit(
         s.commit()
 
 
-def list_audit(
-    session_factory: sessionmaker, limit: int = 20, trace_id: str | None = None
-) -> list[dict[str, Any]]:
-    """The most recent audit rows, newest first, optionally narrowed to one trace_id."""
-    stmt = select(LhAuditLog).order_by(LhAuditLog.created_at.desc(), LhAuditLog.id.desc())
+def _narrow(stmt: Select, trace_id: str | None, stopped: bool) -> Select:
+    """Shared by the page and its count, so the two can never disagree about what matches."""
     if trace_id:
         stmt = stmt.where(LhAuditLog.trace_id == trace_id)
-    stmt = stmt.limit(limit)
+    if stopped:
+        stmt = stmt.where(LhAuditLog.policy_decision != "allow")
+    return stmt
+
+
+def list_audit(
+    session_factory: sessionmaker,
+    limit: int = 20,
+    trace_id: str | None = None,
+    offset: int = 0,
+    stopped: bool = False,
+) -> list[dict[str, Any]]:
+    """A page of audit rows, newest first, optionally narrowed to one trace_id or to stopped requests.
+
+    offset skips rows already seen, so the console can page back through the log. The ordering is
+    stable (created_at then id), so a row never falls between pages.
+    """
+    stmt = select(LhAuditLog).order_by(LhAuditLog.created_at.desc(), LhAuditLog.id.desc())
+    stmt = _narrow(stmt, trace_id, stopped).offset(max(offset, 0)).limit(limit)
     with session_factory() as s:
         rows = s.scalars(stmt).all()
     return [
@@ -59,6 +74,15 @@ def list_audit(
         }
         for r in rows
     ]
+
+
+def count_audit(
+    session_factory: sessionmaker, trace_id: str | None = None, stopped: bool = False
+) -> int:
+    """Total audit rows, so the console can show a count and know when a page is the last one."""
+    stmt = _narrow(select(func.count()).select_from(LhAuditLog), trace_id, stopped)
+    with session_factory() as s:
+        return int(s.scalar(stmt) or 0)
 
 
 def agent_ids_seen(session_factory: sessionmaker) -> list[str]:

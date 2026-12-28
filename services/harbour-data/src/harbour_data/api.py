@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
-from .audit import list_audit, record_audit
+from .audit import count_audit, list_audit, record_audit
 from .catalog import catalog as build_catalog
 from .catalog import document_detail
 from .config import Settings, get_settings
@@ -180,8 +180,10 @@ def create_app(
         return out
 
     @app.get("/catalog")
-    def catalog() -> dict:
-        return build_catalog(session_factory)
+    def catalog(limit: int | None = None, offset: int = 0, tag: str | None = None) -> dict:
+        if limit is not None:
+            limit = min(max(limit, 1), 200)
+        return build_catalog(session_factory, limit, max(offset, 0), tag)
 
     @app.get("/document/{doc_id}")
     def document(doc_id: str) -> dict:
@@ -200,8 +202,15 @@ def create_app(
         return {"value": value}
 
     @app.get("/audit")
-    def audit_trail(limit: int = 50, trace_id: str | None = None) -> dict:
-        return {"entries": list_audit(session_factory, min(max(limit, 1), 200), trace_id)}
+    def audit_trail(limit: int = 50, trace_id: str | None = None, offset: int = 0) -> dict:
+        limit = min(max(limit, 1), 200)
+        offset = max(offset, 0)
+        return {
+            "entries": list_audit(session_factory, limit, trace_id, offset),
+            "total": count_audit(session_factory, trace_id),
+            "limit": limit,
+            "offset": offset,
+        }
 
     @app.post("/search")
     def search_endpoint(req: SearchRequest) -> dict:

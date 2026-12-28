@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry
@@ -18,15 +18,47 @@ from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry
 _TOKEN_RE = re.compile(r"tok_[a-z0-9_]+")
 
 
-def list_datasets(session_factory: sessionmaker) -> list[dict[str, Any]]:
-    """One row per ingested document, with its live chunk count and entitlements."""
+def _tagged(stmt: Select, tag: str | None) -> Select:
+    """Match one whole tag inside the comma-separated entitlements column."""
+    if not tag:
+        return stmt
+    return stmt.where(
+        func.concat(",", DocRegistry.entitlements, ",").contains(f",{tag},", autoescape=True)
+    )
+
+
+def count_datasets(session_factory: sessionmaker, tag: str | None = None) -> int:
+    with session_factory() as s:
+        return int(s.scalar(_tagged(select(func.count()).select_from(DocRegistry), tag)) or 0)
+
+
+def list_tags(session_factory: sessionmaker) -> list[str]:
+    """Every entitlement tag in use, so filters cover the whole catalog and not just one page."""
+    with session_factory() as s:
+        rows = s.scalars(select(DocRegistry.entitlements).distinct()).all()
+    return sorted({tag for row in rows for tag in row.split(",") if tag})
+
+
+def list_datasets(
+    session_factory: sessionmaker,
+    limit: int | None = None,
+    offset: int = 0,
+    tag: str | None = None,
+) -> list[dict[str, Any]]:
+    """One row per ingested document, with its live chunk count and entitlements.
+
+    With a limit, returns one page (newest first); without, every dataset, so existing callers are
+    unchanged. The ordering is stable, so a document never falls between pages.
+    """
     with session_factory() as s:
         chunk_counts = dict(s.execute(select(Chunk.doc_id, func.count()).group_by(Chunk.doc_id)).all())
-        docs = s.execute(
-            select(DocRegistry.doc_id, DocRegistry.entitlements, DocRegistry.created_at).order_by(
-                DocRegistry.created_at.desc()
-            )
-        ).all()
+        stmt = select(
+            DocRegistry.doc_id, DocRegistry.entitlements, DocRegistry.created_at
+        ).order_by(DocRegistry.created_at.desc(), DocRegistry.doc_id.desc())
+        stmt = _tagged(stmt, tag)
+        if limit is not None:
+            stmt = stmt.offset(max(offset, 0)).limit(limit)
+        docs = s.execute(stmt).all()
     return [
         {
             "doc_id": doc_id,
@@ -103,5 +135,21 @@ def document_detail(session_factory: sessionmaker, doc_id: str) -> dict[str, Any
     }
 
 
-def catalog(session_factory: sessionmaker) -> dict[str, Any]:
-    return {"datasets": list_datasets(session_factory), "stats": catalog_stats(session_factory)}
+def catalog(
+    session_factory: sessionmaker,
+    limit: int | None = None,
+    offset: int = 0,
+    tag: str | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "datasets": list_datasets(session_factory, limit, offset, tag),
+        "stats": catalog_stats(session_factory),
+        "tags": list_tags(session_factory),
+    }
+    if limit is not None:
+        out["pagination"] = {
+            "limit": limit,
+            "offset": max(offset, 0),
+            "total": count_datasets(session_factory, tag),
+        }
+    return out

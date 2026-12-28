@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import sessionmaker
 
 from .agent_inventory import list_registered, seed_agents
-from .audit import agent_ids_seen, audit_metrics, list_audit, record_audit
+from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, record_audit
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
@@ -190,8 +190,17 @@ def create_app(
         return {"agents": registered, "unregistered": unregistered}
 
     @app.get("/v1/audit")
-    def audit_trail(limit: int = 20, trace_id: str | None = None) -> dict:
-        return {"entries": list_audit(session_factory, min(max(limit, 1), 200), trace_id)}
+    def audit_trail(
+        limit: int = 20, trace_id: str | None = None, offset: int = 0, stopped: bool = False
+    ) -> dict:
+        limit = min(max(limit, 1), 200)
+        offset = max(offset, 0)
+        return {
+            "entries": list_audit(session_factory, limit, trace_id, offset, stopped),
+            "total": count_audit(session_factory, trace_id, stopped),
+            "limit": limit,
+            "offset": offset,
+        }
 
     @app.get("/v1/metrics")
     def metrics() -> dict:

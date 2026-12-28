@@ -87,3 +87,14 @@ def test_a_run_detail_is_owner_scoped(session_factory, sample_hits, ok_response)
     run_id = c.get("/v1/agents/runs", headers=ALICE).json()["runs"][0]["id"]
     assert c.get(f"/v1/agents/runs/{run_id}", headers=BOB).status_code == 404
     assert c.get("/v1/agents/runs/does-not-exist", headers=ALICE).status_code == 404
+
+
+def test_run_history_pages_do_not_overlap(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    for i in range(3):
+        _run(c, {"question": f"lunch {i}?", "amount": "40"})
+    pages = [
+        c.get("/v1/agents/runs", params={"limit": 2, "offset": o}, headers=ALICE).json() for o in (0, 2)
+    ]
+    assert [p["total"] for p in pages] == [3, 3]
+    assert [r["question"] for p in pages for r in p["runs"]] == ["lunch 2?", "lunch 1?", "lunch 0?"]
