@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, Text, create_engine, func, text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, create_engine, func, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -55,6 +55,28 @@ class AgentRegistry(Base):
     risk_tier: Mapped[int] = mapped_column(Integer)
     entitlements: Mapped[str] = mapped_column(String(256), default="")
     status: Mapped[str] = mapped_column(String(20), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GuardrailRule(Base):
+    """A CISO guardrail as data, not code. Seeded from the code defaults, then owned by Compliance: each
+    rule can be enabled or disabled without a deploy, and every change bumps the version and records who
+    made it. The live scanner reads the enabled rows (see guardrail_registry)."""
+
+    __tablename__ = "guardrail_rule"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    stage: Mapped[str] = mapped_column(String(10))  # input | output
+    action: Mapped[str] = mapped_column(String(20))  # block | quarantine
+    patterns: Mapped[str] = mapped_column(Text)  # JSON array of regex strings
+    entities: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array (PII entity names)
+    reason: Mapped[str] = mapped_column(Text)  # what the user is told when this guard fires
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -71,63 +71,86 @@ class GuardrailResult:
     pii_count: int = 0
 
 
+@dataclass
+class Rule:
+    """One guard, independent of where its definition is stored (code default or DB registry). The
+    scanner works on a list of these, so turning a guard off is just leaving its Rule out of the list."""
+
+    key: str
+    name: str
+    stage: str  # input | output
+    action: str  # block | quarantine
+    patterns: list[str]
+    reason: str  # what the user is told when this guard fires
+    entities: list[str] = field(default_factory=list)
+    compiled: list[re.Pattern] = field(default_factory=list, repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.compiled:
+            self.compiled = [re.compile(p, re.IGNORECASE) for p in self.patterns]
+
+    def fires(self, text: str) -> bool:
+        return any(c.search(text) for c in self.compiled)
+
+
+# The code defaults: the vetted rule set the platform ships with and falls back to. The registry seeds
+# the database from these, and the scanner uses them when no rule set is supplied.
+DEFAULT_RULES: list[Rule] = [
+    Rule("injection", "Prompt injection guard", "input", "block", _INJECTION,
+         "prompt-injection pattern detected"),
+    Rule("advice", "Prohibited advice guard", "input", "block", _ADVICE, _ADVICE_REFUSAL),
+    Rule("poison", "Data-poisoning guard", "input", "quarantine", _POISON,
+         "possible data-poisoning marker"),
+    Rule("pii_output", "PII output filter", "output", "block", list(_PII.values()),
+         "raw PII present in model output", sorted(_PII.keys())),
+]
+
+
 def _count_pii(text: str) -> int:
     return sum(len(re.findall(pattern, text)) for pattern in _PII.values())
 
 
-def scan_input(text: str) -> GuardrailResult:
+def scan_input(text: str, rules: list[Rule] | None = None) -> GuardrailResult:
+    rules = DEFAULT_RULES if rules is None else rules
+    inputs = [r for r in rules if r.stage == "input"]
     reasons: list[str] = []
     decision = "allow"
-    low = text.lower()
-    if any(re.search(p, low) for p in _INJECTION):
-        reasons.append("prompt-injection pattern detected")
-        decision = "block"
-    if any(re.search(p, low) for p in _ADVICE):
-        reasons.append(_ADVICE_REFUSAL)
-        decision = "block"
-    if decision == "allow" and any(re.search(p, text, re.IGNORECASE) for p in _POISON):
-        reasons.append("possible data-poisoning marker")
-        decision = "quarantine"
+    # Blocking guards first (injection, prohibited advice), then quarantine (poisoning) only if nothing
+    # has already blocked.
+    for r in inputs:
+        if r.action == "block" and r.fires(text):
+            reasons.append(r.reason)
+            decision = "block"
+    if decision == "allow":
+        for r in inputs:
+            if r.action == "quarantine" and r.fires(text):
+                reasons.append(r.reason)
+                decision = "quarantine"
     return GuardrailResult(decision, reasons, _count_pii(text))
 
 
-def scan_output(text: str) -> GuardrailResult:
+def scan_output(text: str, rules: list[Rule] | None = None) -> GuardrailResult:
+    rules = DEFAULT_RULES if rules is None else rules
     count = _count_pii(text)
-    if count > 0:
-        return GuardrailResult("block", ["raw PII present in model output"], count)
-    return GuardrailResult("allow", [], 0)
+    for r in rules:
+        if r.stage == "output" and r.action == "block" and r.fires(text):
+            return GuardrailResult("block", [r.reason], count)
+    return GuardrailResult("allow", [], count)
 
 
-def catalog() -> list[dict]:
-    """The real guardrail catalog, derived from the rules this module enforces."""
-    return [
-        {
-            "name": "Prompt injection guard",
-            "stage": "input",
-            "action": "block",
-            "rules": len(_INJECTION),
-            "patterns": list(_INJECTION),
-        },
-        {
-            "name": "Prohibited advice guard",
-            "stage": "input",
-            "action": "block",
-            "rules": len(_ADVICE),
-            "patterns": list(_ADVICE),
-        },
-        {
-            "name": "Data-poisoning guard",
-            "stage": "input",
-            "action": "quarantine",
-            "rules": len(_POISON),
-            "patterns": list(_POISON),
-        },
-        {
-            "name": "PII output filter",
-            "stage": "output",
-            "action": "block",
-            "rules": len(_PII),
-            "entities": sorted(_PII.keys()),
-            "patterns": list(_PII.values()),
-        },
-    ]
+def rule_to_catalog(r: Rule) -> dict:
+    return {
+        "key": r.key,
+        "name": r.name,
+        "stage": r.stage,
+        "action": r.action,
+        "rules": len(r.patterns),
+        "entities": list(r.entities),
+        "patterns": list(r.patterns),
+    }
+
+
+def catalog(rules: list[Rule] | None = None) -> list[dict]:
+    """The guardrail catalog, derived from a rule set (the code defaults unless one is supplied)."""
+    rules = DEFAULT_RULES if rules is None else rules
+    return [rule_to_catalog(r) for r in rules]

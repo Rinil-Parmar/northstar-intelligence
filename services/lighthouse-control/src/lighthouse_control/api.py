@@ -17,8 +17,7 @@ from .agent_inventory import list_registered, seed_agents
 from .audit import agent_ids_seen, audit_metrics, list_audit, record_audit
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
-from .guardrails import catalog as guardrail_catalog
-from .guardrails import scan_input, scan_output
+from .guardrail_registry import GuardrailRegistry, seed_guardrails
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient
 from .registry import list_models, seed_defaults
@@ -41,6 +40,12 @@ class KillSwitchRequest(BaseModel):
 
 class GuardrailTestRequest(BaseModel):
     prompt: str
+
+
+class GuardrailToggleRequest(BaseModel):
+    enabled: bool
+    actor: str = ""  # who is making the change; required so the audit log is never anonymous
+    note: str = ""
 
 
 def _estimate_tokens(*parts: str) -> int:
@@ -70,6 +75,8 @@ def create_app(
     killswitch = KillSwitch(redis_client)
     seed_defaults(session_factory)
     seed_agents(session_factory)
+    seed_guardrails(session_factory)
+    guard = GuardrailRegistry(session_factory)
     app = FastAPI(title="Lighthouse Control Plane")
     setup_telemetry(app, "lighthouse-control")
 
@@ -94,7 +101,7 @@ def create_app(
                 detail={"trace_id": trace_id, "reason": "agent kill switch is tripped"},
             )
 
-        gin = scan_input(req.prompt)
+        gin = guard.scan_input(req.prompt)
         if gin.decision in ("block", "quarantine"):
             record_audit(
                 session_factory,
@@ -118,7 +125,7 @@ def create_app(
             },
         )
 
-        gout = scan_output(result["content"])
+        gout = guard.scan_output(result["content"])
         if gout.decision == "block":
             record_audit(
                 session_factory,
@@ -201,13 +208,41 @@ def create_app(
 
     @app.get("/v1/guardrails")
     def guardrails() -> dict:
-        return {"guardrails": guardrail_catalog()}
+        # The live registry: every guard with its enabled state and version, not just the code catalog.
+        return {"guardrails": guard.list_rules()}
 
     @app.post("/v1/guardrails/test")
     def guardrails_test(req: GuardrailTestRequest) -> dict:
-        # Run the real input scanner so an operator can see how a prompt is judged, and why.
-        r = scan_input(req.prompt)
+        # Run the real input scanner (respecting current toggles) so an operator sees how a prompt is
+        # judged, and why.
+        r = guard.scan_input(req.prompt)
         return {"decision": r.decision, "reasons": r.reasons, "pii_count": r.pii_count}
+
+    @app.patch("/v1/guardrails/{key}")
+    def guardrail_toggle(key: str, req: GuardrailToggleRequest) -> dict:
+        # Enable or disable a guard. The web BFF gates this to the Compliance role; here we require a
+        # named actor so the change is always attributable, bump the version, and write it to the
+        # immutable audit log. Turning a control off is itself a governed, recorded event.
+        actor = req.actor.strip()
+        if not actor:
+            raise HTTPException(status_code=400, detail="an actor is required for an audited change")
+        updated = guard.set_enabled(key, req.enabled, actor, req.note.strip() or None)
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"unknown guardrail '{key}'")
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        verb = "enabled" if req.enabled else "disabled"
+        detail = f"guardrail '{key}' {verb} by {actor} (v{updated['version']})"
+        if req.note.strip():
+            detail += f": {req.note.strip()}"
+        record_audit(
+            session_factory,
+            trace_id=trace_id,
+            agent_id="control-plane",
+            policy_decision="policy-change",
+            detail=detail,
+        )
+        logger.info("guardrail %s %s by %s", key, verb, actor)
+        return updated
 
     @app.get("/v1/killswitch/{agent_id}")
     def killswitch_state(agent_id: str) -> dict:
