@@ -73,3 +73,77 @@ def test_catalog_is_empty_before_any_ingest(session_factory, settings, fake_embe
     assert body["datasets"] == []
     assert body["stats"]["documents"] == 0
     assert body["stats"]["quality_score"] is None
+
+
+def test_catalog_paginates_datasets(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
+    for i in range(3):
+        assert client.post(
+            "/ingest",
+            json={
+                "id": f"doc-{i}",
+                "source": "unit-test",
+                "content": f"Policy note number {i} with enough content to chunk.",
+                "created_at": _now(),
+                "entitlements": ["Risk"],
+            },
+        ).status_code == 200
+
+    # No limit: every dataset, and no pagination block (existing callers are unchanged).
+    all_body = client.get("/catalog").json()
+    assert len(all_body["datasets"]) == 3
+    assert "pagination" not in all_body
+
+    page1 = client.get("/catalog", params={"limit": 2, "offset": 0}).json()
+    assert len(page1["datasets"]) == 2
+    assert page1["pagination"] == {"limit": 2, "offset": 0, "total": 3}
+
+    page2 = client.get("/catalog", params={"limit": 2, "offset": 2}).json()
+    assert len(page2["datasets"]) == 1
+    ids1 = {d["doc_id"] for d in page1["datasets"]}
+    ids2 = {d["doc_id"] for d in page2["datasets"]}
+    assert ids1.isdisjoint(ids2)  # pages do not overlap
+
+
+def test_catalog_tag_filter_covers_every_page(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
+    docs = [("old-aml", ["Fraud & AML", "Risk"]), ("risk-1", ["Risk"]), ("risk-2", ["Risk"])]
+    for doc_id, tags in docs:
+        assert client.post(
+            "/ingest",
+            json={
+                "id": doc_id,
+                "source": "unit-test",
+                "content": f"Governed note for {doc_id} with enough content to chunk.",
+                "created_at": _now(),
+                "entitlements": tags,
+            },
+        ).status_code == 200
+
+    newest = client.get("/catalog", params={"limit": 1}).json()
+    assert newest["datasets"][0]["doc_id"] == "risk-2"
+    assert newest["tags"] == ["Fraud & AML", "Risk"]  # tags come from the whole catalog, not the page
+
+    aml = client.get("/catalog", params={"limit": 1, "tag": "Fraud & AML"}).json()
+    assert [d["doc_id"] for d in aml["datasets"]] == ["old-aml"]
+    assert aml["pagination"]["total"] == 1
+    assert client.get("/catalog", params={"limit": 1, "tag": "AML"}).json()["datasets"] == []  # whole tags only
+
+
+def test_audit_endpoint_returns_a_paged_envelope(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
+    for i in range(3):
+        client.post(
+            "/ingest",
+            json={
+                "id": f"aud-{i}",
+                "source": "unit-test",
+                "content": f"Auditable ingest number {i}.",
+                "created_at": _now(),
+                "entitlements": ["Risk"],
+            },
+        )
+    body = client.get("/audit", params={"limit": 2, "offset": 0}).json()
+    assert set(body) >= {"entries", "total", "limit", "offset"}
+    assert body["total"] >= 3
+    assert len(body["entries"]) == 2

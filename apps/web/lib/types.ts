@@ -207,6 +207,8 @@ export interface CatalogStats {
 export interface CatalogResponse {
   datasets: Dataset[];
   stats: CatalogStats;
+  tags?: string[];
+  pagination?: { limit: number; offset: number; total: number };
 }
 
 // Observability Trace Explorer (T-017). Audit rows merged across pillars by trace_id.

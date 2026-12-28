@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
+import { PAGE_SIZE, Pager } from "@/components/Pager";
 import { useToast } from "@/components/Toast";
-import type { AgentInfo, AgentRunResponse, StoredRun } from "@/lib/types";
+import type { AgentInfo, AgentRunHistory, AgentRunResponse, StoredRun } from "@/lib/types";
 
 type Field = {
   label: string;
@@ -101,21 +102,29 @@ export function KnowledgeAgents() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [runs, setRuns] = useState<StoredRun[]>([]);
-
-  async function loadRuns() {
-    try {
-      const r = await fetch("/api/agents/runs", { cache: "no-store" });
-      if (!r.ok) return;
-      const data = await r.json();
-      setRuns(Array.isArray(data?.runs) ? (data.runs as StoredRun[]) : []);
-    } catch {
-      /* history is best-effort; a live run still works without it */
-    }
-  }
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [runsPage, setRunsPage] = useState(1);
+  const [runsRefresh, setRunsRefresh] = useState(0);
 
   useEffect(() => {
-    void loadRuns();
-  }, []);
+    let alive = true;
+    (async () => {
+      try {
+        const offset = (runsPage - 1) * PAGE_SIZE;
+        const r = await fetch(`/api/agents/runs?limit=${PAGE_SIZE}&offset=${offset}`, { cache: "no-store" });
+        if (!r.ok) return;
+        const data = (await r.json()) as AgentRunHistory;
+        if (!alive) return;
+        setRuns(data.runs ?? []);
+        setRunsTotal(data.total ?? 0);
+      } catch {
+        /* history is best-effort; a live run still works without it */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [runsPage, runsRefresh]);
 
   useEffect(() => {
     let alive = true;
@@ -184,7 +193,8 @@ export function KnowledgeAgents() {
       } else {
         const res = data as AgentRunResponse;
         setResult(res);
-        void loadRuns();
+        setRunsPage(1); // the new run sorts first
+        setRunsRefresh((n) => n + 1);
         if (res.status === "awaiting_human") toast("info", "Agent paused for human review.");
         else toast("success", "Agent run complete.");
       }
@@ -213,7 +223,7 @@ export function KnowledgeAgents() {
         toast("error", err.reasons?.[0] ?? "Could not submit the decision.");
       } else {
         setResult(data as AgentRunResponse);
-        void loadRuns();
+        setRunsRefresh((n) => n + 1);
         toast("success", `Decision submitted: ${action}.`);
       }
     } catch {
@@ -327,7 +337,7 @@ export function KnowledgeAgents() {
           <div className="flex flex-col gap-2 border-t border-slate-200 pt-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">Recent runs</h3>
-              <span className="text-[10px] text-slate-400">{runs.length}</span>
+              <span className="text-[10px] text-slate-400">{runsTotal}</span>
             </div>
             <ul className="flex flex-col gap-1.5">
               {runs.map((rn) => {
@@ -360,6 +370,7 @@ export function KnowledgeAgents() {
                 );
               })}
             </ul>
+            <Pager label="Recent runs" page={runsPage} total={runsTotal} onPage={setRunsPage} />
           </div>
         )}
       </aside>

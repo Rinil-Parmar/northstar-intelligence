@@ -546,3 +546,24 @@ entries. Each agent reads the latest 2 entries at session startup.
   since #36 merged before its closeout commit).
 - Verified: 2026-12-28 (PR #36)
 - Next recommended task: a learned reranker on hybrid, or T-020 Phase 2.
+
+## T-033 - Knowledge Agent run persistence (Navigator + web)
+- Agent: claude
+- Branch: `feat/T-033-agent-runs` (PR #37, merged)
+- What changed: a `nav_agent_run` table and owner-scoped store; run and resume save the run and the HITL
+  decision; `GET /v1/agents/runs` and `/v1/agents/runs/{id}`; a "Recent runs" panel in the web app.
+- Verified: navigator pytest, web tsc, CI 4/4 green. Merged by me.
+- Known gaps, found after merge: `/resume` does not check who owns the thread, so another user who has the
+  thread_id can approve a run and the stored record stays awaiting_human. The paused graph lives in memory
+  (MemorySaver), so approving after a Navigator restart marks the run completed with no decision stored.
+- Next recommended task: fix both gaps (owner check before resume, Postgres-backed checkpointer).
+
+## T-034 - Pagination for the growing lists (Lighthouse + Harbour + Navigator + web)
+- Agent: claude
+- Branch: `feat/T-034-pagination` (PR #38)
+- What changed: limit/offset and totals on both audit logs, the catalog and the agent-run history. A shared
+  `Pager` shows 10 rows a page with Prev, page numbers and Next. The "Stopped only" and catalog tag filters
+  moved to the server, so they cover the whole list and not only the page on screen.
+- Verified: harbour 44, lighthouse 80, navigator 25 passed; ruff and tsc clean; all three lists clicked
+  through in a browser against seeded data on a throwaway stack.
+- Next recommended task: the two T-033 resume gaps above.

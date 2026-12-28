@@ -3,6 +3,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { DocumentModal } from "@/components/DocumentModal";
+import { PAGE_SIZE, Pager } from "@/components/Pager";
 import { useToast } from "@/components/Toast";
 import { ENTITLEMENTS } from "@/lib/entitlements";
 import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
@@ -84,20 +85,36 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
   const [filter, setFilter] = useState("All");
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const [searchedQuery, setSearchedQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [refresh, setRefresh] = useState(0);
   const { toast } = useToast();
 
-  const loadCatalog = useCallback(async () => {
-    try {
-      const r = await fetch("/api/catalog", { cache: "no-store" });
-      if (r.ok) setCatalog((await r.json()) as CatalogResponse);
-    } catch {
-      /* leave catalog as-is: the UI shows an offline fallback */
-    }
-  }, []);
-
+  // One page of the catalog. The tag filter runs on the server, so it covers every dataset and not just
+  // the rows on screen. A superseded response is dropped, so fast clicks cannot show a stale page.
   useEffect(() => {
-    loadCatalog();
-  }, [loadCatalog]);
+    let alive = true;
+    const qs = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String((page - 1) * PAGE_SIZE) });
+    if (filter !== "All") qs.set("tag", filter);
+    (async () => {
+      try {
+        const r = await fetch(`/api/catalog?${qs}`, { cache: "no-store" });
+        const body = r.ok ? ((await r.json()) as CatalogResponse) : null;
+        if (alive && body) setCatalog(body);
+      } catch {
+        /* leave catalog as-is: the UI shows an offline fallback */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [page, filter, refresh]);
+
+  // A new document sorts first, so go back to page 1 to show it.
+  const showNewest = useCallback(() => {
+    setFilter("All");
+    setPage(1);
+    setRefresh((n) => n + 1);
+  }, []);
 
   async function search() {
     const q = query.trim();
@@ -131,9 +148,8 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
 
   const stats = catalog?.stats ?? null;
   const datasets: Dataset[] = catalog?.datasets ?? [];
-  const presentTags = Array.from(new Set(datasets.flatMap((d) => d.entitlements))).sort();
-  const filterOptions = ["All", ...presentTags];
-  const shownDatasets = filter === "All" ? datasets : datasets.filter((d) => d.entitlements.includes(filter));
+  const total = catalog?.pagination?.total ?? datasets.length;
+  const filterOptions = ["All", ...(catalog?.tags ?? [])];
   const topScore = result && result.hits.length > 0 ? Math.max(...result.hits.map((h) => h.score)) || 1 : 1;
   const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "-" : String(n));
 
@@ -198,7 +214,10 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         {filterOptions.map((f) => (
           <button
             key={f}
-            onClick={() => setFilter(f)}
+            onClick={() => {
+              setFilter(f);
+              setPage(1);
+            }}
             aria-pressed={filter === f}
             className={`rounded px-3 py-1.5 text-[11px] font-medium ${
               filter === f ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -210,7 +229,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         <div className="flex-1" />
         <span className="text-[11px] text-slate-400">
           {catalog
-            ? `${shownDatasets.length} dataset${shownDatasets.length === 1 ? "" : "s"}${filter === "All" ? "" : ` · ${filter}`}`
+            ? `${total} dataset${total === 1 ? "" : "s"}${filter === "All" ? "" : ` · ${filter}`}`
             : "catalog offline"}
         </span>
       </div>
@@ -285,7 +304,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             </tr>
           </thead>
           <tbody>
-            {shownDatasets.map((d) => (
+            {datasets.map((d) => (
               <tr key={d.doc_id} className="hover:bg-slate-50">
                 <td className="border-b border-slate-100 p-3.5">
                   <button
@@ -316,12 +335,12 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
                 <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-500">{fmtDate(d.created_at)}</td>
               </tr>
             ))}
-            {shownDatasets.length === 0 && (
+            {datasets.length === 0 && (
               <tr>
                 <td colSpan={5} className="border-b border-slate-100 p-8 text-center text-[13px] text-slate-400">
                   {!catalog
                     ? "Catalog unavailable. Is the Harbour service running?"
-                    : datasets.length === 0
+                    : filter === "All"
                       ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."
                       : `No datasets tagged "${filter}".`}
                 </td>
@@ -329,6 +348,8 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             )}
           </tbody>
         </table>
+
+        <Pager label="Catalog" page={page} total={total} onPage={setPage} />
 
         {/* Lineage (illustrative) */}
         <div className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
@@ -365,7 +386,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         </div>
       </div>
 
-      {ingestOpen && <IngestModal onClose={() => setIngestOpen(false)} onIngested={loadCatalog} />}
+      {ingestOpen && <IngestModal onClose={() => setIngestOpen(false)} onIngested={showNewest} />}
       {openDoc && <DocumentModal docId={openDoc} onClose={() => setOpenDoc(null)} />}
     </div>
   );

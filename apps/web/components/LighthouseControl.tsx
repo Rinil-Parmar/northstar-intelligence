@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Modal } from "@/components/Modal";
+import { PAGE_SIZE, Pager } from "@/components/Pager";
 import { useToast } from "@/components/Toast";
 import type {
   AgentRegistryEntry,
@@ -125,6 +126,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const router = useRouter();
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditPage, setAuditPage] = useState(1);
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [guardrails, setGuardrails] = useState<GuardrailInfo[] | null>(null);
   const [inventory, setInventory] = useState<AgentRegistryResponse | null>(null);
@@ -216,16 +219,14 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [reg, aud, met, gr, inv] = await Promise.all([
+      const [reg, met, gr, inv] = await Promise.all([
         getJson<{ models: ModelInfo[] }>("/api/registry"),
-        getJson<{ entries: AuditEntry[] }>("/api/audit"),
         getJson<MetricsResponse>("/api/metrics"),
         getJson<{ guardrails: GuardrailInfo[] }>("/api/guardrails"),
         getJson<AgentRegistryResponse>("/api/agent-registry"),
       ]);
       if (!alive) return;
       setModels(reg?.models ?? []);
-      setAudit(aud?.entries ?? null);
       setMetrics(met);
       setGuardrails(gr?.guardrails ?? null);
       setInventory(inv);
@@ -239,6 +240,25 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const loadKs = useCallback(async (id: string) => {
     setKs(await getJson<KillSwitchState>(`/api/killswitch/${encodeURIComponent(id)}`));
   }, []);
+
+  // One page of the Activity Log. The filter runs on the server, so it covers the whole log and not
+  // just the rows on screen. A superseded response is dropped, so fast clicks cannot show a stale page.
+  useEffect(() => {
+    let alive = true;
+    const qs = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      offset: String((auditPage - 1) * PAGE_SIZE),
+      stopped: String(auditFilter === "stopped"),
+    });
+    getJson<{ entries: AuditEntry[]; total: number }>(`/api/audit?${qs}`).then((body) => {
+      if (!alive) return;
+      setAudit(body?.entries ?? null);
+      setAuditTotal(body?.total ?? 0);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [auditPage, auditFilter]);
 
   useEffect(() => {
     loadKs(agentId);
@@ -305,11 +325,6 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
     const mixed = new Set(metrics.by_model.map((m) => rate(m.model_id))).size > 1;
     return { cheaperShare, mixed };
   }, [metrics]);
-
-  const shownAudit = useMemo(() => {
-    if (!audit) return null;
-    return auditFilter === "stopped" ? audit.filter((a) => a.policy_decision !== "allow") : audit;
-  }, [audit, auditFilter]);
 
   const stoppedCount = metrics
     ? (metrics.by_decision.block ?? 0) + (metrics.by_decision.quarantine ?? 0) + (metrics.by_decision.halt ?? 0)
@@ -802,7 +817,10 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 {(["all", "stopped"] as const).map((f) => (
                   <button
                     key={f}
-                    onClick={() => setAuditFilter(f)}
+                    onClick={() => {
+                      setAuditFilter(f);
+                      setAuditPage(1);
+                    }}
                     aria-pressed={auditFilter === f}
                     className={`rounded px-2.5 py-1 ${auditFilter === f ? "bg-slate-800 text-white" : "text-slate-500 hover:text-slate-700"}`}
                   >
@@ -810,11 +828,11 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   </button>
                 ))}
               </div>
-              <LivePill live={Boolean(audit && audit.length > 0)} />
+              <LivePill live={audit !== null} />
             </div>
           </div>
 
-          {shownAudit && shownAudit.length > 0 ? (
+          {audit && audit.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-separate border-spacing-0 text-xs">
                 <thead>
@@ -827,7 +845,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {shownAudit.map((a, i) => {
+                  {audit.map((a, i) => {
                     const d = DECISION_BY_KEY[a.policy_decision];
                     return (
                       <tr key={`${a.trace_id}-${i}`} className="hover:bg-slate-50">
@@ -864,6 +882,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   : "No control-plane activity yet. Run an agent or an ask to populate the log."}
             </div>
           )}
+          <Pager label="Activity log" page={auditPage} total={auditTotal} onPage={setAuditPage} />
         </Card>
       </div>
 

@@ -109,9 +109,9 @@ def create_app(
             ) from e
 
     @app.get("/v1/agents/runs")
-    def list_agent_runs(x_ns_user: str = Header(...), limit: int = 50) -> dict:
+    def list_agent_runs(x_ns_user: str = Header(...), limit: int = 50, offset: int = 0) -> dict:
         return {
-            "runs": agent_store.list_runs(session_factory, x_ns_user, limit),
+            "runs": agent_store.list_runs(session_factory, x_ns_user, limit, offset),
             "total": agent_store.count_runs(session_factory, x_ns_user),
         }
 

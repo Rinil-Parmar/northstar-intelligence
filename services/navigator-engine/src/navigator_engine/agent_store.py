@@ -105,7 +105,9 @@ def record_decision(
         return _run(row)
 
 
-def list_runs(sf: sessionmaker, owner: str, limit: int = 50) -> list[dict[str, Any]]:
+def list_runs(
+    sf: sessionmaker, owner: str, limit: int = 50, offset: int = 0
+) -> list[dict[str, Any]]:
     limit = min(max(limit, 1), 200)
     with sf() as s:
         rows = (
@@ -113,6 +115,7 @@ def list_runs(sf: sessionmaker, owner: str, limit: int = 50) -> list[dict[str, A
                 select(AgentRun)
                 .where(AgentRun.owner == owner)
                 .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+                .offset(max(offset, 0))
                 .limit(limit)
             )
             .scalars()
