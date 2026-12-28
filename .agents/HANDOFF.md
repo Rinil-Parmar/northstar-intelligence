@@ -530,3 +530,19 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-28 (PR #35)
 - Next recommended task: T-031 Phase 2 (keyword/vector/hybrid ablation to isolate the embedding
   contribution; larger corpus; CI with a spun-up Harbour), or T-020 Phase 2.
+
+## T-032 - Retrieval-mode ablation (Harbour + evals)
+- Agent: claude
+- Branch: `feat/T-032-retrieval-ablation` (PR #36, merged)
+- What changed: Harbour `search()` gained a `mode` of keyword | vector | hybrid (default hybrid, so every
+  caller is unchanged); keyword is ts_rank only, vector is pgvector cosine only, hybrid is the shipped
+  RRF fusion. `/search` carries and validates `mode` (422 on unknown). evals `ablation.py` runs all three
+  modes and prints recall@k and MRR with an embedding lift; `tests/test_ablation.py` asserts the
+  invariant (hybrid no worse than the best single mode) and skips when Harbour is unreachable.
+- Result (seed set, offline embeddings): keyword recall@5 0.39, vector 1.00, hybrid 1.00; embedding lift
+  +0.56 MRR. Keyword is weak because Postgres plainto_tsquery ANDs every query term.
+- Verified: harbour pytest 41 passed (new mode cases); evals ablation+retrieval 6 passed on a throwaway
+  Harbour; ruff clean; CI 4/4 green. Verified and merged by Rinil (closeout folded into the next branch
+  since #36 merged before its closeout commit).
+- Verified: 2026-12-28 (PR #36)
+- Next recommended task: a learned reranker on hybrid, or T-020 Phase 2.

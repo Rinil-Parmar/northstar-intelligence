@@ -26,7 +26,7 @@ def session_factory(settings: Settings):
     factory = make_session_factory(engine)
     yield factory
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE nav_notebook, nav_notebook_message"))
+        conn.execute(text("TRUNCATE nav_notebook, nav_notebook_message, nav_agent_run"))
     engine.dispose()
 
 
