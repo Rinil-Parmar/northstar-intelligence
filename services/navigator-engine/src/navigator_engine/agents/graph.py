@@ -34,6 +34,7 @@ class AgentState(TypedDict, total=False):
     model_id: str | None
     grounded: bool
     flagged: bool
+    review_reason: str | None
     decision: dict[str, Any]
     trace_id: str
     status: str
@@ -52,7 +53,8 @@ def build_graph(
     """
 
     def assess(state: AgentState) -> dict[str, Any]:
-        question = state.get("question") or cfg.description
+        inputs = state.get("inputs", {})
+        question = f"{state.get('question') or cfg.description} {cfg.facts(inputs)}".strip()
         roles = state.get("roles") or list(cfg.roles)
         req = AskRequest(question=question, roles=roles, agent_id=state.get("agent_id", "knowledge-agent"))
         resp = run_ask(req, retrieval, inference, task_type=cfg.assessment_task)
@@ -67,6 +69,7 @@ def build_graph(
                 "flagged": False,
                 "trace_id": resp.trace_id,
             }
+        reason = cfg.review_reason(inputs, resp.answer)
         return {
             "status": "assessed",
             "assessment": resp.answer,
@@ -74,13 +77,15 @@ def build_graph(
             "grounded": True,
             "model_id": resp.model_id,
             "trace_id": resp.trace_id,
-            "flagged": cfg.needs_human(state.get("inputs", {}), resp.answer),
+            "flagged": reason is not None,
+            "review_reason": reason,
         }
 
     def human_review(state: AgentState) -> dict[str, Any]:
         decision = interrupt(
             {
                 "agent": cfg.key,
+                "reason": state.get("review_reason"),
                 "prompt": cfg.review_prompt,
                 "assessment": state.get("assessment", ""),
                 "inputs": state.get("inputs", {}),
