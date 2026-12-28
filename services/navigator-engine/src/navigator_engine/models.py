@@ -6,7 +6,7 @@ Lighthouse call the agents make still goes through the shared contracts in `nort
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from northstar_contracts import Citation
 from pydantic import BaseModel, Field
@@ -26,7 +26,7 @@ class AgentRunRequest(BaseModel):
 
 
 class HumanDecision(BaseModel):
-    action: str = Field(description="approve | reject | override")
+    action: Literal["approve", "reject", "override"]
     note: str = ""
 
 

@@ -567,3 +567,15 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: harbour 44, lighthouse 80, navigator 25 passed; ruff and tsc clean; all three lists clicked
   through in a browser against seeded data on a throwaway stack.
 - Next recommended task: the two T-033 resume gaps above.
+
+## T-035 - Agent approval integrity (Navigator)
+- Agent: claude
+- Branch: `fix/T-035-agent-resume` (PR #39)
+- What changed: resume checks owner, agent and status before the graph moves, and locks the row until the
+  decision is stored (404 for another user's run, 409 once decided). Paused graphs are checkpointed in
+  Postgres (`checkpoints.py`), so a run can be decided after a restart. Unknown actions are a 422.
+- Verified: navigator 32 passed, evals governance 74 passed, ruff clean, CI 4/4 green; paused a run on a real
+  server, killed it, restarted and approved. Confirmed by me on 2026-12-28.
+- Note: runs paused before this change have no saved state and must be started again.
+- Next recommended task: separation of duties, so the person who starts a run is not the one who approves it.
+  Needs my decision on which roles can approve which agents.

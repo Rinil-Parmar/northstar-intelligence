@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from . import agent_store, store
 from .agents.registry import AGENTS
 from .agents.service import AgentService
+from .checkpoints import make_checkpointer
 from .clients import HarbourClient, InferenceGateway, LighthouseClient, LighthouseError, RetrievalClient
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
@@ -50,7 +51,7 @@ def create_app(
         engine = make_engine(settings.database_url)
         init_db(engine)
         session_factory = make_session_factory(engine)
-    agents = AgentService(retrieval, inference, AGENTS)
+    agents = AgentService(retrieval, inference, AGENTS, make_checkpointer(session_factory))
 
     app = FastAPI(title="Navigator Engine")
     setup_telemetry(app, "navigator-engine")
@@ -99,10 +100,19 @@ def create_app(
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
         try:
-            resp = agents.resume(key, req.thread_id, req.decision)
-            agent_store.record_decision(session_factory, x_ns_user, req.thread_id, resp, x_ns_user)
+            resp = agent_store.decide(
+                session_factory,
+                x_ns_user,
+                key,
+                req.thread_id,
+                lambda: agents.resume(key, req.thread_id, req.decision),
+            )
             logger.info("agent resume: key=%s status=%s action=%s", key, resp.status, req.decision.action)
             return resp
+        except agent_store.RunNotFound as e:
+            raise HTTPException(status_code=404, detail={"reasons": [str(e)]}) from e
+        except agent_store.RunNotPending as e:
+            raise HTTPException(status_code=409, detail={"reasons": [str(e)]}) from e
         except LighthouseError as e:
             raise HTTPException(
                 status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}

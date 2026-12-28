@@ -27,6 +27,9 @@ def session_factory(settings: Settings):
     yield factory
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE nav_notebook, nav_notebook_message, nav_agent_run"))
+        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+            if conn.scalar(text("SELECT to_regclass(:t)"), {"t": table}):  # created by create_app
+                conn.execute(text(f"TRUNCATE {table}"))
     engine.dispose()
 
 

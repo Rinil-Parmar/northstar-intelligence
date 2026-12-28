@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from northstar_contracts import AskRequest
@@ -39,11 +39,16 @@ class AgentState(TypedDict, total=False):
     status: str
 
 
-def build_graph(cfg: AgentConfig, retrieval: RetrievalClient, inference: InferenceGateway):
-    """Compile the governed graph for one agent config, with an in-memory checkpointer.
+def build_graph(
+    cfg: AgentConfig,
+    retrieval: RetrievalClient,
+    inference: InferenceGateway,
+    checkpointer: BaseCheckpointSaver,
+):
+    """Compile the governed graph for one agent config.
 
-    A production deployment would swap MemorySaver for a Postgres-backed checkpointer so a paused run
-    survives a restart and is visible across workers.
+    The checkpointer holds the paused state. The service passes a Postgres one (see checkpoints.py);
+    unit tests can pass an in-memory one.
     """
 
     def assess(state: AgentState) -> dict[str, Any]:
@@ -109,4 +114,4 @@ def build_graph(cfg: AgentConfig, retrieval: RetrievalClient, inference: Inferen
     )
     graph.add_edge("human_review", "finalize")
     graph.add_edge("finalize", END)
-    return graph.compile(checkpointer=MemorySaver())
+    return graph.compile(checkpointer=checkpointer)
