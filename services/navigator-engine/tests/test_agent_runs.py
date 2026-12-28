@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from _fakes import FakeInference, FakeRetrieval
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from navigator_engine.api import create_app
+from navigator_engine.db import AgentRun
 
 ALICE = {"X-NS-User": "alice@northstar.test"}
 BOB = {"X-NS-User": "bob@northstar.test"}
@@ -98,3 +100,84 @@ def test_run_history_pages_do_not_overlap(session_factory, sample_hits, ok_respo
     ]
     assert [p["total"] for p in pages] == [3, 3]
     assert [r["question"] for p in pages for r in p["runs"]] == ["lunch 2?", "lunch 1?", "lunch 0?"]
+
+
+def _pause(c) -> str:
+    paused = _run(c, {"question": "Expense a 5000 dollar dinner?", "amount": "5000"}).json()
+    assert paused["status"] == "awaiting_human"
+    return paused["thread_id"]
+
+
+def _resume(c, thread_id, action="approve", headers=ALICE, key="policy-expense"):
+    return c.post(
+        f"/v1/agents/{key}/resume",
+        json={"thread_id": thread_id, "decision": {"action": action, "note": "checked"}},
+        headers=headers,
+    )
+
+
+def _stored(c) -> dict:
+    return c.get("/v1/agents/runs", headers=ALICE).json()["runs"][0]
+
+
+def test_another_user_cannot_decide_a_run(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    thread_id = _pause(c)
+    assert _resume(c, thread_id, headers=BOB).status_code == 404
+    assert _stored(c)["status"] == "awaiting_human"
+
+    # The refused attempt did not touch the paused graph: the owner can still decide.
+    assert _resume(c, thread_id, action="reject").status_code == 200
+    assert _stored(c)["decision"] == {"action": "reject", "note": "checked"}
+
+
+def test_a_paused_run_survives_a_restart(session_factory, sample_hits, ok_response):
+    thread_id = _pause(_client(session_factory, sample_hits, ok_response))
+
+    restarted = _client(session_factory, sample_hits, ok_response)
+    done = _resume(restarted, thread_id)
+    assert done.status_code == 200, done.text
+    assert done.json()["decision"] == {"action": "approve", "note": "checked"}
+    row = _stored(restarted)
+    assert (row["status"], row["decided_by"]) == ("completed", "alice@northstar.test")
+    assert row["decision"] == {"action": "approve", "note": "checked"}
+
+
+def test_a_decision_is_final(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    thread_id = _pause(c)
+    assert _resume(c, thread_id, action="reject").status_code == 200
+    assert _resume(c, thread_id, action="approve").status_code == 409
+    assert _stored(c)["decision"]["action"] == "reject"
+
+
+def test_a_run_with_no_paused_state_is_never_marked_decided(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    thread_id = _pause(c)
+    with session_factory() as s:  # a run paused before state was durable has a row but no checkpoint
+        s.execute(update(AgentRun).where(AgentRun.thread_id == thread_id).values(thread_id="lost"))
+        s.commit()
+    assert _resume(c, "lost").status_code == 409
+    row = _stored(c)
+    assert (row["status"], row["decision"]) == ("awaiting_human", None)
+
+
+def test_a_decision_the_first_attempt_failed_to_record_is_recovered(
+    session_factory, sample_hits, ok_response
+):
+    c = _client(session_factory, sample_hits, ok_response)
+    thread_id = _pause(c)
+    assert _resume(c, thread_id, action="reject").status_code == 200
+    with session_factory() as s:  # the graph finished, but the row was never updated
+        s.execute(update(AgentRun).values(status="awaiting_human", decision=None, decided_by=None))
+        s.commit()
+    assert _resume(c, thread_id, action="approve").status_code == 200
+    assert _stored(c)["decision"]["action"] == "reject"  # the decision the graph acted on wins
+
+
+def test_resume_rejects_an_unknown_action_or_the_wrong_agent(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    thread_id = _pause(c)
+    assert _resume(c, thread_id, action="rejcet").status_code == 422
+    assert _resume(c, thread_id, key="credit-risk").status_code == 404
+    assert _stored(c)["status"] == "awaiting_human"

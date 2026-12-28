@@ -7,6 +7,7 @@ rejects it at the HITL gate, so the record carries both the agent's output and t
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +15,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import AgentRun
+from .models import AgentRunResponse
+
+
+class RunNotFound(Exception):
+    """No such run for this owner. Also raised for another user's run, so its existence stays private."""
+
+
+class RunNotPending(Exception):
+    """The run exists but is not waiting for a decision."""
 
 
 def _citations(resp: Any) -> list[dict[str, Any]]:
@@ -78,31 +88,39 @@ def save_run(sf: sessionmaker, owner: str, question: str, resp: Any) -> dict[str
         return _run(row)
 
 
-def record_decision(
-    sf: sessionmaker, owner: str, thread_id: str, resp: Any, decided_by: str
-) -> dict[str, Any] | None:
-    """Update the run in place after a human approves or rejects it. Owner-scoped; None if not found."""
+def decide(
+    sf: sessionmaker,
+    owner: str,
+    agent_key: str,
+    thread_id: str,
+    resume: Callable[[], AgentRunResponse],
+) -> AgentRunResponse:
+    """Resume the owner's pending run and record the decision on it.
+
+    Ownership and status are checked before the graph moves. The row stays locked until the decision is
+    stored, so two decisions on one run cannot both go through.
+    """
     with sf() as s:
         row = s.scalar(
-            select(AgentRun).where(AgentRun.owner == owner, AgentRun.thread_id == thread_id)
+            select(AgentRun)
+            .where(
+                AgentRun.owner == owner, AgentRun.agent_key == agent_key, AgentRun.thread_id == thread_id
+            )
+            .with_for_update()
         )
         if row is None:
-            return None
+            raise RunNotFound("run not found")
+        if row.status != "awaiting_human":
+            raise RunNotPending("this run has already been decided")
+        resp = resume()
         row.status = resp.status
-        row.answer = getattr(resp, "answer", None) or row.answer
-        row.assessment = getattr(resp, "assessment", None) or row.assessment
-        row.grounded = bool(getattr(resp, "grounded", row.grounded))
-        row.flagged = bool(getattr(resp, "flagged", row.flagged))
-        citations = _citations(resp)
-        if citations:
-            row.citations = citations
+        row.answer = resp.answer
         row.decision = _decision(resp)
-        row.decided_by = decided_by
+        row.decided_by = owner
         row.review = None  # the gate is resolved; the pending review no longer applies
         row.updated_at = datetime.now(UTC)
         s.commit()
-        s.refresh(row)
-        return _run(row)
+        return resp
 
 
 def list_runs(

@@ -8,6 +8,7 @@ resume, and a kill switch halting the run.
 from __future__ import annotations
 
 import pytest
+from langgraph.checkpoint.memory import MemorySaver
 from northstar_contracts import InferenceResponse, SearchHit, SearchResponse
 
 from navigator_engine.agents.registry import AGENTS
@@ -52,7 +53,7 @@ _POLICY_HIT = [
 
 
 def _service(hits: list[SearchHit], inference) -> AgentService:
-    return AgentService(FakeRetrieval(hits), inference, AGENTS)
+    return AgentService(FakeRetrieval(hits), inference, AGENTS, MemorySaver())
 
 
 def test_lists_both_agents():
