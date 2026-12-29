@@ -21,9 +21,10 @@ interface Workspace {
   live: LiveAnswer | null;
   sending: boolean;
   stopping: boolean;
+  details: boolean | null; // the side panel: null until the reader opens or closes it
 }
 
-export const useWorkspace = create<Workspace>(() => ({ activeId: null, live: null, sending: false, stopping: false }));
+export const useWorkspace = create<Workspace>(() => ({ activeId: null, live: null, sending: false, stopping: false, details: null }));
 
 let request: AbortController | null = null;
 
@@ -42,8 +43,11 @@ async function showStopped(qc: QueryClient, nbId: string) {
   update({ error: "Stopped before an answer was saved." });
 }
 
-/** Ask a question and follow the answer to the end. True when an answer, or the reason for none, was saved. */
-export async function ask(qc: QueryClient, nbId: string, question: string): Promise<boolean> {
+const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+
+/** Ask a question and follow the answer to the end. True when an answer, or the reason for none, was saved.
+ *  `everywhere` looks past the notebook's chosen documents, for this question only. */
+export async function ask(qc: QueryClient, nbId: string, question: string, everywhere = false): Promise<boolean> {
   const ctrl = new AbortController();
   request = ctrl;
   useWorkspace.setState({
@@ -55,7 +59,7 @@ export async function ask(qc: QueryClient, nbId: string, question: string): Prom
     const r = await fetch(`/api/notebooks/${encodeURIComponent(nbId)}/ask`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, everywhere }),
       signal: ctrl.signal,
     });
     if (!r.ok || !r.body) {
@@ -70,7 +74,7 @@ export async function ask(qc: QueryClient, nbId: string, question: string): Prom
       if (e.type === "delta") update({ text: (text += e.text) });
       else if (e.type === "done") savedId = e.message.id;
       else if (e.step === "searching") update({ progress: "Searching your documents..." });
-      else update({ progress: `Reading ${e.passages} ${e.passages === 1 ? "passage" : "passages"}...` });
+      else update({ progress: `Reading ${count(e.passages, "passage")} from ${count(e.documents, "document")}...` });
     }
     if (!savedId) {
       update({ error: "The connection dropped before the answer was finished." });

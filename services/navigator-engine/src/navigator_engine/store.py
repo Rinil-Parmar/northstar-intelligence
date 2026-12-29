@@ -20,6 +20,7 @@ def _summary(nb: Notebook, message_count: int) -> dict[str, Any]:
         "id": nb.id,
         "title": nb.title,
         "owner": nb.owner,
+        "doc_ids": nb.doc_ids,
         "message_count": message_count,
         "created_at": nb.created_at.isoformat() if nb.created_at else None,
         "updated_at": nb.updated_at.isoformat() if nb.updated_at else None,
@@ -34,15 +35,19 @@ def _message(m: NotebookMessage) -> dict[str, Any]:
         "trace_id": m.trace_id,
         "model_id": m.model_id,
         "grounded": m.grounded,
+        "partial": m.partial,
         "citations": m.citations or [],
+        "scope": m.scope,
         "status": m.status,
         "created_at": m.created_at.isoformat() if m.created_at else None,
     }
 
 
-def create_notebook(sf: sessionmaker, owner: str, title: str) -> dict[str, Any]:
+def create_notebook(
+    sf: sessionmaker, owner: str, title: str, doc_ids: list[str] | None = None
+) -> dict[str, Any]:
     with sf() as s:
-        nb = Notebook(owner=owner, title=(title or "Untitled notebook").strip()[:200])
+        nb = Notebook(owner=owner, title=(title or "Untitled notebook").strip()[:200], doc_ids=doc_ids)
         s.add(nb)
         s.commit()
         s.refresh(nb)
@@ -90,14 +95,19 @@ def get_notebook(sf: sessionmaker, owner: str, nb_id: str) -> dict[str, Any] | N
         return out
 
 
-def rename_notebook(sf: sessionmaker, owner: str, nb_id: str, title: str) -> dict[str, Any] | None:
+def update_notebook(
+    sf: sessionmaker, owner: str, nb_id: str, changes: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Change the title, the chosen documents, or both. A blank title is ignored."""
     with sf() as s:
         nb = s.get(Notebook, nb_id)
         if nb is None or nb.owner != owner:
             return None
-        new_title = (title or "").strip()
-        if new_title:
-            nb.title = new_title[:200]
+        title = (changes.get("title") or "").strip()
+        if title:
+            nb.title = title[:200]
+        if "doc_ids" in changes:
+            nb.doc_ids = changes["doc_ids"]
         s.commit()
         count = s.scalar(
             select(func.count()).where(NotebookMessage.notebook_id == nb_id)
@@ -132,7 +142,9 @@ def add_message(
     trace_id: str | None = None,
     model_id: str | None = None,
     grounded: bool = False,
+    partial: bool = False,
     citations: list[dict[str, Any]] | None = None,
+    scope: dict[str, Any] | None = None,
     status: str = "answered",
 ) -> dict[str, Any]:
     with sf() as s:
@@ -152,7 +164,9 @@ def add_message(
             trace_id=trace_id,
             model_id=model_id,
             grounded=grounded,
+            partial=partial,
             citations=citations or [],
+            scope=scope,
             status=status,
         )
         s.add(m)

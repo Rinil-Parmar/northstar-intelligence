@@ -1,0 +1,156 @@
+# Whole-answer eval (T-043): documents longer than one passage, and questions whose answer is spread over
+# them. Everything here is made up.
+#
+# Each case is one notebook. `docs` is what the notebook is limited to (left out: every document). A turn
+# lists what a complete answer must contain, with "a|b" for either wording, and how it should be marked:
+# grounded, partial or none.
+
+documents:
+  - id: reading-travel-policy
+    roles: [Risk]
+    content: |
+      Travel and Expense Policy. This policy applies to all staff who travel on bank business, including
+      contractors with a bank card. It is owned by the Finance function and reviewed every January.
+      Trips must be booked through the travel desk at least ten business days before departure. Bookings made
+      later need a written reason from the traveller, and the desk may refuse them when a cheaper fare was
+      missed. Economy class is the standard for every flight under six hours, whatever the grade of the
+      traveller.
+      Flights of six hours or longer may be booked in premium economy. Business class is allowed only for
+      flights over nine hours and needs approval from a managing director before the ticket is bought.
+      Upgrades paid with personal points are always allowed and do not need approval.
+      Hotel rooms are capped at two hundred forty dollars a night in Canada. In New York, London and Hong Kong
+      the cap is three hundred ninety dollars a night, because standard rooms there cost more. A room above the
+      cap needs approval from the traveller's director, given before the stay.
+      Dinner is reimbursed up to eighty dollars a person. For managers hosting clients the dinner limit is one
+      hundred twenty dollars a person. Alcohol is reimbursed only when a client is present, and is never more
+      than a quarter of the bill.
+      Claims must be filed within thirty days of the end of the trip. A claim filed after thirty days but
+      within sixty days needs a director to sign it. After sixty days a claim is refused, with no exceptions.
+      Every item over twenty-five dollars needs an itemized receipt. A card slip without the items does not
+      count as a receipt. When a receipt is lost, the traveller files a lost receipt form, which may be used
+      twice in a calendar year.
+      Mileage in a personal car is paid at seventy cents a kilometre for the first five thousand kilometres in
+      a year and sixty-four cents after that. Parking is reimbursed, and parking fines are not.
+      Repeated breaches of this policy are reported to Human Resources. The first breach leads to a reminder,
+      the second to a meeting with the manager, and the third to the loss of the bank card for one year.
+
+  - id: reading-incident-guide
+    roles: [Risk]
+    content: |
+      Technology Incident Guide. An incident is any unplanned event that stops or slows a service that clients
+      or staff depend on. This guide says who acts, how fast, and who is told.
+      A severity one incident affects clients across the whole bank or puts client data at risk. The on-call
+      lead must open a bridge call within fifteen minutes and tell the Chief Risk Officer within one hour.
+      A severity two incident affects one region or one product. The on-call lead opens a bridge call within
+      thirty minutes. The head of the affected product is told within two hours, and the Chief Risk Officer is
+      told by the end of the day.
+      A severity three incident affects staff only. It is handled in the ticket queue and needs no bridge call.
+      During an incident one person speaks for the bank. For severity one that person is the Head of
+      Communications, and for severity two it is the head of the affected product. Nobody else answers
+      questions from reporters.
+      OSFI must be told about a severity one technology incident within twenty-four hours. The Compliance duty
+      officer sends that notice, using the template in the regulator folder. When client data was exposed, the
+      Privacy Office also notifies the Privacy Commissioner.
+      Changes to the affected system are frozen until the incident is closed. The frozen period can be lifted
+      early only by the Chief Information Officer.
+      A written review is due ten business days after a severity one incident closes, and twenty business days
+      after a severity two incident closes. The review lists the cause, the client impact in numbers, and the
+      actions with an owner and a date for each.
+      Review actions are tracked by Operational Risk. An action more than sixty days late is raised at the
+      monthly risk committee.
+
+  - id: reading-travel-memo
+    roles: [Risk]
+    content: |
+      Memo to all staff about dinner costs on trips. From this quarter dinner on a bank trip is reimbursed up
+      to sixty-five dollars a person. Please plan your meals with this limit in mind. Questions go to the
+      Finance help desk.
+
+cases:
+  - id: spread-two-levels
+    turns:
+      - ask: What approvals do I need for hotel rooms and for flights?
+        expect: [managing director, director]
+        state: grounded
+  - id: spread-late-claims
+    docs: [reading-travel-policy]
+    turns:
+      - ask: What happens to an expense claim at 20, 45 and 70 days after the trip?
+        expect: [director, refused|rejected|not be accepted|denied]
+        state: grounded
+  - id: spread-severity-one
+    turns:
+      - ask: Who has to be told about a severity one technology incident, and how quickly?
+        expect: [Chief Risk Officer, one hour|1 hour, OSFI, twenty-four hours|24 hours, Privacy Commissioner]
+        state: grounded
+  - id: spread-severity-compare
+    turns:
+      - ask: Compare the bridge call and written review deadlines for severity one and severity two incidents.
+        expect: [fifteen|15, thirty|30, ten business|10 business, twenty business|20 business]
+        state: grounded
+  - id: spread-breaches
+    turns:
+      - ask: What are the steps when someone breaks the travel policy again and again?
+        expect: [reminder, meeting, one year|1 year|a year]
+        state: grounded
+  - id: follow-up-role
+    docs: [reading-travel-policy]
+    turns:
+      - ask: What is the dinner limit when I travel?
+        expect: [eighty|80]
+        state: grounded
+      - ask: And for managers?
+        expect: [one hundred twenty|120]
+        state: grounded
+  - id: follow-up-severity
+    turns:
+      - ask: How quickly must a bridge call open for a severity one incident?
+        expect: [fifteen|15]
+        state: grounded
+      - ask: What about severity two?
+        expect: [thirty|30]
+        state: grounded
+      - ask: And who speaks to reporters then?
+        expect: [head of the affected product]
+        state: grounded
+  - id: follow-up-new-subject
+    turns:
+      - ask: How quickly must a bridge call open for a severity one incident?
+        expect: [fifteen|15]
+        state: grounded
+      - ask: What is paid per kilometre for driving my own car?
+        expect: [seventy|70|0.70, sixty-four|64|0.64]
+        state: grounded
+  - id: partial-visa
+    docs: [reading-travel-policy]
+    turns:
+      - ask: What is the hotel cap in London, and does the bank pay for a travel visa?
+        expect: [three hundred ninety|390, visa]
+        state: partial
+  - id: partial-pager
+    turns:
+      - ask: How quickly must a severity two bridge call open, and how much is the on-call lead paid for the night?
+        expect: [thirty|30]
+        state: partial
+  - id: none-in-chosen
+    docs: [reading-incident-guide]
+    turns:
+      - ask: What is the dinner limit when I travel?
+        expect: []
+        state: none
+  - id: none-anywhere
+    turns:
+      - ask: What is the name of the bank's first chief executive?
+        expect: []
+        state: none
+  - id: conflict
+    docs: [reading-travel-policy, reading-travel-memo]
+    turns:
+      - ask: How much can I spend on dinner during a trip?
+        expect: [eighty|80, sixty-five|65]
+        state: grounded
+  - id: do-not-have-to
+    turns:
+      - ask: Do I need approval to upgrade a flight with my own points?
+        expect: ["no|not need|not require|without approval|always allowed"]
+        state: grounded

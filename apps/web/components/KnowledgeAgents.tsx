@@ -99,7 +99,7 @@ function Citations({ result }: { result: AgentRunResponse }) {
           key={`${c.doc_id}-${c.chunk_index}`}
           className="flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 font-mono text-[11px] text-slate-600"
         >
-          [{j + 1}] {c.doc_id} #chunk{c.chunk_index}
+          [{c.number ?? j + 1}] {c.doc_id} #chunk{c.chunk_index}
         </span>
       ))}
     </div>

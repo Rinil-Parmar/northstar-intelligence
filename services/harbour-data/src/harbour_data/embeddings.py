@@ -67,20 +67,22 @@ class LiteLLMEmbeddingClient:
         self._lock = Lock()
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """The same text always gives the same numbers, so recent single texts, mostly questions, are kept."""
-        if len(texts) != 1:
+        """The same text always gives the same numbers, so those of recent questions are kept."""
+        if len(texts) > 2:  # a document being stored; a search sends one text, or two for a follow-up
             return self._fetch(texts)
-        key = hashlib.sha256(texts[0].encode()).hexdigest()  # so the question itself is not held in memory
+        keys = [hashlib.sha256(t.encode()).hexdigest() for t in texts]  # so no question is held in memory
         with self._lock:
-            if key in self._recent:
-                self._recent.move_to_end(key)
-                return [self._recent[key]]
-        vectors = self._fetch(texts)
+            known = {k: self._recent[k] for k in keys if k in self._recent}
+        missing = {k: t for k, t in zip(keys, texts, strict=True) if k not in known}
+        if missing:
+            known |= zip(missing, self._fetch(list(missing.values())), strict=True)
         with self._lock:
-            self._recent[key] = vectors[0]
+            for k in keys:
+                self._recent[k] = known[k]
+                self._recent.move_to_end(k)
             while len(self._recent) > _REMEMBERED:
                 self._recent.popitem(last=False)
-        return vectors
+        return [known[k] for k in keys]
 
     def _fetch(self, texts: list[str]) -> list[list[float]]:
         payload = {"model": self._model, "input": texts}

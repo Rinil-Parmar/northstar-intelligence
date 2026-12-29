@@ -2,6 +2,14 @@
 export interface Citation {
   doc_id: string;
   chunk_index: number;
+  number?: number | null; // the [n] in the answer's text that points here
+}
+
+// How much of one document an answer read.
+export interface DocumentRead {
+  doc_id: string;
+  read: number;
+  total: number;
 }
 
 export interface AskResponse {
@@ -20,7 +28,10 @@ export interface NotebookMessage {
   trace_id: string | null;
   model_id: string | null;
   grounded: boolean;
+  partial: boolean; // only part of the question was in the documents
   citations: Citation[];
+  // What the answer was allowed to read (doc_ids null: everything) and what it did read.
+  scope: { doc_ids: string[] | null; documents: DocumentRead[]; unavailable: string[] } | null;
   status: "answered" | "stopped" | "blocked" | "halted" | "throttled" | "failed";
   created_at: string | null;
 }
@@ -29,6 +40,7 @@ export interface NotebookSummary {
   id: string;
   title: string;
   owner: string;
+  doc_ids: string[] | null; // the documents it answers from; null means all of them
   message_count: number;
   created_at: string | null;
   updated_at: string | null;
@@ -227,6 +239,14 @@ export interface KillSwitchState {
   reason: string | null;
   changed_by: string | null;
   changed_at: string | null;
+}
+
+// A document the signed-in user may read, for choosing what a notebook answers from.
+export interface ReadableDocument {
+  doc_id: string;
+  passages: number;
+  entitlements: string[];
+  created_at: string;
 }
 
 // Harbour catalog (T-015 Slice C). Read straight back from the trusted-data tables.

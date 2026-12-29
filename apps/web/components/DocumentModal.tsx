@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import type { DocumentDetail } from "@/lib/types";
@@ -20,7 +21,17 @@ function entityLabel(kind: string): string {
   return ENTITY_LABELS[kind] ?? kind.replaceAll("_", " ").toLowerCase();
 }
 
-export function DocumentModal({ docId, onClose }: { docId: string; onClose: () => void }) {
+export function DocumentModal({
+  docId,
+  passage,
+  askable = false,
+  onClose,
+}: {
+  docId: string;
+  passage?: number; // open at this passage and mark it
+  askable?: boolean; // offer to start a notebook on this document
+  onClose: () => void;
+}) {
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -98,9 +109,19 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
             <div className="truncate font-mono text-[15px] font-semibold text-slate-900">{docId}</div>
             <div className="mt-0.5 text-[11px] text-slate-400">Governed document view · PII stays vaulted</div>
           </div>
-          <button onClick={onClose} aria-label="Close" className="ml-3 flex-shrink-0 text-slate-400 hover:text-slate-600">
-            ✕
-          </button>
+          <div className="ml-3 flex flex-shrink-0 items-center gap-3">
+            {askable && doc && (
+              <Link
+                href={`/navigator?doc=${encodeURIComponent(docId)}`}
+                className="rounded-md border border-slate-200 px-3 py-1.5 text-[12px] font-medium hover:bg-slate-50"
+              >
+                Ask about this document
+              </Link>
+            )}
+            <button onClick={onClose} aria-label="Close" className="text-slate-500 hover:text-slate-700">
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
@@ -114,7 +135,7 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
                   <span className="text-slate-700">{doc.entitlements.join(", ") || "none"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Chunks </span>
+                  <span className="text-slate-400">Passages </span>
                   <span className="text-slate-700">{doc.chunks.length}</span>
                 </div>
                 <div>
@@ -189,8 +210,17 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
                 </div>
                 <div className="flex flex-col gap-2">
                   {doc.chunks.map((c) => (
-                    <div key={c.chunk_index} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <div className="mb-1 text-[10px] text-slate-400">chunk {c.chunk_index}</div>
+                    <div
+                      key={c.chunk_index}
+                      ref={c.chunk_index === passage ? (el) => el?.scrollIntoView({ block: "center" }) : undefined}
+                      className={`rounded-lg border p-3 ${
+                        c.chunk_index === passage ? "border-blue-300 bg-blue-50 ring-2 ring-blue-200" : "border-slate-200 bg-slate-50"
+                      }`}
+                    >
+                      <div className="mb-1 text-[11px] text-slate-500">
+                        Passage {c.chunk_index + 1}
+                        {c.chunk_index === passage && <span className="font-semibold text-blue-700"> · used in the answer</span>}
+                      </div>
                       <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-slate-700">{c.content}</p>
                     </div>
                   ))}

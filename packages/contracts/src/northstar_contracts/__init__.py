@@ -3,7 +3,7 @@
 Pillars depend on these typed schemas, never on each other's internal modules.
 """
 
-from .harbour import SearchHit, SearchRequest, SearchResponse
+from .harbour import DocumentRead, SearchHit, SearchRequest, SearchResponse
 from .lighthouse import (
     DocumentScanRequest,
     DocumentScanResult,
@@ -21,6 +21,7 @@ __all__ = [
     "SearchRequest",
     "SearchHit",
     "SearchResponse",
+    "DocumentRead",
     "DocumentScanRequest",
     "DocumentScanResult",
     "InferenceRequest",

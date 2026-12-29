@@ -761,3 +761,28 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-29 yes
 - Next recommended task: T-043, better notebook answers (choose the documents, filter by role before ranking,
   read neighbouring passages), then T-010. Codex should audit `useLive` and the kept clients.
+
+## [T-043] Better notebook answers: chosen documents, whole passages, follow-ups, honest gaps
+- Agent: claude
+- Branch: `feat/T-043-better-notebook-answers` (PR #50)
+- What changed: Harbour applies roles inside the search query, before ranking (`index.py`, `visible_to`), and
+  `gather` returns the passages around each match, or chosen documents whole when they are short.
+  `GET /documents` lists what a person may read. A notebook keeps its chosen `doc_ids`, and each answer keeps
+  the `scope` it had. Navigator sends the last three answered turns along and judges an answer sentence by
+  sentence as grounded, partial or neither (`pipeline.py`, `_assess`). The notebook screen is split into
+  `apps/web/components/notebook/`.
+- How to test: the service suites and `evals`, then `evals/reading.py` with the services up (real model, about
+  5 cents). In the app: "Ask about this document" in Harbour, a follow-up, a numbered source, then "Search all
+  my documents".
+- Good to know: `partial` is never true together with `grounded`, so Knowledge Agents still refuse a
+  half-backed answer. The question must stay last in the prompt, because Lighthouse looks for it from the end.
+  Only answered turns go along, so a blocked question cannot come back in. An approximate vector index would
+  need testing with roles first (ADR-003). Write SQL statements out in full: Semgrep fails the build on any
+  that are put together from pieces.
+- Measured, 18 real questions: complete answers went from 15 of 18 to 53 of 54 over three runs, marked
+  correctly from 14 of 18 to 54 of 54. A question costs $0.0021, up from $0.0014.
+- Not covered: the model can still give only one side when two documents disagree (one run in three). A cited
+  passage is not proof that the sentence matches it. The web screens have no automated tests.
+- Verified: 2026-12-29 yes
+- Next recommended task: T-010 Part A (Pages: drafts, review, approval), then Part B (Create decks), then
+  T-019. Codex should audit `gather` and `_assess`.

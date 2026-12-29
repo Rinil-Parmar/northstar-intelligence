@@ -379,7 +379,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
       </div>
 
       {ingestOpen && <IngestModal userRoles={userRoles} onClose={() => setIngestOpen(false)} onIngested={showNewest} />}
-      {openDoc && <DocumentModal docId={openDoc} onClose={() => setOpenDoc(null)} />}
+      {openDoc && <DocumentModal docId={openDoc} askable onClose={() => setOpenDoc(null)} />}
     </div>
   );
 }

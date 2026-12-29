@@ -6,9 +6,9 @@ Lighthouse call the agents make still goes through the shared contracts in `nort
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from northstar_contracts import Citation
+from northstar_contracts import Citation, DocumentRead
 from pydantic import BaseModel, Field
 
 
@@ -51,6 +51,17 @@ class AgentRunResponse(BaseModel):
 
 
 # --- Notebooks (T-022): saved, user-scoped conversations ---
+DocIds = Annotated[list[str], Field(min_length=1, max_length=20)]
+
+
+class AnswerScope(BaseModel):
+    """What one answer was allowed to read, and what it did read."""
+
+    doc_ids: list[str] | None = None  # None: every document the user's roles covered
+    documents: list[DocumentRead] = Field(default_factory=list)
+    unavailable: list[str] = Field(default_factory=list)
+
+
 class NotebookMessageOut(BaseModel):
     id: str
     role: str  # user | assistant
@@ -58,7 +69,9 @@ class NotebookMessageOut(BaseModel):
     trace_id: str | None = None
     model_id: str | None = None
     grounded: bool = False
+    partial: bool = False
     citations: list[Citation] = Field(default_factory=list)
+    scope: AnswerScope | None = None
     status: str = "answered"  # answered | blocked | halted | failed
     created_at: str | None = None
 
@@ -67,6 +80,7 @@ class NotebookSummary(BaseModel):
     id: str
     title: str
     owner: str
+    doc_ids: list[str] | None = None
     message_count: int = 0
     created_at: str | None = None
     updated_at: str | None = None
@@ -78,15 +92,20 @@ class NotebookDetail(NotebookSummary):
 
 class CreateNotebookRequest(BaseModel):
     title: str = "Untitled notebook"
+    doc_ids: DocIds | None = None
 
 
-class RenameNotebookRequest(BaseModel):
-    title: str
+class UpdateNotebookRequest(BaseModel):
+    """Only what is sent changes. doc_ids sent as null means every document again."""
+
+    title: str | None = None
+    doc_ids: DocIds | None = None
 
 
 class NotebookAskRequest(BaseModel):
     question: str
     roles: list[str] = Field(default_factory=list)
+    everywhere: bool = False  # for this question only, look past the notebook's chosen documents
 
 
 class NotebookAskResponse(BaseModel):

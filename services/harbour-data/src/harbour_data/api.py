@@ -13,19 +13,20 @@ from typing import Annotated
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from northstar_contracts import SearchRequest as SearchContract
 from northstar_contracts.identity import current_identity, protect
 from northstar_contracts.pii import mask_pii, strip_invisible
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
 from .audit import count_audit, list_audit, record_audit
-from .catalog import NotEntitled, document_detail
+from .catalog import NotEntitled, document_detail, readable_documents
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
 from .db import AUDIT_CHAIN, DocRegistry, VaultSource, init_db, make_engine, make_session_factory
 from .document_scan import DocumentScanner, LighthouseScanner
 from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
-from .index import SEARCH_MODES, index_document, search
+from .index import SEARCH_MODES, gather, index_document
 from .loaders import LoaderError, extract
 from .pii import detect, mask
 from .quality import run_quality_gates
@@ -50,10 +51,8 @@ class DetokenizeRequest(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=300)]
 
 
-class SearchRequest(BaseModel):
-    query: str
-    roles: list[str]  # may narrow the caller's signed roles, never widen them
-    top_k: int = 5
+class SearchRequest(SearchContract):
+    # `roles` may narrow the caller's signed roles, never widen them.
     mode: str = "hybrid"  # keyword | vector | hybrid
 
 
@@ -237,6 +236,13 @@ def create_app(
             limit = min(max(limit, 1), 200)
         return build_catalog(session_factory, limit, max(offset, 0), tag)
 
+    @app.get("/documents")
+    def documents(q: str = "", limit: int = 20) -> dict:
+        """The documents this person may read, for choosing what a notebook answers from."""
+        found = readable_documents(session_factory, current_identity().roles, q, min(max(limit, 1), 100))
+        logger.info("documents listed: shown=%s total=%s", len(found["documents"]), found["total"])
+        return found
+
     @app.get("/document/{doc_id}")
     def document(doc_id: str) -> dict:
         try:
@@ -299,21 +305,27 @@ def create_app(
         roles = current_identity().narrow(req.roles)
         # The query is sent out for embedding, so private data in it is masked first.
         query, _ = mask_pii(req.query)
-        hits = search(
+        found = gather(
             session_factory,
             embed_client,
             query=query,
             roles=roles,
             top_k=req.top_k,
             mode=req.mode,
+            doc_ids=req.doc_ids,
+            context=mask_pii(req.context)[0] if req.context else None,
+            neighbours=req.neighbours,
+            whole_up_to=req.whole_up_to,
         )
-        logger.info("search resolved: roles=%s hits=%s", roles, len(hits))
+        hits = found.hits
+        chosen = "all" if req.doc_ids is None else len(req.doc_ids)
+        logger.info("search resolved: roles=%s chosen=%s hits=%s", roles, chosen, len(hits))
         # Audit the retrieve step so a closed-loop trace shows the Harbour side, not only Lighthouse.
         record_audit(
             session_factory,
             trace_id=trace_id,
             policy_decision="retrieve",
-            detail=f"roles={roles}; hits={len(hits)}; query_chars={len(req.query)}",
+            detail=f"roles={roles}; hits={len(hits)}; query_chars={len(req.query)}; chosen={chosen}",
         )
         return {
             "trace_id": trace_id,
@@ -325,7 +337,9 @@ def create_app(
                     "score": h.score,
                 }
                 for h in hits
-            ]
+            ],
+            "documents": [{"doc_id": d, "read": read, "total": total} for d, read, total in found.documents],
+            "unavailable": found.unavailable,
         }
 
     return app

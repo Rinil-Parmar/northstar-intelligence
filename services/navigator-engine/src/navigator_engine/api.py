@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Generator
+from itertools import pairwise
+from textwrap import shorten
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
@@ -34,9 +36,9 @@ from .models import (
     NotebookAskResponse,
     NotebookDetail,
     NotebookSummary,
-    RenameNotebookRequest,
+    UpdateNotebookRequest,
 )
-from .pipeline import Reading, run_ask, stream_ask
+from .pipeline import Reading, Turn, run_ask, stream_ask
 from .streaming import EventStream, sse
 from .telemetry import current_trace_id, setup_telemetry
 
@@ -182,7 +184,7 @@ def create_app(
 
     @app.post("/v1/notebooks", response_model=NotebookSummary)
     def create_notebook(req: CreateNotebookRequest, owner: str = Depends(current_user)) -> dict:
-        return store.create_notebook(session_factory, owner, req.title)
+        return store.create_notebook(session_factory, owner, req.title, req.doc_ids)
 
     @app.get("/v1/notebooks/{nb_id}", response_model=NotebookDetail)
     def get_notebook(nb_id: str, owner: str = Depends(current_user)) -> dict:
@@ -192,10 +194,10 @@ def create_app(
         return nb
 
     @app.patch("/v1/notebooks/{nb_id}", response_model=NotebookSummary)
-    def rename_notebook(
-        nb_id: str, req: RenameNotebookRequest, owner: str = Depends(current_user)
+    def update_notebook(
+        nb_id: str, req: UpdateNotebookRequest, owner: str = Depends(current_user)
     ) -> dict:
-        nb = store.rename_notebook(session_factory, owner, nb_id, req.title)
+        nb = store.update_notebook(session_factory, owner, nb_id, req.model_dump(exclude_unset=True))
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         return nb
@@ -206,7 +208,10 @@ def create_app(
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         return {"deleted": True}
 
-    def save_question(nb_id: str, req: NotebookAskRequest, owner: str) -> dict:
+    def save_question(
+        nb_id: str, req: NotebookAskRequest, owner: str
+    ) -> tuple[dict, AskRequest, list[Turn]]:
+        """Save the question. Returns it, what to ask, and the conversation before it."""
         nb = store.get_notebook(session_factory, owner, nb_id)
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
@@ -215,13 +220,30 @@ def create_app(
         user_msg = store.add_message(session_factory, nb_id, role="user", content=question)
         # Self-title a fresh notebook from its first question.
         if nb["message_count"] == 0 and nb["title"] == "Untitled notebook":
-            store.rename_notebook(
-                session_factory, owner, nb_id, question.strip()[:60] or "Untitled notebook"
-            )
-        return user_msg
+            title = shorten(question, 60, placeholder="...")  # whole words only
+            store.update_notebook(session_factory, owner, nb_id, {"title": title})
+        ask_req = AskRequest(
+            question=req.question,
+            roles=req.roles,
+            agent_id=NOTEBOOK_ASSISTANT,
+            doc_ids=None if req.everywhere else nb["doc_ids"],
+        )
+        # Only answered questions: a blocked one must not come back in by being part of the conversation.
+        previous = [
+            Turn(q["content"], a["content"])
+            for q, a in pairwise(nb["messages"])
+            if q["role"] == "user" and a["role"] == "assistant" and a["status"] == "answered"
+        ]
+        return user_msg, ask_req, previous
 
-    def save_answer(nb_id: str, answer: AskResponse) -> dict:
-        logger.info("notebook ask: nb=%s grounded=%s model=%s", nb_id, answer.grounded, answer.model_id)
+    def save_answer(nb_id: str, req: AskRequest, answer: AskResponse) -> dict:
+        logger.info(
+            "notebook ask: nb=%s grounded=%s partial=%s model=%s",
+            nb_id,
+            answer.grounded,
+            answer.partial,
+            answer.model_id,
+        )
         return store.add_message(
             session_factory,
             nb_id,
@@ -230,7 +252,13 @@ def create_app(
             trace_id=answer.trace_id,
             model_id=answer.model_id,
             grounded=answer.grounded,
+            partial=answer.partial,
             citations=[c.model_dump() for c in answer.citations],
+            scope={
+                "doc_ids": req.doc_ids,
+                "documents": [d.model_dump() for d in answer.documents],
+                "unavailable": answer.unavailable,
+            },
         )
 
     def save_unanswered(nb_id: str, e: LighthouseError | httpx.HTTPError) -> tuple[int, dict]:
@@ -249,20 +277,16 @@ def create_app(
     def ask_in_notebook(
         nb_id: str, req: NotebookAskRequest, owner: str = Depends(current_user)
     ) -> dict:
-        user_msg = save_question(nb_id, req, owner)
+        user_msg, ask_req, previous = save_question(nb_id, req, owner)
         try:
-            answer = run_ask(
-                AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT),
-                retrieval,
-                inference,
-            )
+            answer = run_ask(ask_req, retrieval, inference, previous=previous)
         except (LighthouseError, httpx.HTTPError) as e:
             code, msg = save_unanswered(nb_id, e)
             raise HTTPException(
                 status_code=code,
                 detail={"trace_id": msg["trace_id"], "reasons": [msg["content"]], "saved": True},
             ) from e
-        return {"messages": [user_msg, save_answer(nb_id, answer)]}
+        return {"messages": [user_msg, save_answer(nb_id, ask_req, answer)]}
 
     # The same question, answered as a stream: step events say how far it is, delta events carry checked
     # text, and one done event carries the saved message, whether an answer or the reason there is none.
@@ -270,20 +294,20 @@ def create_app(
     def stream_in_notebook(
         nb_id: str, req: NotebookAskRequest, owner: str = Depends(current_user)
     ) -> EventStream:
-        save_question(nb_id, req, owner)
+        _, ask_req, previous = save_question(nb_id, req, owner)
         trace_id = current_trace_id() or str(uuid.uuid4())
-        ask_req = AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT)
 
         def events() -> Generator[str]:
             shown = ""
             message: dict | None = None
             try:
                 yield sse({"type": "step", "step": "searching"})
-                for item in stream_ask(ask_req, retrieval, inference):
+                for item in stream_ask(ask_req, retrieval, inference, previous=previous):
                     if isinstance(item, AskResponse):
-                        message = save_answer(nb_id, item)
+                        message = save_answer(nb_id, ask_req, item)
                     elif isinstance(item, Reading):
-                        yield sse({"type": "step", "step": "reading", "passages": item.passages})
+                        size = {"passages": item.passages, "documents": item.documents}
+                        yield sse({"type": "step", "step": "reading", **size})
                     else:
                         shown += item
                         yield sse({"type": "delta", "text": item})

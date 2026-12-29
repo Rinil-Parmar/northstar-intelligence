@@ -6,11 +6,14 @@ from northstar_contracts import InferenceRequest, InferenceResponse, SearchReque
 
 
 class FakeRetrieval:
-    def __init__(self, hits) -> None:
+    def __init__(self, hits, **response) -> None:
         self._hits = list(hits)
+        self._response = response
+        self.last: SearchRequest | None = None
 
     def search(self, req: SearchRequest) -> SearchResponse:
-        return SearchResponse(hits=self._hits)
+        self.last = req
+        return SearchResponse(hits=self._hits, **self._response)
 
 
 class FakeInference:

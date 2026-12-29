@@ -14,6 +14,7 @@ import type {
   ModelInfo,
   NotebookDetail,
   NotebookSummary,
+  ReadableDocument,
   TraceDetailResponse,
   TraceSummary,
 } from "@/lib/types";
@@ -62,6 +63,13 @@ export const queries = {
   notebooks: () => queryOptions({ queryKey: ["notebooks"], queryFn: get<NotebookSummary[]>("/api/notebooks") }),
   notebook: (id: string) =>
     queryOptions({ queryKey: ["notebook", id], queryFn: get<NotebookDetail>(`/api/notebooks/${encodeURIComponent(id)}`) }),
+
+  documents: (search: string) =>
+    queryOptions({
+      queryKey: ["documents", search],
+      queryFn: get<{ documents: ReadableDocument[]; total: number }>(`/api/documents?${new URLSearchParams({ q: search })}`),
+      placeholderData: keepPreviousData,
+    }),
 
   agents: () => queryOptions({ queryKey: ["agents"], queryFn: get<AgentInfo[]>("/api/agents") }),
   agentRuns: (page: number) =>
