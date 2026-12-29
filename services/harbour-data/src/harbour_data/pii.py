@@ -2,7 +2,9 @@
 
 Detection uses Presidio pattern recognizers invoked directly (no spaCy model is
 loaded, which keeps it fast and deterministic). Structured PII with a checksum
-(SIN, credit card) is validated with Luhn to cut false positives.
+(SIN, credit card) is validated with Luhn to cut false positives. The shared finder adds the kinds
+Presidio is not set up for here (email, phone, IBAN, numbers named as an account or a SIN), so a document
+and a question are held to the same standard.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from northstar_contracts.pii import find_pii
 from presidio_analyzer import Pattern, PatternRecognizer
 from presidio_analyzer.predefined_recognizers import CreditCardRecognizer
 
@@ -88,15 +91,18 @@ def detect(text: str) -> list[PiiSpan]:
         entity = rec.supported_entities[0]
         for r in rec.analyze(text=text, entities=[entity], nlp_artifacts=None):
             raw.append(PiiSpan(r.entity_type, r.start, r.end, text[r.start : r.end], r.score))
+    raw += [PiiSpan(f.kind, f.start, f.end, text[f.start : f.end], 1.0) for f in find_pii(text)]
     return _dedupe(raw)
 
 
 def _dedupe(spans: list[PiiSpan]) -> list[PiiSpan]:
     spans = sorted(spans, key=lambda s: (-(s.end - s.start), -s.score))
     kept: list[PiiSpan] = []
+    taken = bytearray(max((s.end for s in spans), default=0))
     for s in spans:
-        if any(not (s.end <= k.start or s.start >= k.end) for k in kept):
+        if any(taken[s.start : s.end]):
             continue
+        taken[s.start : s.end] = b"\x01" * (s.end - s.start)
         kept.append(s)
     return sorted(kept, key=lambda s: s.start)
 

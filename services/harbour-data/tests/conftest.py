@@ -7,11 +7,13 @@ import re
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from northstar_contracts import DocumentScanResult
 from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
 from harbour_data.config import Settings
 from harbour_data.db import init_db, make_engine, make_session_factory
+from harbour_data.document_scan import LighthouseScanner
 from harbour_data.rbac import ALLOWED_ROLES
 
 _EMBEDDING_DIM = 1536
@@ -47,6 +49,12 @@ def signed_in(monkeypatch):
         self.headers.setdefault(HEADER, sign("lead@northstar.test", sorted(ALLOWED_ROLES)))
 
     monkeypatch.setattr(TestClient, "__init__", init)
+
+
+@pytest.fixture(autouse=True)
+def scan_allows(monkeypatch):
+    """Lighthouse is not running in these tests, so its document scan passes unless a test replaces it."""
+    monkeypatch.setattr(LighthouseScanner, "scan", lambda *_: DocumentScanResult(decision="allow", reasons=[]))
 
 
 @pytest.fixture(scope="session")

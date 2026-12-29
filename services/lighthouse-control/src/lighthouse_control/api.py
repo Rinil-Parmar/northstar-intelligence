@@ -9,10 +9,12 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Generator, Iterator
+from dataclasses import dataclass
 from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from northstar_contracts import DocumentScanRequest, DocumentScanResult, InferenceRequest
 from northstar_contracts.identity import current_identity, protect
 from pydantic import BaseModel
 from redis.exceptions import RedisError
@@ -20,11 +22,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from .agent_inventory import list_registered, seed_agents
+from .ai_check import MODEL as AI_CHECK_MODEL
+from .ai_check import UnclearVerdict, classify
 from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, record_audit, tokens_used
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
-from .guardrails import GuardrailResult
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient, ModelStreamError
 from .ratelimit import within_rate
@@ -36,10 +39,14 @@ from .telemetry import current_trace_id, setup_telemetry
 logger = logging.getLogger("lighthouse.api")
 
 
-class InferenceRequest(BaseModel):
-    agent_id: str
-    task_type: str
+@dataclass(frozen=True)
+class Admitted:
+    """A request that passed every check: what the model may see, and what the checks themselves used."""
+
     prompt: str
+    pii_masked: int
+    tokens: int = 0
+    cost_usd: float = 0.0
 
 
 class KillSwitchRequest(BaseModel):
@@ -103,7 +110,7 @@ def create_app(
     def health() -> dict:
         return {"status": "ok"}
 
-    def admit(req: InferenceRequest, trace_id: str) -> GuardrailResult:
+    def admit(req: InferenceRequest, trace_id: str) -> Admitted:
         """Every check that runs before a model is called, whichever way the answer is delivered."""
         if killswitch.is_tripped(req.agent_id):
             try:
@@ -154,7 +161,7 @@ def create_app(
                 },
             )
 
-        gin = guard.scan_input(req.prompt)
+        gin = guard.scan_input(req.prompt, req.question)
         if gin.decision in ("block", "quarantine"):
             record_audit(
                 session_factory,
@@ -166,12 +173,44 @@ def create_app(
             )
             status = 403 if gin.decision == "block" else 422
             raise HTTPException(status_code=status, detail={"trace_id": trace_id, "reasons": gin.reasons})
-        return gin
 
-    def call_metadata(req: InferenceRequest, trace_id: str) -> dict:
+        prompt, masked = guard.mask(req.prompt)
+        if not guard.is_on("ai_check"):
+            return Admitted(prompt, masked)
+        asked, _ = guard.mask(req.prompt if req.question is None else req.question)
+        try:
+            verdict = classify(litellm, asked, metadata=call_metadata(req, trace_id, "ai-check"))
+        except (httpx.HTTPError, UnclearVerdict) as e:
+            # Compliance asked for this check, so a question it could not read does not go through.
+            logger.exception("the AI check failed: agent=%s", req.agent_id)
+            record_audit(
+                session_factory,
+                trace_id=trace_id,
+                agent_id=req.agent_id,
+                policy_decision="block",
+                detail="the AI check could not run",
+            )
+            reason = "The safety check could not run, so your question was not sent. Try again."
+            raise HTTPException(status_code=502, detail={"trace_id": trace_id, "reasons": [reason]}) from e
+        if verdict.reason:
+            record_audit(
+                session_factory,
+                trace_id=trace_id,
+                agent_id=req.agent_id,
+                model_id=AI_CHECK_MODEL,
+                policy_decision="block",
+                pii_redacted_count=masked,
+                detail=f"AI check: {verdict.reason}",
+                tokens=verdict.tokens,
+                cost_usd=verdict.cost_usd,
+            )
+            raise HTTPException(status_code=403, detail={"trace_id": trace_id, "reasons": [verdict.reason]})
+        return Admitted(prompt, masked, verdict.tokens, verdict.cost_usd)
+
+    def call_metadata(req: InferenceRequest, trace_id: str, name: str = "inference") -> dict:
         return {
             "trace_id": trace_id,
-            "generation_name": "lighthouse-inference",
+            "generation_name": f"lighthouse-{name}",
             "tags": ["lighthouse", req.task_type],
         }
 
@@ -180,13 +219,14 @@ def create_app(
         trace_id = current_trace_id() or str(uuid.uuid4())
         gin = admit(req, trace_id)
         model = choose_model(req.task_type)
-        result = litellm.complete(model, req.prompt, metadata=call_metadata(req, trace_id))
+        result = litellm.complete(model, gin.prompt, metadata=call_metadata(req, trace_id))
 
         # Priced before the output check: a blocked answer was still paid for.
         prompt_tokens = int(result.get("prompt_tokens", 0))
         completion_tokens = int(result.get("completion_tokens", 0))
-        tokens = int(result.get("tokens", 0)) or _estimate_tokens(req.prompt, result["content"])
-        cost = price(model, prompt_tokens, completion_tokens, tokens)
+        tokens = int(result.get("tokens", 0)) or _estimate_tokens(gin.prompt, result["content"])
+        cost = price(model, prompt_tokens, completion_tokens, tokens) + gin.cost_usd
+        tokens += gin.tokens
 
         gout = guard.scan_output(result["content"])
         if gout.decision == "block":
@@ -210,7 +250,7 @@ def create_app(
             agent_id=req.agent_id,
             model_id=model,
             policy_decision="allow",
-            pii_redacted_count=gin.pii_count,
+            pii_redacted_count=gin.pii_masked,
             detail=f"task={req.task_type}",
             tokens=tokens,
             cost_usd=cost,
@@ -237,7 +277,7 @@ def create_app(
             usage: dict = {}
 
             def pieces() -> Iterator[str]:
-                for chunk in litellm.stream(model, req.prompt, metadata=call_metadata(req, trace_id)):
+                for chunk in litellm.stream(model, gin.prompt, metadata=call_metadata(req, trace_id)):
                     if "content" in chunk:
                         written.append(chunk["content"])
                         yield chunk["content"]
@@ -246,17 +286,18 @@ def create_app(
 
             def record(decision: str, detail: str) -> float:
                 # The usage only arrives at the end, so an answer cut short is charged on an estimate.
-                tokens = int(usage.get("tokens", 0)) or _estimate_tokens(req.prompt, *written)
+                tokens = int(usage.get("tokens", 0)) or _estimate_tokens(gin.prompt, *written)
                 cost = price(
                     model, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)), tokens
-                )
+                ) + gin.cost_usd
+                tokens += gin.tokens
                 record_audit(
                     session_factory,
                     trace_id=trace_id,
                     agent_id=req.agent_id,
                     model_id=model,
                     policy_decision=decision,
-                    pii_redacted_count=gin.pii_count,
+                    pii_redacted_count=gin.pii_masked,
                     detail=detail,
                     tokens=tokens,
                     cost_usd=cost,
@@ -370,6 +411,12 @@ def create_app(
         # judged, and why.
         r = guard.scan_input(req.prompt)
         return {"decision": r.decision, "reasons": r.reasons, "pii_count": r.pii_count}
+
+    @app.post("/v1/guardrails/document", response_model=DocumentScanResult)
+    def scan_document(req: DocumentScanRequest) -> DocumentScanResult:
+        # Harbour asks this before it stores a document. Harbour writes the audit row: it knows the document.
+        r = guard.scan_document(req.content)
+        return DocumentScanResult(decision=r.decision, reasons=r.reasons)
 
     @app.patch("/v1/guardrails/{key}")
     def guardrail_toggle(key: str, req: GuardrailToggleRequest) -> dict:

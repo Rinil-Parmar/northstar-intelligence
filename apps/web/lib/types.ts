@@ -161,8 +161,8 @@ export interface AgentRegistryResponse {
 export interface GuardrailInfo {
   key: string;
   name: string;
-  stage: string; // input | output
-  action: string; // block | quarantine
+  stage: string; // input | document | output
+  action: string; // block | quarantine | mask
   rules: number;
   entities?: string[];
   patterns?: string[];

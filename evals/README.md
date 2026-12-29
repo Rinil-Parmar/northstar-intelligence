@@ -41,6 +41,9 @@ uv run pytest -q
 # add the judged metrics locally (needs a key and a reachable LiteLLM proxy)
 uv run --group judged pytest -q
 
+# what the guardrails catch and what they wrongly stop (add --ai to measure the AI check)
+uv run python attack_report.py
+
 # the retrieval scorecard (needs a running Harbour with seed data; HARBOUR_URL defaults to :8001)
 uv run python report.py
 

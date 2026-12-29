@@ -14,6 +14,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from northstar_contracts import AskRequest, AskResponse
 from northstar_contracts.identity import current_user, protect
+from northstar_contracts.pii import mask_pii
 from sqlalchemy.orm import sessionmaker
 
 from . import agent_store, store
@@ -105,6 +106,8 @@ def create_app(
     def run_agent(key: str, req: AgentRunRequest, owner: str = Depends(current_user)) -> AgentRunResponse:
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
+        # A run is saved with its inputs, so private data comes out before anything is stored.
+        req = req.model_copy(update={"inputs": {k: mask_pii(v)[0] for k, v in req.inputs.items()}})
         try:
             resp = agents.start(key, req)
             agent_store.save_run(session_factory, owner, req.inputs.get("question", ""), resp)
@@ -190,12 +193,13 @@ def create_app(
         nb = store.get_notebook(session_factory, owner, nb_id)
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
-        # Save the question first, so it is kept whatever happens to the answer.
-        user_msg = store.add_message(session_factory, nb_id, role="user", content=req.question)
+        # Save the question first, so it is kept whatever happens to the answer. Private data in it is not.
+        question, _ = mask_pii(req.question)
+        user_msg = store.add_message(session_factory, nb_id, role="user", content=question)
         # Self-title a fresh notebook from its first question.
         if nb["message_count"] == 0 and nb["title"] == "Untitled notebook":
             store.rename_notebook(
-                session_factory, owner, nb_id, req.question.strip()[:60] or "Untitled notebook"
+                session_factory, owner, nb_id, question.strip()[:60] or "Untitled notebook"
             )
         return user_msg
 

@@ -17,7 +17,8 @@ def test_seed_creates_enabled_rules(session_factory):
     reg = _reg(session_factory)
     rules = {r["key"]: r for r in reg.list_rules()}
     assert {"injection", "advice", "poison", "pii_output"} <= set(rules)
-    assert all(r["enabled"] for r in rules.values())
+    # Everything is on except the AI check: it costs time and money, so Compliance decides.
+    assert [key for key, r in rules.items() if not r["enabled"]] == ["ai_check"]
     assert rules["injection"]["version"] == 1
 
 

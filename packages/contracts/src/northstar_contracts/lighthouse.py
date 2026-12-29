@@ -1,4 +1,4 @@
-"""Lighthouse inference contract (POST /v1/inference and POST /v1/inference/stream)."""
+"""Lighthouse inference contract (POST /v1/inference and POST /v1/inference/stream), and the document scan."""
 
 from __future__ import annotations
 
@@ -11,6 +11,20 @@ class InferenceRequest(BaseModel):
     agent_id: str
     task_type: str
     prompt: str
+    # The part of the prompt the user typed. Without it the whole prompt is judged as a question, which is
+    # stricter, so leaving it out is safe.
+    question: str | None = None
+
+
+class DocumentScanRequest(BaseModel):
+    """POST /v1/guardrails/document: may this text be stored where a model will read it?"""
+
+    content: str
+
+
+class DocumentScanResult(BaseModel):
+    decision: str  # allow | quarantine
+    reasons: list[str]
 
 
 class InferenceResponse(BaseModel):

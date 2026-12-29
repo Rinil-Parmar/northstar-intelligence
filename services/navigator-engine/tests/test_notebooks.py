@@ -120,3 +120,18 @@ def test_an_answer_is_marked_answered(session_factory, sample_hits, ok_response)
         headers=ALICE,
     )
     assert [m["status"] for m in r.json()["messages"]] == ["answered", "answered"]
+
+
+def test_private_data_is_masked_in_everything_we_store(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    question = "What is the wire limit for SIN 046 454 286?"
+    nb = c.post("/v1/notebooks", json={}, headers=ALICE).json()
+    asked = c.post(f"/v1/notebooks/{nb['id']}/ask", json={"question": question}, headers=ALICE)
+    c.post("/v1/agents/credit-risk/run", json={"inputs": {"question": question}}, headers=ALICE)
+
+    saved = c.get(f"/v1/notebooks/{nb['id']}", headers=ALICE).json()
+    runs = c.get("/v1/agents/runs", headers=ALICE).json()["runs"]
+    masked = "What is the wire limit for SIN [SIN 1]?"
+    assert saved["title"] == saved["messages"][0]["content"] == masked
+    assert [r["question"] for r in runs] == [masked]
+    assert "046 454 286" not in asked.text

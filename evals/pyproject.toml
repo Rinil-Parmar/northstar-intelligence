@@ -38,7 +38,7 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-# Navigator's source is importable for the grounding test; the Lighthouse guardrails module is loaded
-# standalone in the test (it has no relative imports), so the heavy Lighthouse package is never imported.
-pythonpath = [".", "../services/navigator-engine/src"]
+# Navigator's source is importable for the grounding test, and Lighthouse's for the guardrails. Only its
+# guardrail modules are imported, which need no database or Redis.
+pythonpath = [".", "../services/navigator-engine/src", "../services/lighthouse-control/src"]
 testpaths = ["tests"]

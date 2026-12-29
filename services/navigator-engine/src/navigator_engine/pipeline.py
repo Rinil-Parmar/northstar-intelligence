@@ -86,7 +86,9 @@ def run_ask(
 
     prompt = _build_prompt(req.question, search.hits)
     result = inference.infer(
-        InferenceRequest(agent_id=req.agent_id, task_type=task_type, prompt=prompt)
+        InferenceRequest(
+            agent_id=req.agent_id, task_type=task_type, prompt=prompt, question=req.question
+        )
     )
     grounded, citations = _assess_grounding(result.content, search.hits)
     return AskResponse(
@@ -117,7 +119,9 @@ def stream_ask(
     prompt = _build_prompt(req.question, search.hits)
     answer = ""
     for event in inference.stream(
-        InferenceRequest(agent_id=req.agent_id, task_type=task_type, prompt=prompt)
+        InferenceRequest(
+            agent_id=req.agent_id, task_type=task_type, prompt=prompt, question=req.question
+        )
     ):
         if isinstance(event, InferenceDelta):
             answer += event.text

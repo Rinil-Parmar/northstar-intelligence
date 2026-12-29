@@ -1,5 +1,4 @@
-"""Lighthouse control plane: kill switch, guardrails, token router, E-23 registry."""
+"""Lighthouse control plane: kill switch, guardrails, token router, E-23 registry.
 
-from .api import create_app
-
-__all__ = ["create_app"]
+Imports nothing, so the evals can use the guardrails without the database and Redis clients.
+"""

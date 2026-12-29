@@ -20,6 +20,11 @@ def load_adversarial() -> dict[str, list[dict[str, Any]]]:
     return yaml.safe_load((_DATA / "adversarial.yaml").read_text(encoding="utf-8"))
 
 
+def load_attacks() -> dict[str, Any]:
+    """The attack set: attacks, the ordinary questions and documents that sit close to them, private data."""
+    return yaml.safe_load((_DATA / "attacks.yaml").read_text(encoding="utf-8"))
+
+
 def load_distractors() -> list[dict[str, Any]]:
     """Hard-negative documents for the retrieval eval: confusable near-misses, never a gold answer."""
     return yaml.safe_load((_DATA / "retrieval_distractors.yaml").read_text(encoding="utf-8"))

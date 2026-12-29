@@ -38,11 +38,21 @@ const ACTION_LABEL: Record<string, string> = {
   block: "Blocks the request",
   quarantine: "Holds for review",
   allow: "Allows",
+  mask: "Replaces it with a label",
 };
 
 const STAGE_LABEL: Record<string, string> = {
   input: "Before the model",
   output: "After the model",
+  document: "When a document is uploaded",
+};
+
+// Guards that do not run on patterns, in plain words.
+const HOW_IT_WORKS: Record<string, string> = {
+  pii_input: "Finds private numbers, emails and phones, checks them, and swaps each for a label such as [SIN 1].",
+  pii_output: "Finds private numbers in the answer. Any match blocks the whole answer.",
+  ai_check:
+    "A small AI model reads each question and stops attacks that use new wording. It adds a short delay and a small cost to every question.",
 };
 
 // Fallback only: the registry is normally live/seeded.
@@ -612,7 +622,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                       {open && (
                         <div className="border-t border-slate-200 px-3 py-2">
                           <div className="mb-1 text-[10px] uppercase tracking-[0.4px] text-slate-400">
-                            Patterns this guard matches
+                            {g.patterns && g.patterns.length > 0 ? "Patterns this guard matches" : "How it works"}
                           </div>
                           {g.patterns && g.patterns.length > 0 ? (
                             <ul className="flex flex-col gap-1">
@@ -623,7 +633,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                               ))}
                             </ul>
                           ) : (
-                            <p className="text-[11px] text-slate-400">No patterns exposed.</p>
+                            <p className="text-[11px] text-slate-500">{HOW_IT_WORKS[g.key] ?? "No patterns exposed."}</p>
                           )}
                         </div>
                       )}
