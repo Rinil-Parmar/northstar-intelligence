@@ -741,3 +741,23 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-29 yes
 - Next recommended task: T-010 (Create and Pages), then T-019 (deployment) once I pick the cloud. Codex should
   audit the audit chain and the two-person rules.
+
+## [T-042] Make it fast: kept connections, shared data, answers that carry on
+- Agent: claude
+- Branch: `feat/T-042-fast` (PR #49)
+- What changed: services call each other through one kept client (`northstar_contracts/http.py`) and use
+  `127.0.0.1`. Harbour remembers the embeddings of the last 256 single texts, by hash. The web app reads
+  everything through `apps/web/lib/queries.ts` (TanStack Query, my change to the locked stack). The answer being
+  written lives in `lib/answer.ts` (Zustand), so it survives a visit to another page, and so does an agent run.
+  Every page has a `loading.tsx`, and the answer stream has a new `step` event for real progress.
+- How to test: the three service suites and `evals`; in the app, ask a question, go to another page, and come
+  back. Then stop Lighthouse and open the dashboard: it must warn, never say "all caught up".
+- Good to know: read approvals, guardrails and stop switches with `useLive`, never plain `useQuery`, which shows
+  the old copy first. Pages are frames the browser keeps for 5 minutes, so never put data in a `page.tsx`. Opened
+  documents and revealed private data stay out of `queries.ts`, because each view is audited. When a name is in
+  `.env` twice, the first line wins.
+- Measured on my PC: a new question went from 12.7s to about 2.2s, and going back to most pages takes under 0.1s.
+- Not covered: there is no automated test for the web screens, they were checked by hand.
+- Verified: 2026-12-29 yes
+- Next recommended task: T-043, better notebook answers (choose the documents, filter by role before ranking,
+  read neighbouring passages), then T-010. Codex should audit `useLive` and the kept clients.
