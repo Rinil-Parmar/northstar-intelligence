@@ -786,3 +786,23 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-29 yes
 - Next recommended task: T-010 Part A (Pages: drafts, review, approval), then Part B (Create decks), then
   T-019. Codex should audit `gather` and `_assess`.
+
+## [T-010] Part A1, Pages: write it, have a colleague approve it, keep the proof
+- Agent: claude
+- Branch: `feat/T-010-pages` (PR #51)
+- What changed: a new Pages screen in Navigator. A page can be opened only by people who can read all of its
+  source documents, and Harbour decides that each time (`POST /documents/readable`). Someone other than the
+  author approves an exact version. All the rules are in `page_store.py`, and allowed text and private-data
+  checks are in `page_content.py`. Navigator has its own sealed log, checked with the other two. Observability
+  shows ten requests at a time with a filter. The reasons are in ADR-004.
+- How to test: the three service suites and `evals`; then step 5 of `docs/RUNNING.md`. Harbour, Lighthouse and
+  Navigator need a restart together.
+- Good to know: an approved page that no longer matches its signed hash is not shown. Sending the same save
+  twice is not a conflict, so the editor can safely retry (`lib/page-save.ts`). The pinned pnpm is 10.26.1,
+  because 10.26.0 wrongly rejects a normal package. Keep the supply-chain rules on.
+- Not covered: sending a page back and taking it back to edit were not clicked through, only tested in the
+  service. Text pasted from a document that is not listed is not noticed. The web screens have no automated
+  tests.
+- Verified: 2026-12-29 yes, I merged it. CI was green.
+- Next recommended task: a commercial credit review built on Pages and the Credit Risk agent, before Create
+  decks. Codex should audit `page_store.py`.
