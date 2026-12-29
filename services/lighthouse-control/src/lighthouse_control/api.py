@@ -17,14 +17,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from .agent_inventory import list_registered, seed_agents
-from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, record_audit
+from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, record_audit, tokens_used
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient
+from .ratelimit import within_rate
 from .registry import list_models, seed_defaults
-from .router import COST_RATES, TASK_ROUTES, choose_model, estimate_cost
+from .router import COST_RATES, TASK_ROUTES, choose_model, price
 from .telemetry import current_trace_id, setup_telemetry
 
 logger = logging.getLogger("lighthouse.api")
@@ -109,6 +110,38 @@ def create_app(
                 detail={"trace_id": trace_id, "reason": "This agent is stopped. Compliance can restart it."},
             )
 
+        if not within_rate(redis_client, req.agent_id, settings.rate_limit_per_min):
+            logger.warning("rate limit hit: agent=%s limit=%s/min", req.agent_id, settings.rate_limit_per_min)
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "trace_id": trace_id,
+                    "reasons": [
+                        f"Rate limit reached ({settings.rate_limit_per_min} requests a minute for this "
+                        "agent). Try again shortly."
+                    ],
+                },
+            )
+
+        if settings.token_budget and tokens_used(session_factory) >= settings.token_budget:
+            record_audit(
+                session_factory,
+                trace_id=trace_id,
+                agent_id=req.agent_id,
+                policy_decision="budget",
+                detail=f"token budget of {settings.token_budget:,} exhausted",
+            )
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "trace_id": trace_id,
+                    "reasons": [
+                        "The token budget for this period is exhausted, so new requests are blocked. "
+                        "Raise the budget or wait for the next period."
+                    ],
+                },
+            )
+
         gin = guard.scan_input(req.prompt)
         if gin.decision in ("block", "quarantine"):
             record_audit(
@@ -147,7 +180,10 @@ def create_app(
                 status_code=502, detail={"trace_id": trace_id, "reasons": gout.reasons}
             )
 
+        prompt_tokens = int(result.get("prompt_tokens", 0))
+        completion_tokens = int(result.get("completion_tokens", 0))
         tokens = int(result.get("tokens", 0)) or _estimate_tokens(req.prompt, result["content"])
+        cost = price(model, prompt_tokens, completion_tokens, tokens)
         record_audit(
             session_factory,
             trace_id=trace_id,
@@ -157,6 +193,7 @@ def create_app(
             pii_redacted_count=gin.pii_count,
             detail=f"task={req.task_type}",
             tokens=tokens,
+            cost_usd=cost,
         )
         logger.info("inference allowed: agent=%s model=%s usage=%s", req.agent_id, model, tokens)
         return {
@@ -165,7 +202,7 @@ def create_app(
             "content": result["content"],
             "decision": "allow",
             "tokens": tokens,
-            "cost_estimate": estimate_cost(model, tokens),
+            "cost_estimate": cost,
         }
 
     @app.post("/v1/killswitch/{agent_id}")
@@ -223,12 +260,12 @@ def create_app(
         m = audit_metrics(session_factory)
         m["cost_rates"] = COST_RATES
         m["routes"] = TASK_ROUTES
-        # Turn token counts into money and headroom. Cost is each model's tokens at its own rate.
-        tokens_by_model = m.pop("tokens_by_model", {})
-        cost = sum(COST_RATES.get(mid, 0.0) * tok / 1000 for mid, tok in tokens_by_model.items())
-        m["cost_usd"] = round(cost, 4)
+        m.pop("tokens_by_model", None)
+        # Spend is the sum of each request's real priced cost (audit_metrics["cost_usd"]), not a blended
+        # estimate. Headroom and the live rate limit come from settings.
         m["token_budget"] = settings.token_budget
         m["tokens_remaining"] = max(settings.token_budget - m["tokens_used"], 0)
+        m["rate_limit_per_min"] = settings.rate_limit_per_min
         return m
 
     @app.get("/v1/guardrails")

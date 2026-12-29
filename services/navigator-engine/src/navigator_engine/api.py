@@ -48,6 +48,8 @@ def _unanswered(e: LighthouseError | httpx.HTTPError) -> tuple[int, str, str]:
     if isinstance(e, LighthouseError) and e.reasons:
         if e.status_code == 503:
             return 503, "halted", "This assistant is stopped, so your question was not sent to the AI."
+        if e.status_code == 429:
+            return 429, "throttled", "; ".join(e.reasons)
         return e.status_code, "blocked", "; ".join(e.reasons)
     return 502, "failed", "Your question was not answered because a service did not respond. Try again."
 

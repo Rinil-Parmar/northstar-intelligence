@@ -131,6 +131,7 @@ export interface MetricsResponse {
   token_budget: number;
   tokens_remaining: number;
   cost_usd: number;
+  rate_limit_per_min?: number;
 }
 
 // Agent inventory (Lighthouse T-027): the governance registry for agent caller identities.

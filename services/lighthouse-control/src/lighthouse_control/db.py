@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, create_engine, func, text
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, create_engine, func, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -27,6 +27,8 @@ class LhAuditLog(Base):
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Total tokens the model reported for this request (0 for blocked/halted requests that never ran).
     tokens: Mapped[int] = mapped_column(Integer, default=0)
+    # USD cost of this request, priced from input and output tokens (0 for requests that never ran).
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -107,3 +109,6 @@ def init_db(engine: Engine) -> None:
     # columns to a table that already exists, so bring the tokens column in by hand if it is missing.
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE lh_audit_log ADD COLUMN IF NOT EXISTS tokens INTEGER NOT NULL DEFAULT 0"))
+        conn.execute(
+            text("ALTER TABLE lh_audit_log ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0")
+        )
