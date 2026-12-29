@@ -1,9 +1,18 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { DashboardHeader } from "@/components/DashboardHeader";
 import { getSession } from "@/lib/auth";
 import { PILLARS } from "@/lib/pillars";
-import type { CatalogResponse, GuardrailsResponse, MetricsResponse, NotebookSummary } from "@/lib/types";
+import type {
+  AgentRunHistory,
+  CatalogResponse,
+  GuardrailsResponse,
+  MetricsResponse,
+  ModelInfo,
+  NotebookSummary,
+  StoredRun,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +23,16 @@ async function getJson<T>(url: string, headers?: Record<string, string>): Promis
     return (await r.json()) as T;
   } catch {
     return null;
+  }
+}
+
+// A real health ping per service, so the status on each card reflects what is actually running.
+async function up(base: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${base}/health`, { cache: "no-store" });
+    return r.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -46,6 +65,7 @@ function PillarCard({
   iconBg,
   name,
   sub,
+  up,
   status,
   stats,
   linkColor,
@@ -56,6 +76,7 @@ function PillarCard({
   iconBg: string;
   name: string;
   sub: string;
+  up: boolean;
   status: string;
   stats: { value: string; label: string }[];
   linkColor: string;
@@ -71,8 +92,8 @@ function PillarCard({
             <div className="text-xs text-slate-500">{sub}</div>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+        <div className={`flex items-center gap-1.5 text-[11px] font-medium ${up ? "text-emerald-600" : "text-red-600"}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${up ? "bg-emerald-600" : "bg-red-600"}`} />
           {status}
         </div>
       </div>
@@ -138,10 +159,16 @@ const lineIcon = (stroke: string) => (
 );
 
 export default async function DashboardPage() {
-  const [catalog, metrics, guardrails] = await Promise.all([
+  const session = await getSession();
+
+  const [catalog, metrics, guardrails, registry, navUp, harbourUp, lighthouseUp] = await Promise.all([
     getJson<CatalogResponse>(`${PILLARS.harbour}/catalog`),
     getJson<MetricsResponse>(`${PILLARS.lighthouse}/v1/metrics`),
     getJson<GuardrailsResponse>(`${PILLARS.lighthouse}/v1/guardrails`),
+    getJson<{ models: ModelInfo[] }>(`${PILLARS.lighthouse}/v1/registry`),
+    up(PILLARS.navigator),
+    up(PILLARS.harbour),
+    up(PILLARS.lighthouse),
   ]);
 
   const datasets = catalog?.stats.documents ?? null;
@@ -154,51 +181,36 @@ export default async function DashboardPage() {
     : null;
   const guardrailCount = guardrails?.guardrails.length ?? null;
 
-  const session = await getSession();
   const notebooks = session
     ? (await getJson<NotebookSummary[]>(`${PILLARS.navigator}/v1/notebooks`, { "x-ns-user": session.email })) ?? []
     : [];
   const recentNotebooks = notebooks.slice(0, 4);
 
+  const runsBody = session
+    ? await getJson<AgentRunHistory>(`${PILLARS.navigator}/v1/agents/runs?limit=50`, { "x-ns-user": session.email })
+    : null;
+  const pending: StoredRun[] = (runsBody?.runs ?? []).filter((r) => r.status === "awaiting_human");
+
+  const firstName = session?.name?.split(/\s+/)[0] ?? "";
+  const asOf = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
   return (
     <>
-      {/* Top bar */}
-      <header className="flex items-center gap-4 border-b border-slate-200 bg-white px-8 py-3.5">
-        <div className="relative w-full max-w-[480px]">
-          <label htmlFor="global-search" className="sr-only">
-            Search
-          </label>
-          <input
-            id="global-search"
-            type="text"
-            placeholder="Search notebooks, data, models..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          />
-          <svg className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-            <circle cx="6.5" cy="6.5" r="4.5" />
-            <path d="M10 10l4 4" />
-          </svg>
-        </div>
-        <div className="flex-1" />
-        <button aria-label="Notifications" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 5.5a4 4 0 00-8 0c0 4.5-2 6-2 6h12s-2-1.5-2-6" />
-            <path d="M9.15 13.5a1.33 1.33 0 01-2.3 0" />
-          </svg>
-        </button>
-        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-blue-600 text-xs font-semibold text-white">RP</div>
-      </header>
+      <DashboardHeader
+        user={{ name: session?.name ?? "", email: session?.email ?? "" }}
+        notebooks={notebooks}
+        datasets={catalog?.datasets ?? []}
+        models={registry?.models ?? []}
+        pending={pending}
+      />
 
       {/* Content */}
       <div className="flex flex-1 flex-col gap-6 p-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-[26px] font-bold text-slate-900">Welcome back</h1>
-            <p className="mt-1 text-sm text-slate-500">Platform overview · Last updated 2 min ago</p>
-          </div>
-          <button className="rounded-md bg-blue-600 px-[18px] py-2.5 text-[13px] font-medium text-white hover:bg-blue-800">
-            New Notebook
-          </button>
+        <div>
+          <h1 className="font-display text-[26px] font-bold text-slate-900">
+            Welcome back{firstName ? `, ${firstName}` : ""}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">Platform overview · as of {asOf}</p>
         </div>
 
         {/* Pillar cards */}
@@ -213,7 +225,8 @@ export default async function DashboardPage() {
             }
             name="Navigator"
             sub="AI Workspace"
-            status={metrics ? "Active" : "Offline"}
+            up={navUp}
+            status={navUp ? "Active" : "Offline"}
             stats={[
               { value: fmt(requests), label: "Requests routed" },
               { value: fmt(datasets), label: "Datasets available" },
@@ -233,7 +246,8 @@ export default async function DashboardPage() {
             }
             name="Harbour"
             sub="Data Foundation"
-            status={catalog ? "Healthy" : "Offline"}
+            up={harbourUp}
+            status={harbourUp ? "Healthy" : "Offline"}
             stats={[
               { value: fmt(datasets), label: "Datasets" },
               { value: quality === null ? "-" : `${quality}%`, label: "Quality score" },
@@ -251,7 +265,8 @@ export default async function DashboardPage() {
             }
             name="Lighthouse"
             sub="Control Plane"
-            status={metrics || guardrails ? "Secure" : "Offline"}
+            up={lighthouseUp}
+            status={lighthouseUp ? "Secure" : "Offline"}
             stats={[
               { value: fmt(guardrailCount), label: "Guardrails" },
               { value: fmt(blocked), label: "Blocked" },
@@ -261,13 +276,56 @@ export default async function DashboardPage() {
           />
         </div>
 
+        {/* Approvals waiting for you */}
+        <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-6">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-slate-900">
+              Approvals waiting for you
+              {pending.length > 0 && (
+                <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">{pending.length}</span>
+              )}
+            </h2>
+            {pending.length > 0 && (
+              <Link href="/navigator/agents" className="flex items-center gap-1 text-xs font-medium text-blue-600">
+                Review all
+                {Arrow}
+              </Link>
+            )}
+          </div>
+          {pending.length === 0 ? (
+            <p className="py-1 text-[13px] text-slate-400">No runs are waiting for your review. You are all caught up.</p>
+          ) : (
+            <div className="flex flex-col">
+              {pending.slice(0, 4).map((r, i) => (
+                <Link
+                  key={r.id}
+                  href={`/navigator/agents?run=${r.id}`}
+                  className={`flex items-center gap-3 py-3 ${i === Math.min(pending.length, 4) - 1 ? "" : "border-b border-slate-100"}`}
+                >
+                  <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md bg-amber-50">
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#D97706" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M7 4v3l2 1" />
+                      <circle cx="7" cy="7" r="5.5" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium text-slate-900">{r.question || r.agent_key}</div>
+                    <div className="mt-0.5 text-[11px] text-amber-600">{r.agent_key} · awaiting your review</div>
+                  </div>
+                  <span className="flex-shrink-0 text-slate-300">{Arrow}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Bottom row */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-4">
           {/* Recent notebooks */}
           <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-[15px] font-semibold text-slate-900">Recent Notebooks</h2>
-              <Link href="/navigator" className="text-xs font-medium">
+              <Link href="/navigator" className="text-xs font-medium text-blue-600">
                 View all
               </Link>
             </div>
@@ -276,16 +334,17 @@ export default async function DashboardPage() {
                 <p className="py-3 text-[13px] text-slate-400">No notebooks yet. Open Navigator to start one.</p>
               ) : (
                 recentNotebooks.map((n, i) => (
-                  <NotebookRow
-                    key={n.id}
-                    title={n.title}
-                    meta={`${n.message_count} ${n.message_count === 1 ? "message" : "messages"} · ${fmtWhen(n.updated_at)}`}
-                    tag="Notebook"
-                    tagClass="bg-blue-100 text-blue-700"
-                    iconBg="bg-blue-50"
-                    icon={lineIcon("#2563EB")}
-                    last={i === recentNotebooks.length - 1}
-                  />
+                  <Link key={n.id} href={`/navigator?nb=${n.id}`} className="-mx-2 rounded-md px-2 hover:bg-slate-50">
+                    <NotebookRow
+                      title={n.title}
+                      meta={`${n.message_count} ${n.message_count === 1 ? "message" : "messages"} · ${fmtWhen(n.updated_at)}`}
+                      tag="Notebook"
+                      tagClass="bg-blue-100 text-blue-700"
+                      iconBg="bg-blue-50"
+                      icon={lineIcon("#2563EB")}
+                      last={i === recentNotebooks.length - 1}
+                    />
+                  </Link>
                 ))
               )}
             </div>
@@ -301,12 +360,12 @@ export default async function DashboardPage() {
               <StatTile label="PII Vaulted" value={fmt(piiVault)} note="reversible tokens" noteClass="text-emerald-600" />
             </div>
             <div className="mt-1 flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2.5">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-                <path d="M7 1v12M1 7h12" />
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M7 1l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V3l5-2z" />
               </svg>
-              <span className="font-mono text-[11px] text-slate-500">trace_id: ns-dash-live</span>
+              <span className="text-[11px] text-slate-500">{fmt(guardrailCount)} guardrails active</span>
               <div className="flex-1" />
-              <span className="text-[11px] text-slate-500">OSFI E-23 compliant</span>
+              <span className="text-[11px] text-slate-500">Immutable audit log (OSFI E-23)</span>
             </div>
           </div>
         </div>

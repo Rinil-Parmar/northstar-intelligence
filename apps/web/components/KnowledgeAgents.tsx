@@ -172,6 +172,22 @@ export function KnowledgeAgents() {
     setNote("");
   }
 
+  // Open a specific run named in ?run= (from the dashboard's "approvals waiting"), so a reviewer lands
+  // straight on the run to decide. Owner-scoped by the BFF, so another user's id returns nothing.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("run");
+    if (!id) return;
+    (async () => {
+      try {
+        const r = await fetch(`/api/agents/runs/${id}`, { cache: "no-store" });
+        if (r.ok) openRun((await r.json()) as StoredRun);
+      } catch {
+        /* a missing run just leaves the picker as-is */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function run() {
     if (!selected || busy) return;
     setBusy(true);
