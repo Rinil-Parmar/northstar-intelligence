@@ -89,3 +89,17 @@ def test_metrics_expose_the_rate_limit(session_factory, redis_client, settings):
     s = _settings(settings, rate_limit_per_min=42)
     client = _client(session_factory, redis_client, s)
     assert client.get("/v1/metrics").json()["rate_limit_per_min"] == 42
+
+
+def test_a_blocked_answer_still_counts_toward_the_budget(session_factory, redis_client, settings):
+    # The model ran and was paid for, even though its answer was withheld.
+    class Leaky(FakeLiteLLM):
+        def complete(self, model: str, prompt: str, metadata: dict | None = None) -> dict:
+            return {**super().complete(model, prompt, metadata), "content": "The SIN is 130-692-544."}
+
+    s = _settings(settings, token_budget=1000)
+    client = _client(session_factory, redis_client, s, litellm=Leaky(prompt_tokens=1000, completion_tokens=500))
+    assert _infer(client).status_code == 502
+    m = client.get("/v1/metrics").json()
+    assert (m["tokens_used"], m["cost_usd"]) == (1500, 0.0075)
+    assert _infer(client).status_code == 429

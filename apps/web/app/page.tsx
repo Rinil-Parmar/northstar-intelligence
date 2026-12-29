@@ -177,7 +177,7 @@ export default async function DashboardPage() {
   const quality = catalog?.stats.quality_score ?? null;
   const requests = metrics?.total_requests ?? null;
   const blocked = metrics
-    ? (metrics.by_decision.block ?? 0) + (metrics.by_decision.quarantine ?? 0) + (metrics.by_decision.halt ?? 0)
+    ? (metrics.by_decision.block ?? 0) + (metrics.by_decision.quarantine ?? 0) + (metrics.by_decision.halt ?? 0) + (metrics.by_decision.budget ?? 0)
     : null;
   const guardrailCount = guardrails?.guardrails.length ?? null;
 
