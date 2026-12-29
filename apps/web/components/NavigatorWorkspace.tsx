@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
+import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
-import { readAskEvents } from "@/lib/ask-stream";
-import type { NotebookDetail, NotebookMessage, NotebookSummary } from "@/lib/types";
+import { ask, stopAnswer, useWorkspace } from "@/lib/answer";
+import { queries } from "@/lib/queries";
+import type { NotebookMessage, NotebookSummary } from "@/lib/types";
 
 function fmtWhen(iso: string | null): string {
   if (!iso) return "";
@@ -23,15 +26,6 @@ function fmtWhen(iso: string | null): string {
   return new Date(iso).toLocaleDateString();
 }
 
-async function getJson<T>(url: string): Promise<T | null> {
-  try {
-    const r = await fetch(url, { cache: "no-store" });
-    return r.ok ? ((await r.json()) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
 // Why a saved question has no answer.
 const UNANSWERED: Record<string, string> = {
   blocked: "Blocked by a safety rule",
@@ -40,63 +34,45 @@ const UNANSWERED: Record<string, string> = {
   failed: "Not answered",
 };
 
-// The answer being written now. It belongs to one notebook, which may not be the one on screen.
-type Pending = { nbId: string; question: string; text: string; error: string | null };
+const setActiveId = (activeId: string | null) => useWorkspace.setState({ activeId });
 
 export function NavigatorWorkspace() {
   const { toast } = useToast();
-  const [notebooks, setNotebooks] = useState<NotebookSummary[] | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<NotebookDetail | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  const qc = useQueryClient();
+  const { activeId, live: pending, sending, stopping } = useWorkspace();
+  const listQ = useQuery(queries.notebooks());
+  const notebooks = listQ.data;
+  const detailQ = useQuery({ ...queries.notebook(activeId ?? ""), enabled: activeId !== null });
+  const detail = activeId ? detailQ.data : undefined;
   const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [pending, setPending] = useState<Pending | null>(null);
   const [search, setSearch] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [openDoc, setOpenDoc] = useState<string | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const abort = useRef<AbortController | null>(null);
-  const shownId = useRef<string | null>(null);
-  shownId.current = activeId;
   // Follow the answer down as it grows, until the reader scrolls up to re-read something.
   const thread = useRef<HTMLDivElement | null>(null);
   const follow = useRef(false);
 
-  const loadList = useCallback(async () => {
-    const list = await getJson<NotebookSummary[]>("/api/notebooks");
-    setNotebooks(list ?? []);
-    return list ?? [];
-  }, []);
+  const refreshList = () => qc.invalidateQueries({ queryKey: queries.notebooks().queryKey });
 
-  const loadDetail = useCallback(async (id: string) => {
-    setLoadingDetail(true);
-    const d = await getJson<NotebookDetail>(`/api/notebooks/${id}`);
-    if (shownId.current !== id) return;
-    setDetail(d);
-    setLoadingDetail(false);
-  }, []);
-
-  // First load: fetch notebooks and open the one named in ?nb= (from the dashboard), else the most recent.
+  // On arrival, open the notebook named in ?nb= (from the dashboard), else the last one open, else the newest.
+  const arrived = useRef(false);
   useEffect(() => {
-    (async () => {
-      const list = await loadList();
-      const wanted = new URLSearchParams(window.location.search).get("nb");
-      if (wanted && list.some((n) => n.id === wanted)) {
-        setActiveId(wanted);
-      } else if (list.length > 0) {
-        setActiveId(list[0].id);
-      }
-    })();
-  }, [loadList]);
+    if (!notebooks || arrived.current) return;
+    const wanted = new URLSearchParams(window.location.search).get("nb");
+    const has = (id: string | null) => id !== null && notebooks.some((n) => n.id === id);
+    if (wanted && !has(wanted) && listQ.isFetching) return; // it may be newer than the list in memory
+    arrived.current = true;
+    const lastOpen = useWorkspace.getState().activeId;
+    setActiveId(has(wanted) ? wanted : has(lastOpen) ? lastOpen : (notebooks[0]?.id ?? null));
+  }, [notebooks, listQ.isFetching]);
 
   useEffect(() => {
-    follow.current = false;
-    if (activeId) loadDetail(activeId);
-    else setDetail(null);
-  }, [activeId, loadDetail]);
+    // Back on a notebook whose answer is still being written: carry on following it.
+    follow.current = useWorkspace.getState().live?.nbId === activeId && useWorkspace.getState().sending;
+    setEditingTitle(false);
+  }, [activeId]);
 
   useEffect(() => {
     if (follow.current && thread.current) thread.current.scrollTop = thread.current.scrollHeight;
@@ -107,88 +83,27 @@ export function NavigatorWorkspace() {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: "Untitled notebook" }),
-    });
-    if (!r.ok) {
+    }).catch(() => null);
+    if (!r?.ok) {
       toast("error", "Could not create a notebook. Is the stack running?");
       return null;
     }
     const nb = (await r.json()) as NotebookSummary;
-    await loadList();
+    await refreshList();
     setActiveId(nb.id);
     return nb.id;
-  }
-
-  // Swap the in-flight turn for the saved one in a single render, so nothing flickers or doubles up.
-  async function showSaved(nbId: string) {
-    const d = await getJson<NotebookDetail>(`/api/notebooks/${nbId}`);
-    if (d && shownId.current === nbId) setDetail(d);
-    setPending(null);
-    await loadList();
-  }
-
-  // After Stop, Navigator saves the text so far once the sentence in progress ends. Wait for that.
-  async function showStopped(nbId: string) {
-    for (let i = 0; i < 40; i++) {
-      const d = await getJson<NotebookDetail>(`/api/notebooks/${nbId}`);
-      if (d?.messages.at(-1)?.role === "assistant") return showSaved(nbId);
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    setPending((p) => p && { ...p, error: "Stopped before an answer was saved." });
   }
 
   async function send() {
     const question = input.trim();
     if (!question || sending) return;
     setInput("");
-    setSending(true);
-    let nbId = activeId;
-    if (!nbId) {
-      nbId = await createNotebook();
-      if (!nbId) {
-        setSending(false);
-        return;
-      }
-    }
-    setPending({ nbId, question, text: "", error: null });
+    const nbId = activeId ?? (await createNotebook());
+    if (!nbId) return;
     follow.current = true;
-    const ctrl = new AbortController();
-    abort.current = ctrl;
-    try {
-      const r = await fetch(`/api/notebooks/${nbId}/ask`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question }),
-        signal: ctrl.signal,
-      });
-      if (!r.ok || !r.body) {
-        const data = await r.json().catch(() => ({}));
-        const reasons = data?.detail?.reasons as string[] | undefined;
-        setPending((p) => p && { ...p, error: reasons?.join("; ") || `Request failed (${r.status})` });
-        return;
-      }
-      let saved = false;
-      for await (const e of readAskEvents(r.body)) {
-        if (e.type === "delta") setPending((p) => p && { ...p, text: p.text + e.text });
-        else saved = true;
-      }
-      if (saved) await showSaved(nbId);
-      else setPending((p) => p && { ...p, error: "The connection dropped before the answer was finished." });
-    } catch {
-      if (ctrl.signal.aborted) await showStopped(nbId);
-      else
-        setPending(
-          (p) => p && { ...p, error: "Could not reach the Navigator service. Is the local stack running?" },
-        );
-    } finally {
-      abort.current = null;
-      setStopping(false);
-      setSending(false);
-    }
-  }
-
-  function stop() {
-    setStopping(true);
-    abort.current?.abort();
+    const saved = await ask(qc, nbId, question);
+    // The reader may have gone to another page while it was being written.
+    if (saved && window.location.pathname !== "/navigator") toast("success", "Your answer is ready in Navigator.");
   }
 
   async function saveTitle() {
@@ -201,8 +116,8 @@ export function NavigatorWorkspace() {
       body: JSON.stringify({ title }),
     });
     if (r.ok) {
-      setDetail((d) => (d ? { ...d, title } : d));
-      await loadList();
+      qc.setQueryData(queries.notebook(activeId).queryKey, (d) => d && { ...d, title });
+      await refreshList();
     } else {
       toast("error", "Could not rename the notebook.");
     }
@@ -217,8 +132,9 @@ export function NavigatorWorkspace() {
       return;
     }
     toast("success", "Notebook deleted.");
-    const list = await loadList();
-    setActiveId(list.length > 0 ? list[0].id : null);
+    qc.removeQueries({ queryKey: queries.notebook(activeId).queryKey });
+    setActiveId(notebooks?.find((n) => n.id !== activeId)?.id ?? null);
+    await refreshList();
   }
 
   const shown = useMemo(() => {
@@ -233,7 +149,8 @@ export function NavigatorWorkspace() {
     [messages],
   );
   const answered = lastAnswer?.status === "answered" ? lastAnswer : null;
-  const live = pending?.nbId === activeId ? pending : null;
+  // The live turn steps aside in the same render that shows the saved one, so nothing flickers or doubles up.
+  const live = pending?.nbId === activeId && !messages.some((m) => m.id === pending.savedId) ? pending : null;
   // The question is saved before the answer starts, so a reload part way may already show it.
   const last = messages.at(-1);
   const questionShown = last?.role === "user" && last.content === live?.question;
@@ -271,8 +188,14 @@ export function NavigatorWorkspace() {
           </div>
         </div>
         <div className="flex flex-1 flex-col overflow-y-auto">
-          {notebooks === null ? (
-            <div className="p-4 text-[11px] text-slate-400">Loading notebooks...</div>
+          {listQ.isPending ? (
+            <div className="p-4">
+              <SkeletonLines rows={5} label="Loading notebooks" />
+            </div>
+          ) : !notebooks ? (
+            <div role="alert" className="p-4 text-[11px] text-red-600">
+              Could not load your notebooks. Is the Navigator service running?
+            </div>
           ) : shown.length === 0 ? (
             <div className="p-4 text-[11px] text-slate-400">
               {notebooks.length === 0 ? "No notebooks yet. Create one to begin." : "No notebooks match your search."}
@@ -350,7 +273,7 @@ export function NavigatorWorkspace() {
               }}
               className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6"
             >
-              {messages.length === 0 && !live && !loadingDetail && (
+              {messages.length === 0 && !live && (
                 <div className="m-auto max-w-sm text-center">
                   <p className="text-sm text-slate-500">
                     Ask Navigator to begin. Answers are grounded in the Harbour sources your role is entitled to, routed through Lighthouse, and saved to this notebook with their trace.
@@ -423,12 +346,12 @@ export function NavigatorWorkspace() {
                     ) : live.text ? (
                       <div className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm leading-relaxed text-slate-800">
                         <div className="mb-2">
-                          <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">{stopping ? "Stopping..." : "Writing..."}</span>
+                          <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">{stopping ? "Stopping..." : live.savedId ? "Saving..." : "Writing..."}</span>
                         </div>
                         <div aria-live="polite" className="whitespace-pre-wrap">{live.text}</div>
                       </div>
                     ) : (
-                      <div role="status" className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-500">{stopping ? "Stopping..." : "Thinking..."}</div>
+                      <div role="status" className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-500">{stopping ? "Stopping..." : live.progress}</div>
                     )}
                   </div>
                 </div>
@@ -456,7 +379,7 @@ export function NavigatorWorkspace() {
                 </div>
                 {live && sending ? (
                   <button
-                    onClick={stop}
+                    onClick={stopAnswer}
                     disabled={stopping}
                     aria-label="Stop answering"
                     title="Stop answering"
@@ -481,6 +404,14 @@ export function NavigatorWorkspace() {
               </div>
             </div>
           </>
+        ) : listQ.isPending || (activeId && detailQ.isPending) ? (
+          <div className="p-6">
+            <SkeletonLines rows={3} className="h-20 max-w-[720px]" label="Loading the conversation" />
+          </div>
+        ) : activeId && detailQ.isError ? (
+          <div role="alert" className="m-auto max-w-sm px-6 text-center text-sm text-red-600">
+            Could not open this notebook. Pick another one, or try again in a moment.
+          </div>
         ) : (
           <div className="m-auto max-w-sm px-6 text-center">
             <p className="text-sm text-slate-500">

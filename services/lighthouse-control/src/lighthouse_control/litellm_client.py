@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator
 from typing import Protocol
 
 import httpx
+from northstar_contracts.http import service_client
 
 
 class InferenceClient(Protocol):
@@ -49,8 +50,7 @@ class LiteLLMClient:
     ) -> None:
         self._base = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        # Kept for the life of the service: setting one up takes about a second, which every call used to pay.
-        self._http = httpx.Client(timeout=timeout, transport=transport)
+        self._http = service_client(timeout, transport)
 
     def _payload(self, model: str, prompt: str, metadata: dict | None) -> dict:
         payload: dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}

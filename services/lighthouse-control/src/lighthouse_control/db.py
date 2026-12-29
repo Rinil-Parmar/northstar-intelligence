@@ -142,7 +142,7 @@ class ControlChange(Base):
 
 def make_engine(url: str) -> Engine:
     # Every request passes through here. The default keeps 5 connections and opens the rest again and again
-    # when it is busy, which is slow (about 2 seconds each for `localhost` on Windows).
+    # when it is busy, which is slow.
     return create_engine(url, future=True, pool_size=15, max_overflow=5)
 
 

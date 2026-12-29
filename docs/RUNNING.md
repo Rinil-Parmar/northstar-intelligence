@@ -44,7 +44,7 @@ your own, put the same value in `apps/web/.env.local`, or every call is refused 
 never commit it.
 
 > If port 5432 is already taken by a local Postgres, set `POSTGRES_PORT=55432` in `.env` and change
-> `DATABASE_URL` to `postgresql+psycopg://northstar:northstar@localhost:55432/northstar` so the services
+> `DATABASE_URL` to `postgresql+psycopg://northstar:northstar@127.0.0.1:55432/northstar` so the services
 > and the container agree.
 
 ## 2. Start the infra
@@ -101,7 +101,7 @@ corepack pnpm --filter web dev
 
 Open http://localhost:3000. The browser never calls a pillar or the database directly: every call goes
 through a route handler under `apps/web/app/api/*` that proxies to the services. Those handlers read
-`NAVIGATOR_URL`, `HARBOUR_URL`, and `LIGHTHOUSE_URL`, which default to `http://localhost:8003`, `:8001`,
+`NAVIGATOR_URL`, `HARBOUR_URL`, and `LIGHTHOUSE_URL`, which default to `http://127.0.0.1:8003`, `:8001`,
 and `:8002` - so with the services on the ports above, no extra config is needed.
 
 ## 5. Try it end to end

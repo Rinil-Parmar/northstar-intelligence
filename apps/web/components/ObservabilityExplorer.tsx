@@ -1,8 +1,11 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import type { TraceDetailResponse, TraceStepRow, TraceSummary } from "@/lib/types";
+import { SkeletonLines } from "@/components/Skeleton";
+import { queries } from "@/lib/queries";
+import type { TraceStepRow, TraceSummary } from "@/lib/types";
 
 type StageState = "ok" | "fail" | "flag" | "skipped" | "idle";
 
@@ -237,66 +240,31 @@ function Legend() {
 }
 
 export function ObservabilityExplorer() {
-  const [traces, setTraces] = useState<TraceSummary[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [rows, setRows] = useState<TraceStepRow[] | null>(null);
   const [query, setQuery] = useState("");
   const [replay, setReplay] = useState(0);
   const [revealed, setRevealed] = useState(0);
   const [activeStage, setActiveStage] = useState<number | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingTrace, setLoadingTrace] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
 
-  const loadTraces = useCallback(async (manual = false) => {
-    setRefreshing(true);
-    try {
-      const r = await fetch("/api/traces", { cache: "no-store" });
-      if (r.ok) {
-        const list = (((await r.json()).traces ?? []) as TraceSummary[]);
-        setTraces(list);
-        if (manual) {
-          setToast(
-            list.length
-              ? { kind: "info", msg: `Loaded ${list.length} trace${list.length === 1 ? "" : "s"}.` }
-              : { kind: "info", msg: "No traces yet. Run an ask or ingest a document, then refresh." },
-          );
-        }
-      } else {
-        setTraces([]);
-        if (manual) setToast({ kind: "error", msg: "Could not reach the services." });
-      }
-    } catch {
-      setTraces([]);
-      if (manual) setToast({ kind: "error", msg: "Could not reach the services." });
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+  const tracesQ = useQuery(queries.traces());
+  const traces = tracesQ.data?.traces;
+  const traceQ = useQuery({ ...queries.trace(selectedId ?? ""), enabled: selectedId !== null });
+  const rows = selectedId ? traceQ.data?.rows : undefined;
 
-  const loadTrace = useCallback(async (id: string) => {
+  async function refresh() {
+    const { data, isError } = await tracesQ.refetch();
+    const n = data?.traces.length ?? 0;
+    if (isError) setToast({ kind: "error", msg: "Could not reach the services." });
+    else if (n > 0) setToast({ kind: "info", msg: `Loaded ${n} trace${n === 1 ? "" : "s"}.` });
+    else setToast({ kind: "info", msg: "No traces yet. Run an ask or ingest a document, then refresh." });
+  }
+
+  const loadTrace = useCallback((id: string) => {
     setSelectedId(id);
-    setRows(null);
     setActiveStage(null);
-    setLoadingTrace(true);
-    try {
-      const r = await fetch(`/api/traces/${encodeURIComponent(id)}`, { cache: "no-store" });
-      const d = (await r.json()) as TraceDetailResponse;
-      const rws = d.rows ?? [];
-      setRows(rws);
-      setReplay((n) => n + 1);
-      if (rws.length === 0) setToast({ kind: "error", msg: `No audit rows for ${id.slice(0, 14)}...` });
-    } catch {
-      setRows([]);
-      setToast({ kind: "error", msg: "Could not load that trace." });
-    } finally {
-      setLoadingTrace(false);
-    }
+    setReplay((n) => n + 1);
   }, []);
-
-  useEffect(() => {
-    loadTraces();
-  }, [loadTraces]);
 
   // Deep link: /observability?trace=<id> (e.g. a row clicked in the Lighthouse activity log) opens
   // that trace straight away. Read from the URL on the client so no Suspense boundary is needed.
@@ -378,19 +346,26 @@ export function ObservabilityExplorer() {
           <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">Recent traces</span>
             <button
-              onClick={() => loadTraces(true)}
-              disabled={refreshing}
+              onClick={refresh}
+              disabled={tracesQ.isFetching}
               title="Reload the recent traces from both pillars"
               className="flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-800 disabled:opacity-50"
             >
-              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={refreshing ? "animate-spin" : ""}>
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={tracesQ.isFetching ? "animate-spin motion-reduce:animate-none" : ""}>
                 <path d="M12 7a5 5 0 11-1.5-3.5M12 1v3h-3" />
               </svg>
-              {refreshing ? "Refreshing" : "Refresh"}
+              {tracesQ.isFetching ? "Refreshing" : "Refresh"}
             </button>
           </div>
           <div className="flex-1 overflow-y-auto max-lg:max-h-72">
-            {traces === null && <div className="px-4 py-6 text-[12px] text-slate-400">Loading...</div>}
+            {tracesQ.isPending && (
+              <div className="p-4">
+                <SkeletonLines rows={6} className="h-12" label="Loading recent traces" />
+              </div>
+            )}
+            {tracesQ.isError && !traces && (
+              <div role="alert" className="px-4 py-6 text-[12px] text-red-600">Could not load the traces. Are the services running?</div>
+            )}
             {traces && traces.length === 0 && (
               <div className="px-4 py-6 text-[12px] text-slate-400">No traces yet. Run an ask or ingest a document, then Refresh.</div>
             )}
@@ -459,8 +434,11 @@ export function ObservabilityExplorer() {
                 </button>
               </div>
 
-              {loadingTrace && <div className="text-[13px] text-slate-400">Loading trace...</div>}
-              {!loadingTrace && rows && rows.length === 0 && <div className="text-[13px] text-slate-400">No audit rows for this trace.</div>}
+              {traceQ.isPending && <SkeletonLines rows={4} className="h-16" label="Loading the trace" />}
+              {traceQ.isError && !rows && (
+                <div role="alert" className="text-[13px] text-red-600">Could not load this trace.</div>
+              )}
+              {rows && rows.length === 0 && <div className="text-[13px] text-slate-400">No audit rows for this trace.</div>}
 
               {pipeline && (
                 <>

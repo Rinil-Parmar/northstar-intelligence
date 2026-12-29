@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-import httpx
 from northstar_contracts import DocumentScanRequest, DocumentScanResult
+from northstar_contracts.http import service_client
 from northstar_contracts.identity import outbound_headers
 
 
@@ -16,10 +16,10 @@ class DocumentScanner(Protocol):
 class LighthouseScanner:
     def __init__(self, base_url: str, timeout: float = 30.0) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/guardrails/document"
-        self._timeout = timeout
+        self._http = service_client(timeout)
 
     def scan(self, content: str) -> DocumentScanResult:
         body = DocumentScanRequest(content=content).model_dump()
-        resp = httpx.post(self._url, json=body, headers=outbound_headers(), timeout=self._timeout)
+        resp = self._http.post(self._url, json=body, headers=outbound_headers())
         resp.raise_for_status()
         return DocumentScanResult(**resp.json())

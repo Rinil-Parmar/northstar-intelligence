@@ -1,12 +1,15 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 
 import { DocumentModal } from "@/components/DocumentModal";
-import { PAGE_SIZE, Pager } from "@/components/Pager";
+import { Pager } from "@/components/Pager";
+import { Skeleton, SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
 import { ENTITLEMENTS } from "@/lib/entitlements";
-import type { CatalogResponse, Dataset, IngestResult, SearchResponse } from "@/lib/types";
+import { queries } from "@/lib/queries";
+import type { Dataset, IngestResult, SearchResponse } from "@/lib/types";
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "document";
@@ -65,7 +68,7 @@ function fmtDate(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? "-" : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-function StatTile({ label, value }: { label: string; value: string }) {
+function StatTile({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-[140px] flex-1 rounded-lg bg-teal-50 px-4 py-3.5">
       <div className="text-[11px] font-medium uppercase tracking-[0.5px] text-teal-600">{label}</div>
@@ -80,41 +83,24 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
   const [filter, setFilter] = useState("All");
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const [searchedQuery, setSearchedQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [refresh, setRefresh] = useState(0);
   const { toast } = useToast();
 
   // One page of the catalog. The tag filter runs on the server, so it covers every dataset and not just
-  // the rows on screen. A superseded response is dropped, so fast clicks cannot show a stale page.
-  useEffect(() => {
-    let alive = true;
-    const qs = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String((page - 1) * PAGE_SIZE) });
-    if (filter !== "All") qs.set("tag", filter);
-    (async () => {
-      try {
-        const r = await fetch(`/api/catalog?${qs}`, { cache: "no-store" });
-        const body = r.ok ? ((await r.json()) as CatalogResponse) : null;
-        if (alive && body) setCatalog(body);
-      } catch {
-        /* leave catalog as-is: the UI shows an offline fallback */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [page, filter, refresh]);
+  // the rows on screen.
+  const qc = useQueryClient();
+  const catalogQ = useQuery(queries.catalogPage(page, filter === "All" ? null : filter));
 
   // A new document sorts first, so go back to page 1 to show it.
-  const showNewest = useCallback(() => {
+  const showNewest = () => {
     setFilter("All");
     setPage(1);
-    setRefresh((n) => n + 1);
-  }, []);
+    void qc.invalidateQueries({ queryKey: ["catalog"] });
+  };
 
   async function search() {
     const q = query.trim();
@@ -146,12 +132,14 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
     }
   }
 
+  const catalog = catalogQ.data;
   const stats = catalog?.stats ?? null;
   const datasets: Dataset[] = catalog?.datasets ?? [];
   const total = catalog?.pagination?.total ?? datasets.length;
   const filterOptions = ["All", ...(catalog?.tags ?? [])];
   const topScore = result && result.hits.length > 0 ? Math.max(...result.hits.map((h) => h.score)) || 1 : 1;
-  const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "-" : String(n));
+  const show = (n: number | null | undefined, unit = ""): ReactNode =>
+    catalogQ.isPending ? <Skeleton className="my-1 h-6 w-12" /> : n == null ? "-" : `${n}${unit}`;
 
   const th = "sticky top-0 bg-[#FAFBFC] border-b border-slate-200 px-3.5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400";
 
@@ -202,10 +190,10 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
 
       {/* Stats (live) */}
       <div className="flex flex-wrap gap-4 border-b border-slate-200 bg-white px-6 py-5">
-        <StatTile label="Datasets" value={fmt(stats?.documents)} />
-        <StatTile label="Quality Score" value={stats?.quality_score == null ? "-" : `${stats.quality_score}%`} />
-        <StatTile label="PII Vaulted" value={fmt(stats?.pii_tokens)} />
-        <StatTile label="Chunks Indexed" value={fmt(stats?.chunks)} />
+        <StatTile label="Datasets" value={show(stats?.documents)} />
+        <StatTile label="Quality Score" value={show(stats?.quality_score, "%")} />
+        <StatTile label="PII Vaulted" value={show(stats?.pii_tokens)} />
+        <StatTile label="Chunks Indexed" value={show(stats?.chunks)} />
       </div>
 
       {/* Filters */}
@@ -230,7 +218,9 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         <span className="text-[11px] text-slate-400">
           {catalog
             ? `${total} dataset${total === 1 ? "" : "s"}${filter === "All" ? "" : ` · ${filter}`}`
-            : "catalog offline"}
+            : catalogQ.isPending
+              ? "Loading..."
+              : "catalog offline"}
         </span>
       </div>
 
@@ -254,12 +244,12 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
                 </button>
               )}
             </div>
-            {loading && <p className="text-[13px] text-slate-500">Searching the trusted index...</p>}
+            {loading && <SkeletonLines rows={3} className="h-14" label="Searching the trusted index" />}
             {error && <p className="text-[13px] text-red-600">{error}</p>}
-            {result && result.hits.length === 0 && (
+            {!loading && result && result.hits.length === 0 && (
               <p className="text-[13px] text-slate-500">No chunks you are entitled to see match that query.</p>
             )}
-            {result && result.hits.length > 0 && (
+            {!loading && result && result.hits.length > 0 && (
               <div className="divide-y divide-slate-100">
                 {result.hits.map((h, i) => (
                   <div key={`${h.doc_id}-${h.chunk_index}`} className="py-3">
@@ -338,7 +328,9 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             {datasets.length === 0 && (
               <tr>
                 <td colSpan={5} className="border-b border-slate-100 p-8 text-center text-[13px] text-slate-400">
-                  {!catalog
+                  {catalogQ.isPending ? (
+                    <SkeletonLines rows={6} className="h-8" label="Loading the catalog" />
+                  ) : !catalog
                     ? "Catalog unavailable. Is the Harbour service running?"
                     : filter === "All"
                       ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."

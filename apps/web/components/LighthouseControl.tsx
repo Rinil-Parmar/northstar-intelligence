@@ -1,25 +1,19 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { AuditCheck } from "@/components/AuditCheck";
 import { Modal } from "@/components/Modal";
-import { PAGE_SIZE, Pager } from "@/components/Pager";
+import { Pager } from "@/components/Pager";
 import { PendingChanges } from "@/components/PendingChanges";
+import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
 import { AGENTS, agentName } from "@/lib/agents";
-import type {
-  AgentRegistryEntry,
-  AgentRegistryResponse,
-  AuditEntry,
-  ControlChangeList,
-  GuardrailInfo,
-  GuardrailTestResult,
-  KillSwitchState,
-  MetricsResponse,
-  ModelInfo,
-} from "@/lib/types";
+import { queries, refreshControls } from "@/lib/queries";
+import type { AgentRegistryEntry, GuardrailInfo, GuardrailTestResult, ModelInfo } from "@/lib/types";
+import { useLive } from "@/lib/use-live";
 
 function fmtInt(n: number): string {
   return n.toLocaleString("en-US");
@@ -63,16 +57,6 @@ const DEMO_MODELS: ModelInfo[] = [
   { model_id: "credit-risk-scorer", owner: "Risk Analytics", risk_tier: 1, purpose: "Commercial credit scoring" },
   { model_id: "aml-screening-model", owner: "Financial Crime", risk_tier: 1, purpose: "Transaction screening" },
 ];
-
-async function getJson<T>(url: string): Promise<T | null> {
-  try {
-    const r = await fetch(url, { cache: "no-store" });
-    if (!r.ok) return null;
-    return (await r.json()) as T;
-  } catch {
-    return null;
-  }
-}
 
 function fmtTime(iso: string | null): string {
   if (!iso) return "-";
@@ -136,20 +120,12 @@ function OfflineNote({ what }: { what: string }) {
 
 export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const router = useRouter();
-  const [models, setModels] = useState<ModelInfo[] | null>(null);
-  const [audit, setAudit] = useState<AuditEntry[] | null>(null);
-  const [auditTotal, setAuditTotal] = useState(0);
+  const qc = useQueryClient();
   const [auditPage, setAuditPage] = useState(1);
-  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
-  const [guardrails, setGuardrails] = useState<GuardrailInfo[] | null>(null);
-  const [inventory, setInventory] = useState<AgentRegistryResponse | null>(null);
-  const [loaded, setLoaded] = useState(false);
   const [agentId, setAgentId] = useState("policy-expense");
-  const [ksLoaded, setKs] = useState<KillSwitchState | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<"trip" | "reset" | null>(null);
   const [switchReason, setSwitchReason] = useState("");
-  const [auditTick, setAuditTick] = useState(0); // bumped after a change, to reload the log
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [auditFilter, setAuditFilter] = useState<"all" | "stopped">("all");
   const [showStopHelp, setShowStopHelp] = useState(false);
@@ -160,51 +136,48 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const [probing, setProbing] = useState(false);
   const [toggling, setToggling] = useState<GuardrailInfo | null>(null);
   const [toggleReason, setToggleReason] = useState("");
-  const [changes, setChanges] = useState<ControlChangeList>({ changes: [], total: 0 });
   const [savingGuard, setSavingGuard] = useState<string | null>(null);
   const { toast } = useToast();
 
-  const loadGuardrails = useCallback(async () => {
-    const gr = await getJson<{ guardrails: GuardrailInfo[] }>("/api/guardrails");
-    setGuardrails(gr?.guardrails ?? null);
-  }, []);
-
-  const loadChanges = useCallback(async () => {
-    setChanges((await getJson<ControlChangeList>("/api/changes")) ?? { changes: [], total: 0 });
-  }, []);
-
-  useEffect(() => {
-    void loadChanges();
-  }, [loadChanges]);
+  const registryQ = useQuery(queries.registry());
+  const metricsQ = useQuery(queries.metrics());
+  const guardrailsQ = useLive(queries.guardrails());
+  const inventoryQ = useLive(queries.agentRegistry());
+  const changesQ = useLive(queries.changes());
+  const switchQ = useLive(queries.killSwitch(agentId));
+  // The filter runs on the server, so it covers the whole log and not just the rows on screen.
+  const auditQ = useQuery(queries.audit(auditPage, auditFilter === "stopped"));
+  const metrics = metricsQ.data ?? null;
+  const guardrails = guardrailsQ.data?.guardrails ?? null;
+  const inventory = inventoryQ.data ?? null;
+  const changes = changesQ.data ?? { changes: [], total: 0 };
+  const audit = auditQ.data?.entries ?? null;
+  const auditTotal = auditQ.data?.total ?? 0;
 
   // Ask to turn a control on or off. Nothing changes until a second person in Compliance approves it.
-  const patchGuard = useCallback(
-    async (key: string, enabled: boolean, note: string) => {
-      setSavingGuard(key);
-      try {
-        const r = await fetch(`/api/guardrails/${encodeURIComponent(key)}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ enabled, note }),
-        });
-        if (r.ok) {
-          toast("info", "Request sent. Someone else in Compliance has to approve it.");
-          setAuditTick((t) => t + 1);
-        } else {
-          const data = await r.json().catch(() => ({}));
-          toast("error", data?.detail?.reasons?.[0] ?? data?.error ?? `The request was not saved (${r.status}).`);
-        }
-        await loadChanges();
-      } catch {
-        toast("error", "Could not reach the guardrail service.");
-      } finally {
-        setSavingGuard(null);
+  async function patchGuard(key: string, enabled: boolean, note: string) {
+    setSavingGuard(key);
+    try {
+      const r = await fetch(`/api/guardrails/${encodeURIComponent(key)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled, note }),
+      });
+      if (r.ok) {
+        toast("info", "Request sent. Someone else in Compliance has to approve it.");
+      } else {
+        const data = await r.json().catch(() => ({}));
+        toast("error", data?.detail?.reasons?.[0] ?? data?.error ?? `The request was not saved (${r.status}).`);
       }
-    },
-    [toast, loadChanges],
-  );
+      await refreshControls(qc);
+    } catch {
+      toast("error", "Could not reach the guardrail service.");
+    } finally {
+      setSavingGuard(null);
+    }
+  }
 
-  const runProbe = useCallback(async () => {
+  async function runProbe() {
     const prompt = probe.trim();
     if (!prompt || probing) return;
     setProbing(true);
@@ -223,55 +196,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
     } finally {
       setProbing(false);
     }
-  }, [probe, probing, toast]);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const [reg, met, gr, inv] = await Promise.all([
-        getJson<{ models: ModelInfo[] }>("/api/registry"),
-        getJson<MetricsResponse>("/api/metrics"),
-        getJson<{ guardrails: GuardrailInfo[] }>("/api/guardrails"),
-        getJson<AgentRegistryResponse>("/api/agent-registry"),
-      ]);
-      if (!alive) return;
-      setModels(reg?.models ?? []);
-      setMetrics(met);
-      setGuardrails(gr?.guardrails ?? null);
-      setInventory(inv);
-      setLoaded(true);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const loadKs = useCallback(async (id: string) => {
-    setKs(await getJson<KillSwitchState>(`/api/killswitch/${encodeURIComponent(id)}`));
-  }, []);
-
-  // One page of the Activity Log. The filter runs on the server, so it covers the whole log and not
-  // just the rows on screen. A superseded response is dropped, so fast clicks cannot show a stale page.
-  useEffect(() => {
-    let alive = true;
-    const qs = new URLSearchParams({
-      limit: String(PAGE_SIZE),
-      offset: String((auditPage - 1) * PAGE_SIZE),
-      stopped: String(auditFilter === "stopped"),
-    });
-    getJson<{ entries: AuditEntry[]; total: number }>(`/api/audit?${qs}`).then((body) => {
-      if (!alive) return;
-      setAudit(body?.entries ?? null);
-      setAuditTotal(body?.total ?? 0);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [auditPage, auditFilter, auditTick]);
-
-  useEffect(() => {
-    loadKs(agentId);
-  }, [agentId, loadKs]);
+  }
 
   async function act(action: "trip" | "reset") {
     setBusy(true);
@@ -293,9 +218,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
       } else {
         toast("info", "Request sent. Someone else in Compliance has to approve it.");
       }
-      await Promise.all([loadKs(agentId), loadChanges()]);
-      setAuditTick((t) => t + 1);
-      setInventory(await getJson<AgentRegistryResponse>("/api/agent-registry"));
+      await refreshControls(qc);
     } catch {
       setSwitchError("Could not reach the Lighthouse service.");
       toast("error", "Could not reach the Lighthouse service.");
@@ -304,23 +227,25 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
     }
   }
 
-  const registry = models && models.length > 0 ? models : DEMO_MODELS;
-  const registryLive = Boolean(models && models.length > 0);
-  // Ignore a state that belongs to the agent picked before this one.
-  const ks = ksLoaded?.agent_id === agentId ? ksLoaded : null;
+  const models = registryQ.data?.models ?? [];
+  const registryLive = models.length > 0;
+  const registry = registryLive ? models : DEMO_MODELS;
+  const ks = switchQ.data ?? null;
   const tripped = ks?.tripped ?? null;
 
   // Only real agents can be picked. The fixed list keeps the switch usable if the inventory is down.
   const agentOptions = inventory && inventory.agents.length > 0 ? inventory.agents : AGENTS;
 
   // Honest health: derive it from which control-plane signals actually answered, not a hardcoded label.
-  const health = useMemo(() => {
-    if (!loaded) return { label: "Checking...", dot: "bg-slate-300", text: "text-slate-400" };
-    const up = [metrics !== null, guardrails !== null, audit !== null].filter(Boolean).length;
-    if (up === 0) return { label: "Control plane offline", dot: "bg-red-500", text: "text-red-600" };
-    if (up < 3) return { label: "Degraded: some signals unavailable", dot: "bg-amber-500", text: "text-amber-600" };
-    return { label: "All systems operational", dot: "bg-emerald-500", text: "text-emerald-600" };
-  }, [loaded, metrics, guardrails, audit]);
+  const signals = [metricsQ, guardrailsQ, auditQ];
+  const up = signals.filter((q) => q.isSuccess).length;
+  const health = signals.some((q) => q.isPending)
+    ? { label: "Checking...", dot: "bg-slate-300", text: "text-slate-500" }
+    : up === 0
+      ? { label: "Control plane offline", dot: "bg-red-500", text: "text-red-600" }
+      : up < signals.length
+        ? { label: "Degraded: some signals unavailable", dot: "bg-amber-500", text: "text-amber-600" }
+        : { label: "All systems operational", dot: "bg-emerald-500", text: "text-emerald-600" };
 
   // Cost posture: no per-request token counts exist yet (that lands with budget accounting), so we
   // report routing efficiency honestly instead of inventing a dollar total.
@@ -385,11 +310,14 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           guardrails={guardrails}
           canManage={canManage}
           onDecided={async () => {
-            await Promise.all([loadChanges(), loadGuardrails(), loadKs(agentId)]);
-            setInventory(await getJson<AgentRegistryResponse>("/api/agent-registry"));
-            setAuditTick((t) => t + 1);
+            await refreshControls(qc);
           }}
         />
+        {changesQ.isError && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">
+            Could not check which changes are waiting for approval.
+          </p>
+        )}
 
         {/* Row 1 */}
         <div className="flex flex-wrap gap-4">
@@ -430,7 +358,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             <div className={`flex items-center justify-between rounded-md px-3 py-2.5 ${tripped ? "bg-red-50" : "bg-slate-50"}`}>
               <div className="min-w-0">
                 <div className="truncate text-[13px] font-medium text-slate-900">{agentName(agentId)}</div>
-                <div className="text-[11px] text-slate-500">{tripped === null ? "state unavailable" : tripped ? ks?.reason : "no stop in effect"}</div>
+                <div className="text-[11px] text-slate-500">{switchQ.isPending ? "checking..." : tripped === null ? "state unavailable" : tripped ? ks?.reason : "no stop in effect"}</div>
                 {ks?.changed_by && ks.changed_at && (
                   <div className="text-[11px] text-slate-500">
                     {tripped ? "Stopped" : "Restarted"} by {ks.changed_by}, {new Date(ks.changed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
@@ -440,7 +368,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               <div className="flex flex-shrink-0 items-center gap-1.5">
                 <span className={`h-1.5 w-1.5 rounded-full ${tripped === null ? "bg-slate-300" : tripped ? "bg-red-600" : "bg-emerald-600"}`} />
                 <span className={`text-[11px] font-medium ${tripped === null ? "text-slate-400" : tripped ? "text-red-600" : "text-emerald-600"}`}>
-                  {tripped === null ? "Unknown" : tripped ? "Halted" : "Active"}
+                  {switchQ.isPending ? "Checking" : tripped === null ? "Unknown" : tripped ? "Halted" : "Active"}
                 </span>
               </div>
             </div>
@@ -465,7 +393,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   setSwitchReason("");
                   setConfirming("reset");
                 }}
-                disabled={busy || tripped === false || changes.changes.some((c) => c.kind === "agent" && c.target === agentId)}
+                disabled={busy || switchQ.isPending || tripped === false || changes.changes.some((c) => c.kind === "agent" && c.target === agentId)}
                 className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
               >
                 Ask to restart
@@ -552,6 +480,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   </p>
                 </div>
               </div>
+            ) : metricsQ.isPending ? (
+              <SkeletonLines rows={3} className="h-16" label="Loading the cost figures" />
             ) : (
               <OfflineNote what="metrics" />
             )}
@@ -656,6 +586,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                     </div>
                   );
                 })
+              ) : guardrailsQ.isPending ? (
+                <SkeletonLines rows={5} className="h-12" label="Loading the guardrails" />
               ) : (
                 <OfflineNote what="guardrails" />
               )}
@@ -717,7 +649,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             </div>
             <div className="mb-4 mt-0.5 text-[11px] text-slate-500">Registered models under model-risk management</div>
             <div className="flex flex-col gap-2">
-              {registry.map((m) => (
+              {registryQ.isPending && <SkeletonLines rows={3} className="h-20" label="Loading the model registry" />}
+              {!registryQ.isPending && registry.map((m) => (
                 <div key={m.model_id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
                     <div className="font-mono text-[13px] font-semibold text-slate-900">{m.model_id}</div>
@@ -749,7 +682,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           <div className="mb-4 mt-0.5 text-[11px] text-slate-500">
             {inventory
               ? `${inventory.agents.length} registered ${inventory.agents.length === 1 ? "agent" : "agents"}, ${inventory.unregistered.length} unregistered`
-              : loaded
+              : !inventoryQ.isPending
                 ? "The inventory endpoint is not answering yet. Restart Lighthouse on this branch to seed it."
                 : "Loading the agent inventory..."}
           </div>
@@ -810,6 +743,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 </tbody>
               </table>
             </div>
+          ) : inventoryQ.isPending ? (
+            <SkeletonLines rows={4} label="Loading the agent inventory" />
           ) : (
             <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-[12px] text-slate-400">
               No registered agents yet. Restart Lighthouse on this branch to seed the inventory.
@@ -908,6 +843,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 </tbody>
               </table>
             </div>
+          ) : auditQ.isPending ? (
+            <SkeletonLines rows={6} className="h-8" label="Loading the activity log" />
           ) : (
             <div className="py-6 text-center text-[12px] text-slate-400">
               {audit === null

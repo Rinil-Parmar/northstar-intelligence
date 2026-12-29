@@ -36,7 +36,7 @@ from .models import (
     NotebookSummary,
     RenameNotebookRequest,
 )
-from .pipeline import run_ask, stream_ask
+from .pipeline import Reading, run_ask, stream_ask
 from .streaming import EventStream, sse
 from .telemetry import current_trace_id, setup_telemetry
 
@@ -264,8 +264,8 @@ def create_app(
             ) from e
         return {"messages": [user_msg, save_answer(nb_id, answer)]}
 
-    # The same question, answered as a stream: delta events carry checked text, and one done event
-    # carries the saved message, whether it is an answer or the reason there is none.
+    # The same question, answered as a stream: step events say how far it is, delta events carry checked
+    # text, and one done event carries the saved message, whether an answer or the reason there is none.
     @app.post("/v1/notebooks/{nb_id}/ask/stream")
     def stream_in_notebook(
         nb_id: str, req: NotebookAskRequest, owner: str = Depends(current_user)
@@ -278,9 +278,12 @@ def create_app(
             shown = ""
             message: dict | None = None
             try:
+                yield sse({"type": "step", "step": "searching"})
                 for item in stream_ask(ask_req, retrieval, inference):
                     if isinstance(item, AskResponse):
                         message = save_answer(nb_id, item)
+                    elif isinstance(item, Reading):
+                        yield sse({"type": "step", "step": "reading", "passages": item.passages})
                     else:
                         shown += item
                         yield sse({"type": "delta", "text": item})

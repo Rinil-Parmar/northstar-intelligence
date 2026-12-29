@@ -11,9 +11,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
-    database_url: str = "postgresql+psycopg://northstar:northstar@localhost:5432/northstar"
-    redis_url: str = "redis://localhost:6379/0"
-    litellm_base_url: str = "http://localhost:4000"
+    # Local addresses are 127.0.0.1 and not localhost: on Windows that name adds 2 seconds to a new connection.
+    database_url: str = "postgresql+psycopg://northstar:northstar@127.0.0.1:5432/northstar"
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    litellm_base_url: str = "http://127.0.0.1:4000"
     # Authenticate to the proxy with the master key; LITELLM_API_KEY overrides it if set.
     litellm_api_key: str = Field(
         default="", validation_alias=AliasChoices("LITELLM_API_KEY", "LITELLM_MASTER_KEY")

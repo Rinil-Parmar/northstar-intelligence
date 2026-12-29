@@ -5,6 +5,9 @@
 > change a locked choice later, I'll update this file and note it here.
 >
 > `LOCKED: 2026-12-16 (Rinil)`
+>
+> Changed 2026-12-29 (T-042): I added TanStack Query to the web shell. It holds what comes from the server;
+> Zustand holds what the screen is doing.
 
 ## My decisions (T-001)
 - Primary LLM: OpenAI, accessed through the LiteLLM proxy. The proxy stays model-agnostic, so I can add
@@ -18,7 +21,7 @@
 
 | Layer | Choice | Why |
 |---|---|---|
-| Web shell (all 3 views) | Next.js 15 (React + TypeScript), Tailwind, Zustand, TipTap (Pages), Recharts | Modular micro-frontend, role-aware tabs, SSE streaming |
+| Web shell (all 3 views) | Next.js 15 (React + TypeScript), Tailwind, TanStack Query, Zustand, TipTap (Pages), Recharts | Modular micro-frontend, role-aware tabs, SSE streaming |
 | Frontend tooling | pnpm workspaces | Fast, disk-efficient, first-class monorepo support |
 | Harbour data foundation | PostgreSQL 16 + pgvector (hybrid BM25 + dense), Pydantic/Pandera quality gates, MinIO | Row-level RBAC, data contracts, lineage |
 | Lighthouse control plane | FastAPI middleware, LiteLLM proxy (OpenAI + token budgets), Microsoft Presidio (PII), LLM-Guard, OPA | CISO-separated guardrails, instant halt, no vendor lock-in |

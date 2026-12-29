@@ -1,7 +1,9 @@
 import type { NotebookMessage } from "@/lib/types";
 
-// What Navigator streams while it answers: checked text, then the message exactly as it was saved.
+// What Navigator streams while it answers: how far it is, checked text, then the message exactly as it was saved.
 export type AskEvent =
+  | { type: "step"; step: "searching" }
+  | { type: "step"; step: "reading"; passages: number }
   | { type: "delta"; text: string }
   | { type: "done"; message: NotebookMessage };
 
