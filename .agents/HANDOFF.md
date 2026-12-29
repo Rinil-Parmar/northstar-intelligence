@@ -593,3 +593,26 @@ entries. Each agent reads the latest 2 entries at session startup.
   `scripts/seed_harbour.py` run once to get the new policy.
 - Next recommended task: T-022 Phase 2, streaming notebook answers. Separation of duties still needs my
   decision on which roles can approve which agents.
+
+## T-037 - Durable kill switch, and one name and switch per agent (Lighthouse + Navigator + web)
+- Agent: claude
+- Branch: `feat/T-037-durable-kill-switch` (PR #41)
+- What changed: a stop is recorded in Postgres (`kill_switch` table) with a fast Redis copy that can only
+  say "stopped", so a Redis or Lighthouse restart never brings a stopped agent back, and unreadable state
+  counts as stopped. The web route gates the switch to Compliance; every stop and restart needs a name and a
+  reason and is saved in the same transaction as its audit row. Notebooks keep refused questions with a
+  status (blocked, halted, failed). A control change no longer counts as a request or a stopped request.
+  Follow-up in the same PR: the three real workers (policy-expense, credit-risk, notebook-assistant) each
+  run under their own id, set by Navigator and never the caller, each with its own switch, so stopping one
+  leaves the others running and a caller cannot send another name to dodge a stop. The two shared ids
+  (navigator-ui, navigator-default) are retired; old audit rows keep them.
+- Verified: lighthouse 95, navigator 47 passed and 1 skipped, ruff and tsc clean, CI 4/4 green. On a
+  throwaway stack with the live model: stopped an agent, wiped its Redis copy, still stopped; a Risk user
+  got 403; stopped and restarted each agent through the page and watched only that one change; a request
+  claiming a different name was still refused; a run paused under the old code still resumed. Confirmed by
+  me on 2026-12-28.
+- Note: if Postgres is down, agents stop (the safe failure for a bank). Lighthouse still trusts its callers;
+  the Compliance check is in the web app, as it is for guardrails, so Lighthouse must stay private once
+  deployed (T-019). An existing database picks up the new table and column on startup.
+- Next recommended task: T-038, the real dashboard. Separation of duties still needs my decision on which
+  roles can approve which agents.
