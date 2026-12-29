@@ -579,3 +579,17 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Note: runs paused before this change have no saved state and must be started again.
 - Next recommended task: separation of duties, so the person who starts a run is not the one who approves it.
   Needs my decision on which roles can approve which agents.
+
+## T-036 - Clear agent approvals (Navigator + web)
+- Agent: claude
+- Branch: `feat/T-036-clear-approvals` (PR #40)
+- What changed: each agent now returns a `review_reason`, so the review box says why the run stopped, what
+  the decision covers and what Approve, Reject and Override mean. The form inputs go to the model with the
+  question. An amount that cannot be read goes to a person instead of counting as 0. The Harbour seed data
+  has a sample `employee_expense_policy` (Compliance and Wealth).
+- Verified: navigator 38 passed, ruff and tsc clean, CI 4/4 green; ran a 5,000 dollar dinner through the
+  form with the live model and rejected it. Confirmed by me on 2026-12-28.
+- Note: a decision is only recorded, nothing downstream acts on it yet. An existing catalog needs
+  `scripts/seed_harbour.py` run once to get the new policy.
+- Next recommended task: T-022 Phase 2, streaming notebook answers. Separation of duties still needs my
+  decision on which roles can approve which agents.
