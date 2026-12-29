@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Iterator
 
 from northstar_contracts import (
     AskRequest,
     AskResponse,
     Citation,
+    InferenceDelta,
     InferenceRequest,
     SearchHit,
     SearchRequest,
@@ -60,6 +62,16 @@ def _build_prompt(question: str, hits: list[SearchHit]) -> str:
     return "\n".join(lines)
 
 
+def _refuse() -> AskResponse:
+    return AskResponse(
+        answer=_REFUSAL,
+        citations=[],
+        trace_id=current_trace_id() or str(uuid.uuid4()),
+        grounded=False,
+        model_id=None,
+    )
+
+
 def run_ask(
     req: AskRequest,
     retrieval: RetrievalClient,
@@ -70,13 +82,7 @@ def run_ask(
     search = retrieval.search(SearchRequest(query=req.question, roles=req.roles, top_k=5))
 
     if not search.hits:
-        return AskResponse(
-            answer=_REFUSAL,
-            citations=[],
-            trace_id=current_trace_id() or str(uuid.uuid4()),
-            grounded=False,
-            model_id=None,
-        )
+        return _refuse()
 
     prompt = _build_prompt(req.question, search.hits)
     result = inference.infer(
@@ -90,3 +96,38 @@ def run_ask(
         grounded=grounded,
         model_id=result.model_id,
     )
+
+
+def stream_ask(
+    req: AskRequest,
+    retrieval: RetrievalClient,
+    inference: InferenceGateway,
+    *,
+    task_type: str = "analysis",
+) -> Iterator[str | AskResponse]:
+    """run_ask, but yielding the answer's text as Lighthouse releases it and then the whole AskResponse.
+
+    Grounding needs the full answer, so it is only judged at the end.
+    """
+    search = retrieval.search(SearchRequest(query=req.question, roles=req.roles, top_k=5))
+    if not search.hits:
+        yield _refuse()
+        return
+
+    prompt = _build_prompt(req.question, search.hits)
+    answer = ""
+    for event in inference.stream(
+        InferenceRequest(agent_id=req.agent_id, task_type=task_type, prompt=prompt)
+    ):
+        if isinstance(event, InferenceDelta):
+            answer += event.text
+            yield event.text
+        else:
+            grounded, citations = _assess_grounding(answer, search.hits)
+            yield AskResponse(
+                answer=answer,
+                citations=citations,
+                trace_id=current_trace_id() or event.trace_id,
+                grounded=grounded,
+                model_id=event.model_id,
+            )

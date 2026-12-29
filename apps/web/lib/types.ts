@@ -21,7 +21,7 @@ export interface NotebookMessage {
   model_id: string | null;
   grounded: boolean;
   citations: Citation[];
-  status: "answered" | "blocked" | "halted" | "failed";
+  status: "answered" | "stopped" | "blocked" | "halted" | "throttled" | "failed";
   created_at: string | null;
 }
 

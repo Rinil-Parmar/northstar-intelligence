@@ -7,6 +7,8 @@ through **Lighthouse** (kill switch, guardrails, routing), and returns a cited a
 
 ## What T-007 ships
 - `POST /v1/ask` ({question, roles}): the closed-loop RAG flow.
+- `POST /v1/notebooks/{id}/ask/stream`: the same flow in a notebook, streamed. If the reader stops it, the
+  text so far is saved as `stopped` and is never marked grounded.
 - Governance: no entitled sources means a refusal with no model call (no data, no answer); a tripped kill
   switch or a guardrail block upstream is surfaced to the caller with its `trace_id`.
 - Typed HTTP clients for Harbour and Lighthouse; the pillar boundary is enforced by a test.

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Generator
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
@@ -33,7 +34,8 @@ from .models import (
     NotebookSummary,
     RenameNotebookRequest,
 )
-from .pipeline import run_ask
+from .pipeline import run_ask, stream_ask
+from .streaming import EventStream, sse
 from .telemetry import current_trace_id, setup_telemetry
 
 logger = logging.getLogger("navigator.api")
@@ -183,11 +185,8 @@ def create_app(
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         return {"deleted": True}
 
-    @app.post("/v1/notebooks/{nb_id}/ask", response_model=NotebookAskResponse)
-    def ask_in_notebook(
-        nb_id: str, req: NotebookAskRequest, x_ns_user: str = Header(...)
-    ) -> dict:
-        nb = store.get_notebook(session_factory, x_ns_user, nb_id)
+    def save_question(nb_id: str, req: NotebookAskRequest, owner: str) -> dict:
+        nb = store.get_notebook(session_factory, owner, nb_id)
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         # Save the question first, so it is kept whatever happens to the answer.
@@ -195,31 +194,13 @@ def create_app(
         # Self-title a fresh notebook from its first question.
         if nb["message_count"] == 0 and nb["title"] == "Untitled notebook":
             store.rename_notebook(
-                session_factory, x_ns_user, nb_id, req.question.strip()[:60] or "Untitled notebook"
+                session_factory, owner, nb_id, req.question.strip()[:60] or "Untitled notebook"
             )
-        try:
-            answer = run_ask(
-                AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT),
-                retrieval,
-                inference,
-            )
-        except (LighthouseError, httpx.HTTPError) as e:
-            code, status, message = _unanswered(e)
-            trace_id = getattr(e, "trace_id", None) or current_trace_id() or str(uuid.uuid4())
-            store.add_message(
-                session_factory,
-                nb_id,
-                role="assistant",
-                content=message,
-                trace_id=trace_id,
-                status=status,
-            )
-            logger.warning("notebook ask not answered: nb=%s status=%s error=%r", nb_id, status, e)
-            raise HTTPException(
-                status_code=code,
-                detail={"trace_id": trace_id, "reasons": [message], "saved": True},
-            ) from e
-        assistant_msg = store.add_message(
+        return user_msg
+
+    def save_answer(nb_id: str, answer: AskResponse) -> dict:
+        logger.info("notebook ask: nb=%s grounded=%s model=%s", nb_id, answer.grounded, answer.model_id)
+        return store.add_message(
             session_factory,
             nb_id,
             role="assistant",
@@ -229,7 +210,74 @@ def create_app(
             grounded=answer.grounded,
             citations=[c.model_dump() for c in answer.citations],
         )
-        logger.info("notebook ask: nb=%s grounded=%s model=%s", nb_id, answer.grounded, answer.model_id)
-        return {"messages": [user_msg, assistant_msg]}
+
+    def save_unanswered(nb_id: str, e: LighthouseError | httpx.HTTPError) -> tuple[int, dict]:
+        code, status, message = _unanswered(e)
+        logger.warning("notebook ask not answered: nb=%s status=%s error=%r", nb_id, status, e)
+        return code, store.add_message(
+            session_factory,
+            nb_id,
+            role="assistant",
+            content=message,
+            trace_id=getattr(e, "trace_id", None) or current_trace_id() or str(uuid.uuid4()),
+            status=status,
+        )
+
+    @app.post("/v1/notebooks/{nb_id}/ask", response_model=NotebookAskResponse)
+    def ask_in_notebook(
+        nb_id: str, req: NotebookAskRequest, x_ns_user: str = Header(...)
+    ) -> dict:
+        user_msg = save_question(nb_id, req, x_ns_user)
+        try:
+            answer = run_ask(
+                AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT),
+                retrieval,
+                inference,
+            )
+        except (LighthouseError, httpx.HTTPError) as e:
+            code, msg = save_unanswered(nb_id, e)
+            raise HTTPException(
+                status_code=code,
+                detail={"trace_id": msg["trace_id"], "reasons": [msg["content"]], "saved": True},
+            ) from e
+        return {"messages": [user_msg, save_answer(nb_id, answer)]}
+
+    # The same question, answered as a stream: delta events carry checked text, and one done event
+    # carries the saved message, whether it is an answer or the reason there is none.
+    @app.post("/v1/notebooks/{nb_id}/ask/stream")
+    def stream_in_notebook(
+        nb_id: str, req: NotebookAskRequest, x_ns_user: str = Header(...)
+    ) -> EventStream:
+        save_question(nb_id, req, x_ns_user)
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        ask_req = AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT)
+
+        def events() -> Generator[str]:
+            shown = ""
+            message: dict | None = None
+            try:
+                for item in stream_ask(ask_req, retrieval, inference):
+                    if isinstance(item, AskResponse):
+                        message = save_answer(nb_id, item)
+                    else:
+                        shown += item
+                        yield sse({"type": "delta", "text": item})
+            except (LighthouseError, httpx.HTTPError) as e:
+                _, message = save_unanswered(nb_id, e)
+            except GeneratorExit:
+                # The reader pressed Stop or left. Keep what they saw; half an answer is never grounded.
+                logger.info("notebook ask stopped by the reader: nb=%s", nb_id)
+                store.add_message(
+                    session_factory,
+                    nb_id,
+                    role="assistant",
+                    content=shown.strip(),
+                    trace_id=trace_id,
+                    status="stopped",
+                )
+                raise
+            yield sse({"type": "done", "message": message})
+
+        return EventStream(events())
 
     return app
