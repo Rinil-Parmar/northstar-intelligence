@@ -7,6 +7,8 @@ namespace. A document is visible when a caller holds at least one of its entitle
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 ALLOWED_ROLES = {
     "Retail Banking",
     "Commercial Lending",
@@ -30,6 +32,6 @@ def validate_entitlements(entitlements: list[str]) -> list[str]:
     return entitlements
 
 
-def can_access(caller_roles: list[str], required_roles: list[str]) -> bool:
+def can_access(caller_roles: Iterable[str], required_roles: Iterable[str]) -> bool:
     """Caller may access data if they hold at least one of its required roles."""
     return bool(set(caller_roles) & set(required_roles))

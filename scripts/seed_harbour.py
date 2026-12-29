@@ -10,11 +10,13 @@ Usage (Harbour must be running, for example via scripts/dev.sh):
     python scripts/seed_harbour.py
     HARBOUR_URL=http://localhost:8001 python scripts/seed_harbour.py
 
-Stdlib only, so it runs with any Python and needs no virtual environment.
+Stdlib only, so it runs with any Python and needs no virtual environment. If .env sets a real
+NORTHSTAR_SERVICE_KEY, load it first: uv run --env-file .env python scripts/seed_harbour.py
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -24,7 +26,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 HARBOUR_URL = os.getenv("HARBOUR_URL", "http://localhost:8001").rstrip("/")
-DATASETS = Path(__file__).resolve().parent.parent / "services" / "harbour-data" / "seed" / "datasets.json"
+ROOT = Path(__file__).resolve().parent.parent
+DATASETS = ROOT / "services" / "harbour-data" / "seed" / "datasets.json"
+
+# Loaded by path, because importing the package would need pydantic.
+_spec = importlib.util.spec_from_file_location(
+    "northstar_identity", ROOT / "packages" / "contracts" / "src" / "northstar_contracts" / "identity.py"
+)
+identity = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = identity
+_spec.loader.exec_module(identity)
 
 
 def _post_ingest(doc: dict) -> tuple[str, str]:
@@ -39,7 +50,10 @@ def _post_ingest(doc: dict) -> tuple[str, str]:
     req = urllib.request.Request(
         f"{HARBOUR_URL}/ingest",
         data=json.dumps(body).encode(),
-        headers={"content-type": "application/json"},
+        headers={
+            "content-type": "application/json",
+            identity.HEADER: identity.sign("seed-script@northstar.test", doc["entitlements"]),
+        },
         method="POST",
     )
     try:

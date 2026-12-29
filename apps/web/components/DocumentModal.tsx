@@ -14,6 +14,8 @@ const ENTITY_LABELS: Record<string, string> = {
   IBAN_CODE: "IBAN",
 };
 
+const MIN_REASON = 5; // Harbour enforces the same minimum
+
 function entityLabel(kind: string): string {
   return ENTITY_LABELS[kind] ?? kind.replaceAll("_", " ").toLowerCase();
 }
@@ -24,6 +26,8 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [revealing, setRevealing] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const hasReason = reason.trim().length >= MIN_REASON;
 
   useEffect(() => {
     let active = true;
@@ -54,7 +58,7 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
         const r = await fetch("/api/detokenize", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ doc_id: docId, token }),
+          body: JSON.stringify({ doc_id: docId, token, reason }),
         });
         const data = await r.json().catch(() => ({}));
         if (r.ok && typeof data.value === "string") {
@@ -68,7 +72,7 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
         setRevealing(null);
       }
     },
-    [docId],
+    [docId, reason],
   );
 
   useEffect(() => {
@@ -126,6 +130,18 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
                 {doc.pii.length === 0 ? (
                   <p className="text-[12px] text-slate-400">No PII was detected in this document.</p>
                 ) : (
+                  <>
+                  <label htmlFor="reveal-reason" className="mb-1 block text-[12px] text-slate-600">
+                    Why do you need to see these values?
+                  </label>
+                  <input
+                    id="reveal-reason"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    maxLength={300}
+                    placeholder="For example: confirming a client's identity for a loan file"
+                    className="mb-2 w-full rounded-md border border-slate-200 px-3 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                  />
                   <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
                     {doc.pii.map((p) => {
                       const state = revealed[p.token];
@@ -142,7 +158,8 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
                             {state === undefined ? (
                               <button
                                 onClick={() => reveal(p.token)}
-                                disabled={revealing === p.token}
+                                disabled={!hasReason || revealing === p.token}
+                                title={hasReason ? undefined : "Enter a reason first"}
                                 className="rounded border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                               >
                                 {revealing === p.token ? "Revealing…" : "Reveal"}
@@ -159,10 +176,10 @@ export function DocumentModal({ docId, onClose }: { docId: string; onClose: () =
                       );
                     })}
                   </div>
+                  </>
                 )}
                 <p className="mt-1.5 text-[11px] text-slate-400">
-                  Reveal runs the vault detokenize path. It is allowed only when your entitlements cover this document; the
-                  value is decrypted server-side and never stored in the page.
+                  A value is shown only if your roles cover this document. Your name and reason are recorded each time.
                 </p>
               </div>
 

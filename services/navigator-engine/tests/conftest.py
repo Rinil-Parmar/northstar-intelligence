@@ -3,11 +3,27 @@ from __future__ import annotations
 import os
 
 import pytest
+from fastapi.testclient import TestClient
 from northstar_contracts import InferenceResponse, SearchHit
+from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
 from navigator_engine.config import Settings
 from navigator_engine.db import init_db, make_engine, make_session_factory
+
+ROLES = ["Compliance", "Risk", "Wealth"]
+
+
+@pytest.fixture(autouse=True)
+def signed_in(monkeypatch):
+    """Every TestClient calls as a user with every role, unless a request brings its own identity."""
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs) -> None:
+        original(self, *args, **kwargs)
+        self.headers.setdefault(HEADER, sign("lead@northstar.test", ROLES))
+
+    monkeypatch.setattr(TestClient, "__init__", init)
 
 
 @pytest.fixture(scope="session")

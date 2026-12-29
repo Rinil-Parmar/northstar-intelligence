@@ -9,16 +9,18 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from northstar_contracts.identity import current_identity, protect
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
 from .audit import count_audit, list_audit, record_audit
+from .catalog import NotEntitled, document_detail
 from .catalog import catalog as build_catalog
-from .catalog import document_detail
 from .config import Settings, get_settings
-from .db import DocRegistry, init_db, make_engine, make_session_factory
+from .db import DocRegistry, VaultSource, init_db, make_engine, make_session_factory
 from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
 from .index import SEARCH_MODES, index_document, search
 from .loaders import LoaderError, extract
@@ -41,13 +43,13 @@ class IngestRequest(BaseModel):
 
 class DetokenizeRequest(BaseModel):
     token: str
-    roles: list[str]
-    required_roles: list[str]
+    doc_id: str
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=300)]
 
 
 class SearchRequest(BaseModel):
     query: str
-    roles: list[str]
+    roles: list[str]  # may narrow the caller's signed roles, never widen them
     top_k: int = 5
     mode: str = "hybrid"  # keyword | vector | hybrid
 
@@ -78,11 +80,21 @@ def create_app(
 
     vault = Vault(session_factory, settings.vault_encryption_key)
     app = FastAPI(title="Harbour Data Service")
+    protect(app)
     setup_telemetry(app, "harbour-data")
 
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
+
+    def deny(what: str) -> None:
+        """Log a refusal with the name of the person refused."""
+        record_audit(
+            session_factory,
+            trace_id=current_trace_id() or str(uuid.uuid4()),
+            policy_decision="denied",
+            detail=f"{current_identity().email} {what}",
+        )
 
     def _ingest(payload: dict) -> dict:
         """The one governed ingestion path: quality gates, PII vault, RBAC, index, audit.
@@ -109,8 +121,22 @@ def create_app(
                 status_code=422, detail={"trace_id": trace_id, "reasons": [str(e)]}
             ) from e
 
+        me = current_identity()
+        not_mine = sorted(set(doc.entitlements) - set(me.roles))
+        if not_mine:
+            deny(f"tried to publish '{doc.id}' to roles they do not hold: {', '.join(not_mine)}")
+            reason = f"You can only publish to roles you hold. You do not hold: {', '.join(not_mine)}."
+            raise HTTPException(status_code=403, detail={"trace_id": trace_id, "reasons": [reason]})
+
         spans = detect(doc.content)
-        masked = mask(doc.content, spans, vault.tokenize)
+        issued: set[str] = set()
+
+        def tokenize(entity_type: str, value: str) -> str:
+            token = vault.tokenize(entity_type, value)
+            issued.add(token)
+            return token
+
+        masked = mask(doc.content, spans, tokenize)
 
         with session_factory() as s:
             s.add(
@@ -119,6 +145,10 @@ def create_app(
                     doc_id=doc.id,
                     entitlements=",".join(doc.entitlements),
                 )
+            )
+            s.add_all(
+                VaultSource(token=t, doc_id=doc.id, entitlements=",".join(doc.entitlements))
+                for t in issued
             )
             s.commit()
 
@@ -132,7 +162,7 @@ def create_app(
             trace_id=trace_id,
             policy_decision="allow",
             pii_redacted_count=len(spans),
-            detail=f"entities={[sp.entity_type for sp in spans]}; chunks={chunks_indexed}",
+            detail=f"entities={[sp.entity_type for sp in spans]}; chunks={chunks_indexed}; by={me.email}",
         )
         return {
             "trace_id": trace_id,
@@ -187,18 +217,38 @@ def create_app(
 
     @app.get("/document/{doc_id}")
     def document(doc_id: str) -> dict:
-        detail = document_detail(session_factory, doc_id)
+        try:
+            detail = document_detail(session_factory, doc_id, current_identity().roles)
+        except NotEntitled as e:
+            deny(f"tried to open '{doc_id}' without a role for it")
+            raise HTTPException(status_code=403, detail="Your roles do not cover this document.") from e
         if detail is None:
             raise HTTPException(status_code=404, detail="document not found")
         return detail
 
     @app.post("/detokenize")
     def detokenize(req: DetokenizeRequest) -> dict:
-        if not can_access(req.roles, req.required_roles):
-            raise HTTPException(status_code=403, detail="insufficient entitlements")
+        """Unmask one value. The document it was issued for decides who may see it, and the audit row is
+        written before the value leaves, so there is no such thing as an unrecorded reveal."""
+        me = current_identity()
+        with session_factory() as s:
+            source = s.get(VaultSource, (req.token, req.doc_id))
+        if source is None:
+            deny(f"tried to unmask a token that was not issued for '{req.doc_id}'")
+            raise HTTPException(status_code=404, detail="This value does not belong to this document.")
+        if not can_access(me.roles, source.entitlements.split(",")):
+            deny(f"tried to unmask {req.token} in '{req.doc_id}' without a role for it")
+            raise HTTPException(status_code=403, detail="Your roles do not cover this document.")
         value = vault.detokenize(req.token)
         if value is None:
             raise HTTPException(status_code=404, detail="unknown token")
+        reason = mask(req.reason, detect(req.reason), lambda entity_type, _: f"[{entity_type}]")
+        record_audit(
+            session_factory,
+            trace_id=current_trace_id() or str(uuid.uuid4()),
+            policy_decision="reveal",
+            detail=f"{me.email} unmasked {req.token} in '{req.doc_id}': {reason}",
+        )
         return {"value": value}
 
     @app.get("/audit")
@@ -217,21 +267,22 @@ def create_app(
         if req.mode not in SEARCH_MODES:
             raise HTTPException(status_code=422, detail=f"mode must be one of {list(SEARCH_MODES)}")
         trace_id = current_trace_id() or str(uuid.uuid4())
+        roles = current_identity().narrow(req.roles)
         hits = search(
             session_factory,
             embed_client,
             query=req.query,
-            roles=req.roles,
+            roles=roles,
             top_k=req.top_k,
             mode=req.mode,
         )
-        logger.info("search resolved: roles=%s hits=%s", req.roles, len(hits))
+        logger.info("search resolved: roles=%s hits=%s", roles, len(hits))
         # Audit the retrieve step so a closed-loop trace shows the Harbour side, not only Lighthouse.
         record_audit(
             session_factory,
             trace_id=trace_id,
             policy_decision="retrieve",
-            detail=f"roles={req.roles}; hits={len(hits)}; query_chars={len(req.query)}",
+            detail=f"roles={roles}; hits={len(hits)}; query_chars={len(req.query)}",
         )
         return {
             "trace_id": trace_id,

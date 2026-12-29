@@ -386,19 +386,27 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         </div>
       </div>
 
-      {ingestOpen && <IngestModal onClose={() => setIngestOpen(false)} onIngested={showNewest} />}
+      {ingestOpen && <IngestModal userRoles={userRoles} onClose={() => setIngestOpen(false)} onIngested={showNewest} />}
       {openDoc && <DocumentModal docId={openDoc} onClose={() => setOpenDoc(null)} />}
     </div>
   );
 }
 
-function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested: () => void }) {
+function IngestModal({
+  userRoles,
+  onClose,
+  onIngested,
+}: {
+  userRoles: string[];
+  onClose: () => void;
+  onIngested: () => void;
+}) {
   const { toast } = useToast();
   const [source, setSource] = useState("");
   const [content, setContent] = useState("");
   const [mode, setMode] = useState<"text" | "file">("text");
   const [file, setFile] = useState<File | null>(null);
-  const [roles, setRoles] = useState<string[]>(["Risk"]);
+  const [roles, setRoles] = useState<string[]>(userRoles.slice(0, 1));
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<IngestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -562,7 +570,7 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
                 <span className="text-[10px] text-slate-400">{roles.length} selected</span>
               </div>
               <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2">
-                {ENTITLEMENTS.map((r) => (
+                {ENTITLEMENTS.filter((r) => userRoles.includes(r)).map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -574,6 +582,7 @@ function IngestModal({ onClose, onIngested }: { onClose: () => void; onIngested:
                   </button>
                 ))}
               </div>
+              <p className="mt-1 text-[11px] text-slate-400">You can share a document only with roles you hold.</p>
               {roles.length === 0 && <p className="mt-1 text-[11px] text-amber-600">Pick at least one entitlement.</p>}
             </div>
             {error && <p className="text-[12px] text-red-600">{error}</p>}

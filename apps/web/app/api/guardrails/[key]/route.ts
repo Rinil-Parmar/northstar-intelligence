@@ -1,13 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
 // Enable or disable a guardrail. Server-enforced RBAC: only a Compliance user (second line of defence)
-// may change a control. The signed-in email is passed to Lighthouse as the actor, so the change is
-// attributable on the immutable audit log. The browser never reaches Lighthouse directly.
+// may change a control. Lighthouse checks that again and takes the name for the audit log from
+// the signed identity. The browser never reaches Lighthouse directly.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ key: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
@@ -19,10 +19,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ke
   const enabled = Boolean(body.enabled);
   const note = typeof body.note === "string" ? body.note : "";
   try {
-    const r = await fetch(`${PILLARS.lighthouse}/v1/guardrails/${encodeURIComponent(key)}`, {
+    const r = await callPillar(`${PILLARS.lighthouse}/v1/guardrails/${encodeURIComponent(key)}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ enabled, actor: session.email, note }),
+      body: JSON.stringify({ enabled, note }),
       cache: "no-store",
     });
     const data = await r.json().catch(() => ({}));

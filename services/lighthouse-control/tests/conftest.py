@@ -4,10 +4,24 @@ import os
 
 import fakeredis
 import pytest
+from fastapi.testclient import TestClient
+from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
 from lighthouse_control.config import Settings
 from lighthouse_control.db import init_db, make_engine, make_session_factory
+
+
+@pytest.fixture(autouse=True)
+def signed_in(monkeypatch):
+    """Every TestClient calls as a Compliance user, unless a request brings its own identity."""
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs) -> None:
+        original(self, *args, **kwargs)
+        self.headers.setdefault(HEADER, sign("compliance@northstar.test", ["Compliance"]))
+
+    monkeypatch.setattr(TestClient, "__init__", init)
 
 
 @pytest.fixture(scope="session")

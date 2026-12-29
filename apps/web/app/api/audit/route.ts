@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   const stopped = req.nextUrl.searchParams.get("stopped") === "true";
   const qs = new URLSearchParams({ limit, offset, stopped: String(stopped) });
   try {
-    const r = await fetch(`${PILLARS.lighthouse}/v1/audit?${qs}`, {
+    const r = await callPillar(`${PILLARS.lighthouse}/v1/audit?${qs}`, {
       cache: "no-store",
     });
     const data = await r.json().catch(() => ({}));

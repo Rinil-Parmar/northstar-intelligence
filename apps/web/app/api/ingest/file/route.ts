@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   out.set("entitlements", String(form.get("entitlements") ?? ""));
 
   try {
-    const r = await fetch(`${PILLARS.harbour}/ingest/file`, { method: "POST", body: out, cache: "no-store" });
+    const r = await callPillar(`${PILLARS.harbour}/ingest/file`, { method: "POST", body: out, cache: "no-store" });
     const data = await r.json().catch(() => ({}));
     return NextResponse.json(data, { status: r.status });
   } catch {

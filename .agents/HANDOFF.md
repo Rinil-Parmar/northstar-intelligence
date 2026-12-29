@@ -675,3 +675,13 @@ entries. Each agent reads the latest 2 entries at session startup.
   on an estimate. Knowledge Agents still use the blocking endpoint. Two T-021 gaps remain: an output block
   on `/v1/inference` records no tokens, and the dashboard's Blocked count leaves out budget refusals.
 - Next recommended task: T-010, Create (decks) and Pages (Draft, Reviewed, Approved).
+
+## [T-040] Fonts in the repo and two budget gaps
+- Agent: claude
+- Branch: `fix/T-040-fonts-and-budget-gaps` (PR #45)
+- What changed: the web app serves Inter and Space Grotesk from `apps/web/app/fonts/`, so a build never waits
+  on Google. Lighthouse prices an answer before the output check, so a blocked answer still counts toward the
+  budget, and the dashboard's Blocked number includes budget refusals.
+- How to test: `corepack pnpm --filter web build`; `cd services/lighthouse-control && uv run pytest -q`.
+- Verified: merged by me in #45; this entry was added afterwards, in the T-041 Part A PR.
+- Next recommended task: T-041, the security work, starting with Part A (claude builds, codex audits).

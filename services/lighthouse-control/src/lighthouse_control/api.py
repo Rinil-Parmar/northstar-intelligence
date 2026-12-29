@@ -13,6 +13,7 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from northstar_contracts.identity import current_identity, protect
 from pydantic import BaseModel
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
@@ -43,7 +44,6 @@ class InferenceRequest(BaseModel):
 
 class KillSwitchRequest(BaseModel):
     action: Literal["trip", "reset"]
-    actor: str = ""  # who is making the change; required so the audit log is never anonymous
     reason: str = ""
 
 
@@ -53,8 +53,17 @@ class GuardrailTestRequest(BaseModel):
 
 class GuardrailToggleRequest(BaseModel):
     enabled: bool
-    actor: str = ""  # who is making the change; required so the audit log is never anonymous
     note: str = ""
+
+
+def _compliance_officer() -> str:
+    """The signed-in user's email, if they may change a control. The name on the audit row comes from
+    here, never from the request body, so a change cannot be made in somebody else's name."""
+    who = current_identity()
+    if "Compliance" not in who.roles:
+        logger.warning("refused a control change by %s: not in Compliance", who.email)
+        raise HTTPException(status_code=403, detail="Only Compliance can change a control.")
+    return who.email
 
 
 def _estimate_tokens(*parts: str) -> int:
@@ -87,6 +96,7 @@ def create_app(
     seed_guardrails(session_factory)
     guard = GuardrailRegistry(session_factory)
     app = FastAPI(title="Lighthouse Control Plane")
+    protect(app)
     setup_telemetry(app, "lighthouse-control")
 
     @app.get("/health")
@@ -289,10 +299,9 @@ def create_app(
 
     @app.post("/v1/killswitch/{agent_id}")
     def killswitch_ctl(agent_id: str, req: KillSwitchRequest) -> dict:
-        # The web BFF gates this to the Compliance role; here I require a name and a reason.
-        actor, reason = req.actor.strip(), req.reason.strip()
-        if not actor or not reason:
-            raise HTTPException(status_code=400, detail="an actor and a reason are required")
+        actor, reason = _compliance_officer(), req.reason.strip()
+        if not reason:
+            raise HTTPException(status_code=400, detail="a reason is required")
         change = killswitch.trip if req.action == "trip" else killswitch.reset
         trace_id = current_trace_id() or str(uuid.uuid4())
         try:
@@ -364,12 +373,9 @@ def create_app(
 
     @app.patch("/v1/guardrails/{key}")
     def guardrail_toggle(key: str, req: GuardrailToggleRequest) -> dict:
-        # Enable or disable a guard. The web BFF gates this to the Compliance role; here we require a
-        # named actor so the change is always attributable, bump the version, and write it to the
-        # immutable audit log. Turning a control off is itself a governed, recorded event.
-        actor = req.actor.strip()
-        if not actor:
-            raise HTTPException(status_code=400, detail="an actor is required for an audited change")
+        # Enable or disable a guard: bump the version and write who did it to the audit log. Turning a
+        # control off is itself a governed, recorded event.
+        actor = _compliance_officer()
         updated = guard.set_enabled(key, req.enabled, actor, req.note.strip() or None)
         if updated is None:
             raise HTTPException(status_code=404, detail=f"unknown guardrail '{key}'")

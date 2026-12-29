@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +13,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
   try {
-    const r = await fetch(`${PILLARS.navigator}/v1/notebooks/${encodeURIComponent(id)}/ask/stream`, {
+    const r = await callPillar(`${PILLARS.navigator}/v1/notebooks/${encodeURIComponent(id)}/ask/stream`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ns-user": session.email },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ question: body.question ?? "", roles: session.roles }),
       cache: "no-store",
       // When the reader presses Stop, hang up on Navigator too, so the model stops writing.

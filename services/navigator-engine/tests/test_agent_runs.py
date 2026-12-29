@@ -6,13 +6,14 @@ from __future__ import annotations
 
 from _fakes import FakeInference, FakeRetrieval
 from fastapi.testclient import TestClient
+from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import update
 
 from navigator_engine.api import create_app
 from navigator_engine.db import AgentRun
 
-ALICE = {"X-NS-User": "alice@northstar.test"}
-BOB = {"X-NS-User": "bob@northstar.test"}
+ALICE = {HEADER: sign("alice@northstar.test", ["Compliance", "Risk"])}
+BOB = {HEADER: sign("bob@northstar.test", ["Compliance", "Risk"])}
 
 
 def _client(session_factory, sample_hits, ok_response) -> TestClient:
@@ -74,13 +75,14 @@ def test_hitl_decision_is_recorded_on_the_run(session_factory, sample_hits, ok_r
     assert after["review"] is None  # resolved gate no longer shows a pending review
 
 
-def test_run_requires_the_owner_header(session_factory, sample_hits, ok_response):
+def test_a_run_needs_a_signed_user(session_factory, sample_hits, ok_response):
     c = _client(session_factory, sample_hits, ok_response)
     r = c.post(
         "/v1/agents/policy-expense/run",
         json={"roles": ["Compliance"], "inputs": {"amount": "40"}},
+        headers={HEADER: "", "X-NS-User": "alice@northstar.test"},  # a name anyone could type
     )
-    assert r.status_code == 422  # X-NS-User is required
+    assert r.status_code == 401
 
 
 def test_a_run_detail_is_owner_scoped(session_factory, sample_hits, ok_response):

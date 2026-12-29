@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 import type { TraceStepRow, TraceSummary } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 async function rows(url: string): Promise<TraceStepRow[]> {
   try {
-    const r = await fetch(url, { cache: "no-store" });
+    const r = await callPillar(url, { cache: "no-store" });
     if (!r.ok) return [];
     const data = await r.json();
     return (data.entries ?? []) as TraceStepRow[];
@@ -21,7 +21,8 @@ function summarize(trace_id: string, group: TraceStepRow[]): TraceSummary {
   const decisions = [...new Set(group.map((r) => r.policy_decision))];
   const hasLighthouse = group.some((r) => r.pillar === "lighthouse");
   const hasRetrieve = group.some((r) => r.policy_decision === "retrieve");
-  const kind: TraceSummary["kind"] = hasLighthouse ? "ask" : hasRetrieve ? "retrieve" : "ingest";
+  const hasAccess = group.some((r) => r.policy_decision === "reveal" || r.policy_decision === "denied");
+  const kind: TraceSummary["kind"] = hasLighthouse ? "ask" : hasRetrieve ? "retrieve" : hasAccess ? "access" : "ingest";
   const sorted = [...group].sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
   const last = sorted[sorted.length - 1];
   // The decision that matters: the Lighthouse outcome for an ask, otherwise the last recorded one.

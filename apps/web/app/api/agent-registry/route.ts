@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 // Session-gated by middleware; the browser never reaches Lighthouse directly.
 export async function GET() {
   try {
-    const r = await fetch(`${PILLARS.lighthouse}/v1/agents`, { cache: "no-store" });
+    const r = await callPillar(`${PILLARS.lighthouse}/v1/agents`, { cache: "no-store" });
     const data = await r.json().catch(() => ({ agents: [], unregistered: [] }));
     return NextResponse.json(data, { status: r.status });
   } catch {

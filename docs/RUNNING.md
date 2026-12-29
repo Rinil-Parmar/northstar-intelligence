@@ -38,7 +38,9 @@ Then edit `.env` and set:
 - `LITELLM_MASTER_KEY` - generate one: `python -c "import secrets; print('sk-local-' + secrets.token_hex(24))"`.
 - `VAULT_ENCRYPTION_KEY` - a Fernet key for the PII vault: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 
-The rest (Postgres user/db, Redis, port defaults) already have working values. `.env` is gitignored;
+The rest (Postgres user/db, Redis, port defaults) already have working values. Local dev also has a
+built-in `NORTHSTAR_SERVICE_KEY`, the key that signs who the user is on every call to a pillar. If you set
+your own, put the same value in `apps/web/.env.local`, or every call is refused with a 401. `.env` is gitignored;
 never commit it.
 
 > If port 5432 is already taken by a local Postgres, set `POSTGRES_PORT=55432` in `.env` and change
@@ -104,9 +106,9 @@ and `:8002` - so with the services on the ports above, no extra config is needed
 
 ## 5. Try it end to end
 
-1. **Seed a document into Harbour.** Open http://localhost:8001/docs, expand `POST /ingest`, and submit a
-   document (content, id, entitlements). Harbour runs quality gates, masks PII into the vault, and indexes
-   the masked chunks. The exact request shape is right there in `/docs`.
+1. **Seed Harbour.** Run `python scripts/seed_harbour.py`, or add one document in the web app under
+   **Harbour**. Harbour runs quality gates, masks PII into the vault, and indexes the masked chunks. The
+   pillars only accept signed requests, so the "Try it out" buttons in `/docs` answer 401.
 2. **Ask Navigator.** In the web app, open **Navigator** and ask a question. The answer is retrieved from
    the Harbour sources your role is entitled to, routed through Lighthouse, and returned with citations
    and a `trace_id`. Switch the role (top right) to see entitlement filtering change what comes back.

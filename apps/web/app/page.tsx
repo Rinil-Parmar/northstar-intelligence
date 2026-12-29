@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { getSession } from "@/lib/auth";
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 import type {
   AgentRunHistory,
   CatalogResponse,
@@ -16,9 +16,9 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-async function getJson<T>(url: string, headers?: Record<string, string>): Promise<T | null> {
+async function getJson<T>(url: string): Promise<T | null> {
   try {
-    const r = await fetch(url, { cache: "no-store", headers });
+    const r = await callPillar(url);
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
@@ -182,12 +182,12 @@ export default async function DashboardPage() {
   const guardrailCount = guardrails?.guardrails.length ?? null;
 
   const notebooks = session
-    ? (await getJson<NotebookSummary[]>(`${PILLARS.navigator}/v1/notebooks`, { "x-ns-user": session.email })) ?? []
+    ? (await getJson<NotebookSummary[]>(`${PILLARS.navigator}/v1/notebooks`)) ?? []
     : [];
   const recentNotebooks = notebooks.slice(0, 4);
 
   const runsBody = session
-    ? await getJson<AgentRunHistory>(`${PILLARS.navigator}/v1/agents/runs?limit=50`, { "x-ns-user": session.email })
+    ? await getJson<AgentRunHistory>(`${PILLARS.navigator}/v1/agents/runs?limit=50`)
     : null;
   const pending: StoredRun[] = (runsBody?.runs ?? []).filter((r) => r.status === "awaiting_human");
 

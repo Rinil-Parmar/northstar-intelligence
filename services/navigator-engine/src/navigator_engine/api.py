@@ -11,8 +11,9 @@ import uuid
 from collections.abc import Generator
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from northstar_contracts import AskRequest, AskResponse
+from northstar_contracts.identity import current_user, protect
 from sqlalchemy.orm import sessionmaker
 
 from . import agent_store, store
@@ -73,6 +74,7 @@ def create_app(
     agents = AgentService(retrieval, inference, AGENTS, make_checkpointer(session_factory))
 
     app = FastAPI(title="Navigator Engine")
+    protect(app)
     setup_telemetry(app, "navigator-engine")
 
     @app.get("/health")
@@ -97,15 +99,15 @@ def create_app(
     def list_agents() -> list[AgentInfo]:
         return agents.list_agents()
 
-    # Agent runs persist to nav_agent_run (T-033), owner-scoped by the X-NS-User header the web BFF
-    # sets from the signed-in session, so each run and its HITL decision is an auditable record.
+    # Agent runs persist to nav_agent_run (T-033), owner-scoped by the signed identity,
+    # so each run and its HITL decision is an auditable record.
     @app.post("/v1/agents/{key}/run", response_model=AgentRunResponse)
-    def run_agent(key: str, req: AgentRunRequest, x_ns_user: str = Header(...)) -> AgentRunResponse:
+    def run_agent(key: str, req: AgentRunRequest, owner: str = Depends(current_user)) -> AgentRunResponse:
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
         try:
             resp = agents.start(key, req)
-            agent_store.save_run(session_factory, x_ns_user, req.inputs.get("question", ""), resp)
+            agent_store.save_run(session_factory, owner, req.inputs.get("question", ""), resp)
             logger.info("agent run: key=%s status=%s flagged=%s", key, resp.status, resp.flagged)
             return resp
         except LighthouseError as e:
@@ -115,14 +117,14 @@ def create_app(
 
     @app.post("/v1/agents/{key}/resume", response_model=AgentRunResponse)
     def resume_agent(
-        key: str, req: AgentResumeRequest, x_ns_user: str = Header(...)
+        key: str, req: AgentResumeRequest, owner: str = Depends(current_user)
     ) -> AgentRunResponse:
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
         try:
             resp = agent_store.decide(
                 session_factory,
-                x_ns_user,
+                owner,
                 key,
                 req.thread_id,
                 lambda: agents.resume(key, req.thread_id, req.decision),
@@ -139,49 +141,48 @@ def create_app(
             ) from e
 
     @app.get("/v1/agents/runs")
-    def list_agent_runs(x_ns_user: str = Header(...), limit: int = 50, offset: int = 0) -> dict:
+    def list_agent_runs(owner: str = Depends(current_user), limit: int = 50, offset: int = 0) -> dict:
         return {
-            "runs": agent_store.list_runs(session_factory, x_ns_user, limit, offset),
-            "total": agent_store.count_runs(session_factory, x_ns_user),
+            "runs": agent_store.list_runs(session_factory, owner, limit, offset),
+            "total": agent_store.count_runs(session_factory, owner),
         }
 
     @app.get("/v1/agents/runs/{run_id}")
-    def get_agent_run(run_id: str, x_ns_user: str = Header(...)) -> dict:
-        run = agent_store.get_run(session_factory, x_ns_user, run_id)
+    def get_agent_run(run_id: str, owner: str = Depends(current_user)) -> dict:
+        run = agent_store.get_run(session_factory, owner, run_id)
         if run is None:
             raise HTTPException(status_code=404, detail={"reasons": ["run not found"]})
         return run
 
-    # --- Notebooks (T-022): saved, user-scoped conversations. The owner comes from the X-NS-User
-    # header, which the session-gated web BFF sets from the signed-in session; the browser never
-    # reaches this service directly.
+    # --- Notebooks (T-022): saved, user-scoped conversations. The owner is the user in
+    # the signed identity.
     @app.get("/v1/notebooks", response_model=list[NotebookSummary])
-    def list_notebooks(x_ns_user: str = Header(...)) -> list[dict]:
-        return store.list_notebooks(session_factory, x_ns_user)
+    def list_notebooks(owner: str = Depends(current_user)) -> list[dict]:
+        return store.list_notebooks(session_factory, owner)
 
     @app.post("/v1/notebooks", response_model=NotebookSummary)
-    def create_notebook(req: CreateNotebookRequest, x_ns_user: str = Header(...)) -> dict:
-        return store.create_notebook(session_factory, x_ns_user, req.title)
+    def create_notebook(req: CreateNotebookRequest, owner: str = Depends(current_user)) -> dict:
+        return store.create_notebook(session_factory, owner, req.title)
 
     @app.get("/v1/notebooks/{nb_id}", response_model=NotebookDetail)
-    def get_notebook(nb_id: str, x_ns_user: str = Header(...)) -> dict:
-        nb = store.get_notebook(session_factory, x_ns_user, nb_id)
+    def get_notebook(nb_id: str, owner: str = Depends(current_user)) -> dict:
+        nb = store.get_notebook(session_factory, owner, nb_id)
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         return nb
 
     @app.patch("/v1/notebooks/{nb_id}", response_model=NotebookSummary)
     def rename_notebook(
-        nb_id: str, req: RenameNotebookRequest, x_ns_user: str = Header(...)
+        nb_id: str, req: RenameNotebookRequest, owner: str = Depends(current_user)
     ) -> dict:
-        nb = store.rename_notebook(session_factory, x_ns_user, nb_id, req.title)
+        nb = store.rename_notebook(session_factory, owner, nb_id, req.title)
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         return nb
 
     @app.delete("/v1/notebooks/{nb_id}")
-    def delete_notebook(nb_id: str, x_ns_user: str = Header(...)) -> dict:
-        if not store.delete_notebook(session_factory, x_ns_user, nb_id):
+    def delete_notebook(nb_id: str, owner: str = Depends(current_user)) -> dict:
+        if not store.delete_notebook(session_factory, owner, nb_id):
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
         return {"deleted": True}
 
@@ -225,9 +226,9 @@ def create_app(
 
     @app.post("/v1/notebooks/{nb_id}/ask", response_model=NotebookAskResponse)
     def ask_in_notebook(
-        nb_id: str, req: NotebookAskRequest, x_ns_user: str = Header(...)
+        nb_id: str, req: NotebookAskRequest, owner: str = Depends(current_user)
     ) -> dict:
-        user_msg = save_question(nb_id, req, x_ns_user)
+        user_msg = save_question(nb_id, req, owner)
         try:
             answer = run_ask(
                 AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT),
@@ -246,9 +247,9 @@ def create_app(
     # carries the saved message, whether it is an answer or the reason there is none.
     @app.post("/v1/notebooks/{nb_id}/ask/stream")
     def stream_in_notebook(
-        nb_id: str, req: NotebookAskRequest, x_ns_user: str = Header(...)
+        nb_id: str, req: NotebookAskRequest, owner: str = Depends(current_user)
     ) -> EventStream:
-        save_question(nb_id, req, x_ns_user)
+        save_question(nb_id, req, owner)
         trace_id = current_trace_id() or str(uuid.uuid4())
         ask_req = AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT)
 

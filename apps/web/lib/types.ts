@@ -229,7 +229,7 @@ export interface TraceStepRow {
 
 export interface TraceSummary {
   trace_id: string;
-  kind: "ask" | "retrieve" | "ingest";
+  kind: "ask" | "retrieve" | "ingest" | "access";
   pillars: string[];
   decisions: string[];
   final_decision: string;

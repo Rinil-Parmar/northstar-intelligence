@@ -15,7 +15,7 @@ interface Stage {
 }
 
 interface Pipeline {
-  kind: "ask" | "retrieve" | "ingest";
+  kind: TraceSummary["kind"];
   stages: Stage[];
   failIndex: number; // -1 if none
 }
@@ -69,6 +69,8 @@ const DECISION_BADGE: Record<string, string> = {
   halt: "bg-red-50 text-red-600",
   reject: "bg-red-50 text-red-600",
   quarantine: "bg-amber-50 text-amber-600",
+  reveal: "bg-amber-50 text-amber-600",
+  denied: "bg-red-50 text-red-600",
 };
 
 function relTime(iso: string | null): string {
@@ -171,6 +173,17 @@ function derivePipeline(rows: TraceStepRow[]): Pipeline {
       { key: "decision", label: "Policy decision", pillar: "lighthouse", state: "skipped", hint: "retrieve only" },
     ];
     return { kind: "retrieve", stages, failIndex: -1 };
+  }
+
+  const accessRow = hb.find((r) => r.policy_decision === "reveal" || r.policy_decision === "denied");
+  if (accessRow) {
+    const denied = accessRow.policy_decision === "denied";
+    const detail = accessRow.detail ?? "";
+    const stages: Stage[] = [
+      { key: "roles", label: "Access check", pillar: "harbour", state: denied ? "fail" : "ok", hint: denied ? detail : "the user's roles cover this document" },
+      { key: "result", label: denied ? "Refused" : "Value unmasked", pillar: "harbour", state: denied ? "skipped" : "ok", hint: denied ? "nothing was shown or changed" : detail },
+    ];
+    return { kind: "access", stages, failIndex: firstFail(stages) };
   }
 
   const rejected = ingestRow?.policy_decision === "reject";
@@ -429,7 +442,7 @@ export function ObservabilityExplorer() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-display text-[15px] font-semibold text-slate-900">
-                    {pipeline?.kind === "ingest" ? "Ingestion trace" : pipeline?.kind === "retrieve" ? "Retrieve trace" : "Ask trace"}
+                    {pipeline?.kind === "ingest" ? "Ingestion trace" : pipeline?.kind === "retrieve" ? "Retrieve trace" : pipeline?.kind === "access" ? "Access trace" : "Ask trace"}
                   </div>
                   <div className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{selectedId}</div>
                 </div>

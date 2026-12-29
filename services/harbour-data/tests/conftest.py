@@ -6,10 +6,13 @@ import re
 
 import pytest
 from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
 from harbour_data.config import Settings
 from harbour_data.db import init_db, make_engine, make_session_factory
+from harbour_data.rbac import ALLOWED_ROLES
 
 _EMBEDDING_DIM = 1536
 
@@ -34,6 +37,18 @@ def fake_embed() -> _FakeEmbed:
     return _FakeEmbed()
 
 
+@pytest.fixture(autouse=True)
+def signed_in(monkeypatch):
+    """Every TestClient calls as a user with every role, unless a request brings its own identity."""
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs) -> None:
+        original(self, *args, **kwargs)
+        self.headers.setdefault(HEADER, sign("lead@northstar.test", sorted(ALLOWED_ROLES)))
+
+    monkeypatch.setattr(TestClient, "__init__", init)
+
+
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     return Settings(
@@ -51,5 +66,5 @@ def session_factory(settings: Settings):
     factory = make_session_factory(engine)
     yield factory
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE pii_vault, audit_log, doc_registry, chunks"))
+        conn.execute(text("TRUNCATE pii_vault, vault_source, audit_log, doc_registry, chunks"))
     engine.dispose()

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
 // Token-economics metrics aggregated from the Lighthouse audit log.
 export async function GET() {
   try {
-    const r = await fetch(`${PILLARS.lighthouse}/v1/metrics`, { cache: "no-store" });
+    const r = await callPillar(`${PILLARS.lighthouse}/v1/metrics`, { cache: "no-store" });
     const data = await r.json().catch(() => ({}));
     return NextResponse.json(data, { status: r.status });
   } catch {

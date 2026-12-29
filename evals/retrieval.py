@@ -20,9 +20,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from northstar_contracts.identity import HEADER, sign
 
 HARBOUR_URL = os.getenv("HARBOUR_URL", "http://localhost:8001").rstrip("/")
 TOP_K = 5
+
+
+def _as(roles: list[str]) -> dict[str, str]:
+    return {HEADER: sign("evals@northstar.test", roles)}
 
 
 def eval_doc_id(case_id: str, i: int, n: int) -> str:
@@ -44,7 +49,7 @@ def _ingest_one(client: httpx.Client, doc_id: str, source: str, content: str, ro
         "created_at": datetime.now(UTC).isoformat(),
         "entitlements": roles,
     }
-    r = client.post(f"{HARBOUR_URL}/ingest", json=body)
+    r = client.post(f"{HARBOUR_URL}/ingest", json=body, headers=_as(roles))
     if r.status_code < 300:
         counts["seeded"] += 1
     elif r.status_code == 422 and "duplicate" in r.text.lower():
@@ -91,6 +96,7 @@ def evaluate(
         r = client.post(
             f"{HARBOUR_URL}/search",
             json={"query": case["question"], "roles": case["roles"], "top_k": top_k, "mode": mode},
+            headers=_as(case["roles"]),
         )
         r.raise_for_status()
         hits = r.json().get("hits", [])

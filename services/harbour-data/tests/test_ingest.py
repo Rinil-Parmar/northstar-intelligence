@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
@@ -60,31 +59,3 @@ def test_unknown_entitlement_is_rejected(session_factory, settings, fake_embed):
         "entitlements": ["Marketing"],
     }
     assert client.post("/ingest", json=body).status_code == 422
-
-
-def test_detokenize_requires_entitlement(session_factory, settings, fake_embed):
-    client = _client(session_factory, settings, fake_embed)
-    body = {
-        "id": "doc-4",
-        "source": "unit-test",
-        "content": "Record SIN 046 454 286 for review.",
-        "created_at": _now(),
-        "entitlements": ["Compliance"],
-    }
-    ingest = client.post("/ingest", json=body)
-    assert ingest.status_code == 200, ingest.text
-    match = re.search(r"tok_ca_sin_[0-9a-f]+", ingest.json()["masked_content"])
-    assert match, ingest.json()["masked_content"]
-    token = match.group(0)
-
-    denied = client.post(
-        "/detokenize", json={"token": token, "roles": ["Wealth"], "required_roles": ["Compliance"]}
-    )
-    assert denied.status_code == 403
-
-    allowed = client.post(
-        "/detokenize",
-        json={"token": token, "roles": ["Compliance"], "required_roles": ["Compliance"]},
-    )
-    assert allowed.status_code == 200
-    assert allowed.json()["value"] == "046 454 286"

@@ -16,6 +16,7 @@ dependencies = [
   "opentelemetry-instrumentation-fastapi>=0.48b0",
   "opentelemetry-instrumentation-httpx>=0.48b0",
   "opentelemetry-exporter-otlp-proto-http>=1.27",
+  "northstar-contracts",
 ]
 
 [dependency-groups]
@@ -24,6 +25,9 @@ dev = [
   "fakeredis>=2.25",
   "ruff>=0.7",
 ]
+
+[tool.uv.sources]
+northstar-contracts = { path = "../../packages/contracts", editable = true }
 
 [tool.uv]
 package = false

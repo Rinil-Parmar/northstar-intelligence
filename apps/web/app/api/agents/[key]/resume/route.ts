@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +13,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ key
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = await req.json();
   try {
-    const r = await fetch(`${PILLARS.navigator}/v1/agents/${encodeURIComponent(key)}/resume`, {
+    const r = await callPillar(`${PILLARS.navigator}/v1/agents/${encodeURIComponent(key)}/resume`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ns-user": session.email },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
     });

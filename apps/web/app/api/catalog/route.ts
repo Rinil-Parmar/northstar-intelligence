@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const tag = req.nextUrl.searchParams.get("tag");
   const qs = limit ? `?${new URLSearchParams({ limit, offset, ...(tag ? { tag } : {}) })}` : "";
   try {
-    const r = await fetch(`${PILLARS.harbour}/catalog${qs}`, { cache: "no-store" });
+    const r = await callPillar(`${PILLARS.harbour}/catalog${qs}`, { cache: "no-store" });
     const data = await r.json().catch(() => ({}));
     return NextResponse.json(data, { status: r.status });
   } catch {

@@ -1,13 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 import type { TraceStepRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 async function rows(url: string): Promise<TraceStepRow[]> {
   try {
-    const r = await fetch(url, { cache: "no-store" });
+    const r = await callPillar(url, { cache: "no-store" });
     if (!r.ok) return [];
     const data = await r.json();
     return (data.entries ?? []) as TraceStepRow[];
