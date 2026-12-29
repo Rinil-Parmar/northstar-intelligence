@@ -68,11 +68,14 @@ export function NavigatorWorkspace() {
     setLoadingDetail(false);
   }, []);
 
-  // First load: fetch notebooks and open the most recent one.
+  // First load: fetch notebooks and open the one named in ?nb= (from the dashboard), else the most recent.
   useEffect(() => {
     (async () => {
       const list = await loadList();
-      if (list.length > 0) {
+      const wanted = new URLSearchParams(window.location.search).get("nb");
+      if (wanted && list.some((n) => n.id === wanted)) {
+        setActiveId(wanted);
+      } else if (list.length > 0) {
         setActiveId(list[0].id);
       }
     })();
