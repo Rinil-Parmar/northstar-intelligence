@@ -1,15 +1,19 @@
 """Hybrid retrieval for Harbour.
 
-Dense (pgvector cosine) plus lexical (Postgres ts_rank), fused with reciprocal-rank
-fusion, then RBAC-filtered. See docs/adr/ADR-003 for why ts_rank stands in for BM25.
+Dense (pgvector cosine) plus lexical (Postgres ts_rank), fused with reciprocal-rank fusion. Roles are part
+of the query itself, so only passages the caller may see are ever ranked. See docs/adr/ADR-003 for why
+ts_rank stands in for BM25.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, Text, and_, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import sessionmaker
 
 from .db import Chunk
@@ -95,9 +99,9 @@ class Hit:
     score: float
 
 
-def _rbac_ok(entitlements: str, roles: list[str]) -> bool:
-    allowed = {e for e in entitlements.split(",") if e}
-    return bool(allowed & set(roles))
+def visible_to(roles: Sequence[str], entitlements: ColumnElement[str]) -> ColumnElement[bool]:
+    """Rows whose comma-separated entitlements share at least one role with the caller."""
+    return func.string_to_array(entitlements, ",").op("&&")(cast(list(roles), ARRAY(Text)))
 
 
 SEARCH_MODES = ("keyword", "vector", "hybrid")
@@ -108,56 +112,132 @@ def search(
     embed_client: EmbeddingClient,
     *,
     query: str,
-    roles: list[str],
+    roles: Sequence[str],
     top_k: int = 5,
     candidates: int = 20,
     mode: str = "hybrid",
+    doc_ids: Sequence[str] | None = None,
+    context: str | None = None,
 ) -> list[Hit]:
-    """Retrieve chunks the caller is entitled to, ranked by `mode`:
+    """The best `top_k` passages the caller may see, ranked by `mode`:
 
     - "keyword": lexical only (Postgres ts_rank over to_tsvector), good on exact and rare terms;
     - "vector": dense only (pgvector cosine distance over the embedding), good on paraphrase;
-    - "hybrid" (default): Reciprocal Rank Fusion of the two, the shipped behaviour.
+    - "hybrid" (default): reciprocal-rank fusion of the two, the shipped behaviour.
 
-    Keeping the modes selectable lets the eval ablation measure what the embeddings add over keyword
-    search; "hybrid" is unchanged, so every existing caller behaves exactly as before.
+    The other modes let the eval ablation measure what each half adds.
+
+    With `context` (the questions before this one) it searches for the question alone and for the two
+    together, and fuses the lot, so a follow-up finds its subject and a new subject still finds its own.
+    With `doc_ids`, the best passage of each chosen document comes first, so comparing two documents never
+    reads only one of them.
     """
-    cols = (Chunk.id, Chunk.doc_id, Chunk.chunk_index, Chunk.content, Chunk.entitlements)
-    dense: list = []
-    lexical: list = []
-
-    with session_factory() as s:
-        if mode in ("vector", "hybrid"):
-            qvec = embed_client.embed([query])[0]
-            dense = s.execute(
-                select(*cols).order_by(Chunk.embedding.cosine_distance(qvec)).limit(candidates)
-            ).all()
-        if mode in ("keyword", "hybrid"):
-            tsv = func.to_tsvector("english", Chunk.content)
-            tsq = func.plainto_tsquery("english", query)
-            lexical = s.execute(
-                select(*cols).where(tsv.op("@@")(tsq)).order_by(func.ts_rank(tsv, tsq).desc()).limit(candidates)
-            ).all()
+    queries = [query] if not context else [query, f"{context} {query}"]
+    allowed = visible_to(roles, Chunk.entitlements)
+    if doc_ids is not None:
+        allowed = and_(allowed, Chunk.doc_id.in_(doc_ids))
+        candidates = max(candidates, 100)
+    base = select(Chunk.id, Chunk.doc_id, Chunk.chunk_index, Chunk.content).where(allowed).limit(candidates)
 
     scores: dict[int, float] = {}
-    meta: dict[int, tuple] = {}
-    if mode == "hybrid":
-        for ranked in (dense, lexical):
-            for rank, row in enumerate(ranked):
-                scores[row[0]] = scores.get(row[0], 0.0) + 1.0 / (_RRF_K + rank + 1)
-                meta[row[0]] = row
-    else:
-        # Single mode: rank order is the ranking, so a reciprocal-rank score preserves it.
-        for rank, row in enumerate(dense if mode == "vector" else lexical):
-            scores[row[0]] = 1.0 / (rank + 1)
-            meta[row[0]] = row
+    rows: dict[int, tuple[str, int, str]] = {}
+    vectors = embed_client.embed(queries) if mode != "keyword" else []
+    with session_factory() as s:
+        rankings = [base.order_by(Chunk.embedding.cosine_distance(v)) for v in vectors]
+        if mode != "vector":
+            tsv = func.to_tsvector("english", Chunk.content)
+            for q in queries:
+                tsq = func.plainto_tsquery("english", q)
+                rankings.append(base.where(tsv.op("@@")(tsq)).order_by(func.ts_rank(tsv, tsq).desc()))
+        for ranking in rankings:
+            for rank, (chunk_id, *row) in enumerate(s.execute(ranking), start=1):
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (_RRF_K + rank)
+                rows[chunk_id] = tuple(row)
 
-    hits: list[Hit] = []
-    for chunk_id, score in sorted(scores.items(), key=lambda kv: kv[1], reverse=True):
-        _, doc_id, chunk_index, content, entitlements = meta[chunk_id]
-        if not _rbac_ok(entitlements, roles):
-            continue
-        hits.append(Hit(doc_id=doc_id, chunk_index=chunk_index, content=content, score=round(score, 6)))
-        if len(hits) >= top_k:
-            break
-    return hits
+    ranked = [Hit(*rows[i], score=round(scores[i], 6)) for i in sorted(scores, key=lambda i: -scores[i])]
+    if doc_ids is not None:
+        best = {h.doc_id: h for h in reversed(ranked)}.values()  # the first of each document wins
+        ranked.sort(key=lambda h: (not any(h is b for b in best), -h.score))
+    return ranked[:top_k]
+
+
+@dataclass
+class Reading:
+    """What a question gets to read."""
+
+    hits: list[Hit]
+    documents: list[tuple[str, int, int]] = field(default_factory=list)  # doc_id, passages read, passages held
+    unavailable: list[str] = field(default_factory=list)
+
+
+def gather(
+    session_factory: sessionmaker,
+    embed_client: EmbeddingClient,
+    *,
+    query: str,
+    roles: Sequence[str],
+    top_k: int = 5,
+    mode: str = "hybrid",
+    doc_ids: Sequence[str] | None = None,
+    context: str | None = None,
+    neighbours: int = 0,
+    whole_up_to: int = 0,
+) -> Reading:
+    """`search`, plus the text around each match.
+
+    Matches with neighbours, and chosen documents short enough to read whole, come back in reading order,
+    one document after the other. Plain matches stay in rank order.
+    """
+    allowed = visible_to(roles, Chunk.entitlements)
+
+    def sizes(ids: Sequence[str]) -> dict[str, int]:
+        with session_factory() as s:
+            count = select(Chunk.doc_id, func.count()).where(allowed, Chunk.doc_id.in_(ids))
+            return dict(s.execute(count.group_by(Chunk.doc_id)).all())
+
+    def in_order(where: ColumnElement[bool], docs: Sequence[str], scores: dict[tuple[str, int], float]) -> list[Hit]:
+        with session_factory() as s:
+            found = s.execute(select(Chunk.doc_id, Chunk.chunk_index, Chunk.content).where(allowed, where)).all()
+        found.sort(key=lambda r: (docs.index(r.doc_id), r.chunk_index))
+        return [Hit(*r, score=scores.get((r.doc_id, r.chunk_index), 0.0)) for r in found]
+
+    held: dict[str, int] = {}
+    unavailable: list[str] = []
+    if doc_ids is not None:
+        held = sizes(doc_ids)
+        unavailable = [d for d in doc_ids if d not in held]
+        doc_ids = [d for d in doc_ids if d in held]
+        if not doc_ids:
+            return Reading([], unavailable=unavailable)
+
+    if doc_ids is not None and sum(held.values()) <= whole_up_to:
+        hits = in_order(Chunk.doc_id.in_(doc_ids), doc_ids, {})
+    else:
+        hits = search(
+            session_factory,
+            embed_client,
+            query=query,
+            roles=roles,
+            top_k=top_k,
+            mode=mode,
+            doc_ids=doc_ids,
+            context=context,
+        )
+        if doc_ids is None:
+            held = sizes(list({h.doc_id for h in hits}))
+        if neighbours and hits:
+            near = or_(
+                *(
+                    and_(
+                        Chunk.doc_id == h.doc_id,
+                        Chunk.chunk_index.between(h.chunk_index - neighbours, h.chunk_index + neighbours),
+                    )
+                    for h in hits
+                )
+            )
+            docs = list(dict.fromkeys(h.doc_id for h in hits))
+            hits = in_order(near, docs, {(h.doc_id, h.chunk_index): h.score for h in hits})
+
+    read = Counter(h.doc_id for h in hits)
+    order = doc_ids if doc_ids is not None else list(read)
+    return Reading(hits, [(d, read[d], held.get(d, read[d])) for d in order], unavailable)

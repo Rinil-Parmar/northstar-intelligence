@@ -20,7 +20,9 @@ is how rich to make the first slice.
 3. Embeddings are generated through the LiteLLM proxy (`text-embedding-3-small`, 1536-dim), never a
    provider SDK, so the pillar boundary holds for Harbour too.
 4. RBAC is applied at query time: a search returns only chunks whose entitlements intersect the
-   caller's roles.
+   caller's roles. Changed in T-043: the roles are part of the query, before ranking. Filtering after
+   ranking let documents a person cannot see use up the 20 candidates, so they missed ones they can. An
+   approximate vector index (HNSW) would bring that back, so adding one means testing it with roles.
 5. Chunking starts fixed-size with overlap. Semantic or structure-aware chunking is a later refinement.
 6. Tests mock embeddings with a deterministic bag-of-words vector, so CI runs offline with no key. An
    optional live test exercises the real LiteLLM path when a key and the proxy are present.

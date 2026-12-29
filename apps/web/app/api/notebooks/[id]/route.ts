@@ -34,7 +34,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
   try {
-    return await proxy("PATCH", id, { title: body.title ?? "" });
+    // Only what was sent changes. doc_ids sent as null means every document again.
+    return await proxy("PATCH", id, {
+      ...("title" in body ? { title: body.title } : {}),
+      ...("doc_ids" in body ? { doc_ids: body.doc_ids } : {}),
+    });
   } catch {
     return NextResponse.json({ error: "Navigator is unreachable" }, { status: 502 });
   }

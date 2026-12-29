@@ -16,7 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const r = await callPillar(`${PILLARS.navigator}/v1/notebooks/${encodeURIComponent(id)}/ask/stream`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question: body.question ?? "", roles: session.roles }),
+      body: JSON.stringify({ question: body.question ?? "", roles: session.roles, everywhere: body.everywhere === true }),
       cache: "no-store",
       // When the reader presses Stop, hang up on Navigator too, so the model stops writing.
       signal: req.signal,

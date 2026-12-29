@@ -42,6 +42,8 @@ class Notebook(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
     owner: Mapped[str] = mapped_column(String(160), index=True)
     title: Mapped[str] = mapped_column(String(200))
+    # The documents it answers from. NULL means every document the owner's roles cover.
+    doc_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -63,7 +65,10 @@ class NotebookMessage(Base):
     trace_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     model_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     grounded: Mapped[bool] = mapped_column(Boolean, default=False)
+    partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     citations: Mapped[list] = mapped_column(JSON, default=list)
+    # What an answer was allowed to read and what it did read. The notebook's own choice can change later.
+    scope: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # answered | blocked (a guardrail) | halted (the kill switch) | failed (a service did not respond)
     status: Mapped[str] = mapped_column(String(16), default="answered", server_default="answered")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -113,11 +118,12 @@ def make_session_factory(engine: Engine) -> sessionmaker:
 
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
-    # create_all does not add columns to an existing table, so add this one by hand until Alembic (T-019).
+    # create_all does not add columns to an existing table, so add these by hand until Alembic (T-019).
     with engine.begin() as conn:
-        conn.execute(
-            text(
-                "ALTER TABLE nav_notebook_message ADD COLUMN IF NOT EXISTS "
-                "status VARCHAR(16) NOT NULL DEFAULT 'answered'"
-            )
-        )
+        for table, column in (
+            ("nav_notebook_message", "status VARCHAR(16) NOT NULL DEFAULT 'answered'"),
+            ("nav_notebook_message", "partial BOOLEAN NOT NULL DEFAULT false"),
+            ("nav_notebook_message", "scope JSON"),
+            ("nav_notebook", "doc_ids JSON"),
+        ):
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))

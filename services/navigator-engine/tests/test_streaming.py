@@ -64,7 +64,7 @@ def test_an_answer_streams_and_is_saved_as_shown(session_factory, sample_hits):
     assert r.headers["content-type"].startswith("text/event-stream")
     searching, reading, *deltas, done = _events(r)
     assert searching == {"type": "step", "step": "searching"}
-    assert reading == {"type": "step", "step": "reading", "passages": len(sample_hits)}
+    assert reading == {"type": "step", "step": "reading", "passages": len(sample_hits), "documents": 1}
     assert [d["type"] for d in deltas] == ["delta", "delta"]
     assert inference.agent_id == "notebook-assistant"
 
@@ -74,7 +74,7 @@ def test_an_answer_streams_and_is_saved_as_shown(session_factory, sample_hits):
     assert done == {"type": "done", "message": answer}
     assert answer["content"] == "".join(d["text"] for d in deltas)
     assert answer["status"] == "answered" and answer["grounded"] is True
-    assert answer["citations"] == [{"doc_id": "policy-1", "chunk_index": 0}]
+    assert answer["citations"] == [{"doc_id": "policy-1", "chunk_index": 0, "number": 1}]
     assert answer["model_id"] == "gpt-4o" and answer["trace_id"]
 
 

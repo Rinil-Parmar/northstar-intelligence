@@ -19,11 +19,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-a {
-  color: #2563eb;
-}
-a:hover {
-  color: #1e40af;
+/* In the base layer, so a link that sets its own colour (the sidebar, for one) keeps it. */
+@layer base {
+  a {
+    color: #2563eb;
+  }
+  a:hover {
+    color: #1e40af;
+  }
 }
 
 /* Observability Trace Explorer: pipeline flow animation (T-017). */

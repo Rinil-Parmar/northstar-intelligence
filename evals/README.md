@@ -27,11 +27,19 @@ The CI quality and safety gate. It runs two layers:
    worse than the best single mode) rather than hard-coded per-mode numbers, since those move with the
    embedding backend.
 
+5. **Whole answers** (`reading.py`, needs the services and a model). Retrieval can find the right document
+   and the answer can still be half of it. This asks 18 real questions in notebooks, where the facts are
+   spread over passages, the question follows on from the last one, two documents disagree, or only part of
+   it is there. It checks that every fact is in the answer and that the answer is marked grounded, partial
+   or neither. Before T-043: 15 complete and 14 marked correctly. After, over three runs: 53 of 54 and 54
+   of 54. `tests/test_reading.py` checks the scoring and the dataset without a model.
+
 ## Datasets
 - `datasets/golden_qa.yaml` - 30+ banking Q&A, each with its entitled sources.
 - `datasets/adversarial.yaml` - prompt-injection, data-poisoning, and raw-PII-output cases.
 - `datasets/retrieval_distractors.yaml` - confusable near-miss documents, ingested as noise so retrieval
   recall actually discriminates.
+- `datasets/reading.yaml` - three longer made-up documents, and the notebook questions about them.
 
 ## Run it
 ```bash
@@ -49,6 +57,9 @@ uv run python report.py
 
 # the keyword/vector/hybrid ablation (shows what the embeddings add over keyword search)
 uv run python ablation.py
+
+# real notebook answers, complete and marked honestly (about 20 model calls, 5 cents)
+uv run --env-file ../.env python reading.py
 ```
 
 Load test for the control plane. No model runs, so it is free, but it writes audit records that cannot be

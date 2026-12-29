@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     const r = await callPillar(`${PILLARS.navigator}/v1/notebooks`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: body.title ?? "Untitled notebook" }),
+      body: JSON.stringify({ title: body.title ?? "Untitled notebook", doc_ids: body.doc_ids ?? null }),
       cache: "no-store",
     });
     const data = await r.json().catch(() => ({}));

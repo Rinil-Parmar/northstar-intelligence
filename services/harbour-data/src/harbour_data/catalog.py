@@ -13,6 +13,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry, VaultSource
+from .index import visible_to
 from .rbac import can_access
 
 
@@ -91,6 +92,42 @@ def catalog_stats(session_factory: sessionmaker) -> dict[str, Any]:
         "ingest_allow": allow,
         "ingest_reject": reject,
         "quality_score": quality_score,
+    }
+
+
+def readable_documents(
+    session_factory: sessionmaker, roles: Collection[str], name: str, limit: int
+) -> dict[str, Any]:
+    """The newest documents these roles cover whose name contains `name`, and how many match in all."""
+    where = [visible_to(list(roles), DocRegistry.entitlements)]
+    if name.strip():
+        where.append(DocRegistry.doc_id.icontains(name.strip(), autoescape=True))
+    with session_factory() as s:
+        total = s.scalar(select(func.count()).select_from(DocRegistry).where(*where)) or 0
+        docs = s.execute(
+            select(DocRegistry.doc_id, DocRegistry.entitlements, DocRegistry.created_at)
+            .where(*where)
+            .order_by(DocRegistry.created_at.desc(), DocRegistry.doc_id)
+            .limit(limit)
+        ).all()
+        passages = dict(
+            s.execute(
+                select(Chunk.doc_id, func.count())
+                .where(Chunk.doc_id.in_([d.doc_id for d in docs]))
+                .group_by(Chunk.doc_id)
+            ).all()
+        )
+    return {
+        "documents": [
+            {
+                "doc_id": d.doc_id,
+                "passages": passages.get(d.doc_id, 0),
+                "entitlements": [e for e in d.entitlements.split(",") if e],
+                "created_at": d.created_at.isoformat(),
+            }
+            for d in docs
+        ],
+        "total": total,
     }
 
 

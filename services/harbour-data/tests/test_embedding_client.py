@@ -35,9 +35,17 @@ def test_a_repeated_question_is_sent_once(wire):
 
 def test_document_pieces_are_not_kept(wire):
     client, sent = wire
-    client.embed(["a", "bb"])
-    client.embed(["a", "bb"])
+    client.embed(["a", "bb", "ccc"])
+    client.embed(["a", "bb", "ccc"])
     assert len(sent) == 2 and not client._recent
+
+
+def test_a_follow_up_sends_only_the_text_that_is_new(wire):
+    client, sent = wire
+    client.embed(["a"])
+    assert client.embed(["bb", "a"]) == [[2.0], [1.0]]
+    assert client.embed(["bb", "bb"]) == [[2.0], [2.0]]
+    assert sent == [["a"], ["bb"]]
 
 
 def test_a_failure_is_not_remembered(wire):
