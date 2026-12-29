@@ -12,7 +12,8 @@ from navigator_engine.models import AgentRunResponse, HumanDecision
 
 
 def _resp(status, **kw) -> AgentRunResponse:
-    return AgentRunResponse(agent_key="policy-expense", thread_id="t1", trace_id="x", status=status, **kw)
+    return AgentRunResponse(agent_key="policy-expense", thread_id="t1", trace_id="x", status=status,
+                            approver_role="Compliance", **kw)
 
 
 def test_only_one_of_two_simultaneous_decisions_goes_through(session_factory):
@@ -25,7 +26,7 @@ def test_only_one_of_two_simultaneous_decisions_goes_through(session_factory):
             time.sleep(0.3)  # hold the gate open long enough for the other decision to arrive
             return _resp("completed", decision=HumanDecision(action=action))
 
-        return agent_store.decide(session_factory, "alice", "policy-expense", "t1", resume)
+        return agent_store.decide(session_factory, "bob", True, "policy-expense", "t1", resume)
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(decide, a) for a in ("approve", "reject")]

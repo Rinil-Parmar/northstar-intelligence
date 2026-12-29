@@ -17,6 +17,7 @@ class AgentConfig:
     name: str
     description: str
     roles: tuple[str, ...]
+    approver_role: str  # who signs off a paused run, and never the person who started it
     assessment_task: str
     review_prompt: str
     # Gate over (inputs, assessment): why a human must sign off, or None to finalize without one.
@@ -78,6 +79,7 @@ AGENTS: tuple[AgentConfig, ...] = (
             "anything over the reimbursement limit."
         ),
         roles=("Compliance", "Wealth"),
+        approver_role="Compliance",
         assessment_task="analysis",
         review_prompt="Do you accept this expense recommendation?",
         review_reason=_expense_review_reason,
@@ -91,6 +93,7 @@ AGENTS: tuple[AgentConfig, ...] = (
             "elevated risk."
         ),
         roles=("Risk",),
+        approver_role="Risk",
         assessment_task="analysis",
         review_prompt="Do you accept this credit risk recommendation?",
         review_reason=_credit_review_reason,

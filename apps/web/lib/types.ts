@@ -86,12 +86,15 @@ export interface AgentRunResponse {
   model_id: string | null;
   decision: HumanDecision | null;
   review: Record<string, unknown> | null;
+  approver_role: string | null; // who signs off a paused run
 }
 
 // A persisted agent run (T-033): an AgentRunResponse plus its stored identity and audit fields.
 export interface StoredRun extends AgentRunResponse {
   id: string;
   question: string;
+  owner: string;
+  can_decide: boolean; // the viewer may sign it off: right role, and not the person who started it
   decided_by: string | null;
   created_at: string | null;
   updated_at: string | null;
@@ -171,6 +174,41 @@ export interface GuardrailInfo {
   updated_by?: string | null;
   updated_at?: string | null;
   note?: string | null;
+}
+
+// A control change waiting for, or decided by, a second person in Compliance.
+export interface ControlChange {
+  id: string;
+  kind: "guardrail" | "agent";
+  target: string;
+  turn_on: boolean;
+  reason: string;
+  proposed_by: string;
+  proposed_at: string;
+  status: string; // pending | approved | rejected
+  decided_by: string | null;
+  decided_at: string | null;
+  mine: boolean;
+}
+
+export interface ControlChangeList {
+  changes: ControlChange[];
+  total: number;
+}
+
+export interface AuditCheckResult {
+  intact: boolean;
+  records: number;
+  problem: string | null;
+  record_id: number | null;
+}
+
+// Something waiting for the signed-in user, whichever service it comes from.
+export interface Approval {
+  id: string;
+  title: string;
+  note: string;
+  href: string;
 }
 
 export interface GuardrailTestResult {

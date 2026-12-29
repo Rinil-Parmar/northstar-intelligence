@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from northstar_contracts import DocumentScanRequest, DocumentScanResult, InferenceRequest
 from northstar_contracts.identity import current_identity, protect
 from pydantic import BaseModel
@@ -25,8 +25,9 @@ from .agent_inventory import list_registered, seed_agents
 from .ai_check import MODEL as AI_CHECK_MODEL
 from .ai_check import UnclearVerdict, classify
 from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, record_audit, tokens_used
+from .changes import AGENT, GUARDRAIL, ChangeError, ControlChanges
 from .config import Settings, get_settings
-from .db import init_db, make_engine, make_session_factory
+from .db import AUDIT_CHAIN, init_db, make_engine, make_session_factory
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient, ModelStreamError
@@ -47,6 +48,10 @@ class Admitted:
     pii_masked: int
     tokens: int = 0
     cost_usd: float = 0.0
+
+
+class ChangeDecisionRequest(BaseModel):
+    action: Literal["approve", "reject"]
 
 
 class KillSwitchRequest(BaseModel):
@@ -105,6 +110,16 @@ def create_app(
     app = FastAPI(title="Lighthouse Control Plane")
     protect(app)
     setup_telemetry(app, "lighthouse-control")
+
+    changes = ControlChanges(session_factory, guard, killswitch)
+
+    def propose(kind: str, target: str, turn_on: bool, reason: str) -> dict:
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        actor = current_identity().email
+        try:
+            return changes.propose(kind, target, turn_on, actor=actor, reason=reason, trace_id=trace_id)
+        except ChangeError as e:
+            raise HTTPException(e.status_code, detail={"trace_id": trace_id, "reasons": [e.reason]}) from e
 
     @app.get("/health")
     def health() -> dict:
@@ -339,14 +354,17 @@ def create_app(
         return EventStream(events())
 
     @app.post("/v1/killswitch/{agent_id}")
-    def killswitch_ctl(agent_id: str, req: KillSwitchRequest) -> dict:
+    def killswitch_ctl(agent_id: str, req: KillSwitchRequest, response: Response) -> dict:
+        # Stopping takes effect at once. Restarting is only a request until a second officer approves it.
         actor, reason = _compliance_officer(), req.reason.strip()
         if not reason:
             raise HTTPException(status_code=400, detail="a reason is required")
-        change = killswitch.trip if req.action == "trip" else killswitch.reset
         trace_id = current_trace_id() or str(uuid.uuid4())
+        if req.action == "reset":
+            response.status_code = 202
+            return {"change": propose(AGENT, agent_id, True, reason)}
         try:
-            change(agent_id, actor=actor, reason=reason, trace_id=trace_id)
+            killswitch.trip(agent_id, actor=actor, reason=reason, trace_id=trace_id)
         except (SQLAlchemyError, RedisError) as e:
             logger.exception("kill switch %s failed for %s", req.action, agent_id)
             raise HTTPException(status_code=503, detail="the change could not be saved") from e
@@ -418,28 +436,36 @@ def create_app(
         r = guard.scan_document(req.content)
         return DocumentScanResult(decision=r.decision, reasons=r.reasons)
 
-    @app.patch("/v1/guardrails/{key}")
+    @app.patch("/v1/guardrails/{key}", status_code=202)
     def guardrail_toggle(key: str, req: GuardrailToggleRequest) -> dict:
-        # Enable or disable a guard: bump the version and write who did it to the audit log. Turning a
-        # control off is itself a governed, recorded event.
+        # Nothing changes yet: a second Compliance officer has to approve it.
+        _compliance_officer()
+        reason = req.note.strip()
+        if not reason:
+            raise HTTPException(status_code=400, detail="a reason is required")
+        return {"change": propose(GUARDRAIL, key, req.enabled, reason)}
+
+    @app.get("/v1/changes")
+    def list_changes(pending: bool = True, limit: int = 20, offset: int = 0) -> dict:
+        return changes.list(current_identity().email, pending, min(max(limit, 1), 200), max(offset, 0))
+
+    @app.post("/v1/changes/{change_id}/decide")
+    def decide_change(change_id: str, req: ChangeDecisionRequest) -> dict:
         actor = _compliance_officer()
-        updated = guard.set_enabled(key, req.enabled, actor, req.note.strip() or None)
-        if updated is None:
-            raise HTTPException(status_code=404, detail=f"unknown guardrail '{key}'")
         trace_id = current_trace_id() or str(uuid.uuid4())
-        verb = "enabled" if req.enabled else "disabled"
-        detail = f"guardrail '{key}' {verb} by {actor} (v{updated['version']})"
-        if req.note.strip():
-            detail += f": {req.note.strip()}"
-        record_audit(
-            session_factory,
-            trace_id=trace_id,
-            agent_id="control-plane",
-            policy_decision="policy-change",
-            detail=detail,
-        )
-        logger.info("guardrail %s %s by %s", key, verb, actor)
-        return updated
+        try:
+            return changes.decide(change_id, req.action == "approve", actor=actor, trace_id=trace_id)
+        except ChangeError as e:
+            raise HTTPException(e.status_code, detail={"trace_id": trace_id, "reasons": [e.reason]}) from e
+        except (SQLAlchemyError, RedisError) as e:
+            logger.exception("change %s could not be saved", change_id)
+            raise HTTPException(status_code=503, detail="the change could not be saved") from e
+
+    @app.get("/v1/audit/verify")
+    def verify_audit() -> dict:
+        # Reads the whole log, so it is for Compliance and not something a page calls on its own.
+        _compliance_officer()
+        return AUDIT_CHAIN.verify(session_factory)
 
     @app.get("/v1/killswitch/{agent_id}")
     def killswitch_state(agent_id: str) -> dict:

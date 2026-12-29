@@ -4,14 +4,16 @@ import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { getSession } from "@/lib/auth";
 import { callPillar, PILLARS } from "@/lib/pillars";
+import { agentName } from "@/lib/agents";
 import type {
   AgentRunHistory,
+  Approval,
   CatalogResponse,
+  ControlChangeList,
   GuardrailsResponse,
   MetricsResponse,
   ModelInfo,
   NotebookSummary,
-  StoredRun,
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -186,10 +188,31 @@ export default async function DashboardPage() {
     : [];
   const recentNotebooks = notebooks.slice(0, 4);
 
-  const runsBody = session
-    ? await getJson<AgentRunHistory>(`${PILLARS.navigator}/v1/agents/runs?limit=50`)
-    : null;
-  const pending: StoredRun[] = (runsBody?.runs ?? []).filter((r) => r.status === "awaiting_human");
+  // Only what this person can decide: never their own runs or their own change requests.
+  const isCompliance = session?.roles.includes("Compliance") ?? false;
+  const [reviews, changes] = await Promise.all([
+    getJson<AgentRunHistory>(`${PILLARS.navigator}/v1/agents/reviews`),
+    isCompliance ? getJson<ControlChangeList>(`${PILLARS.lighthouse}/v1/changes?limit=50`) : null,
+  ]);
+  const pending: Approval[] = [
+    ...(changes?.changes ?? [])
+      .filter((c) => !c.mine)
+      .map((c) => ({
+        id: c.id,
+        title:
+          c.kind === "agent"
+            ? `Restart ${agentName(c.target)}`
+            : `Turn ${c.turn_on ? "on" : "off"} ${guardrails?.guardrails.find((g) => g.key === c.target)?.name ?? c.target}`,
+        note: `Control change asked by ${c.proposed_by}`,
+        href: "/lighthouse",
+      })),
+    ...(reviews?.runs ?? []).map((r) => ({
+      id: r.id,
+      title: r.question || agentName(r.agent_key),
+      note: `${agentName(r.agent_key)} run started by ${r.owner}`,
+      href: `/navigator/agents?run=${r.id}`,
+    })),
+  ];
 
   const firstName = session?.name?.split(/\s+/)[0] ?? "";
   const asOf = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -285,22 +308,16 @@ export default async function DashboardPage() {
                 <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">{pending.length}</span>
               )}
             </h2>
-            {pending.length > 0 && (
-              <Link href="/navigator/agents" className="flex items-center gap-1 text-xs font-medium text-blue-600">
-                Review all
-                {Arrow}
-              </Link>
-            )}
           </div>
           {pending.length === 0 ? (
-            <p className="py-1 text-[13px] text-slate-400">No runs are waiting for your review. You are all caught up.</p>
+            <p className="py-1 text-[13px] text-slate-400">Nothing is waiting for you. You are all caught up.</p>
           ) : (
             <div className="flex flex-col">
-              {pending.slice(0, 4).map((r, i) => (
+              {pending.slice(0, 5).map((r, i) => (
                 <Link
                   key={r.id}
-                  href={`/navigator/agents?run=${r.id}`}
-                  className={`flex items-center gap-3 py-3 ${i === Math.min(pending.length, 4) - 1 ? "" : "border-b border-slate-100"}`}
+                  href={r.href}
+                  className={`flex items-center gap-3 py-3 ${i === Math.min(pending.length, 5) - 1 ? "" : "border-b border-slate-100"}`}
                 >
                   <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md bg-amber-50">
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#D97706" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -309,8 +326,8 @@ export default async function DashboardPage() {
                     </svg>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-medium text-slate-900">{r.question || r.agent_key}</div>
-                    <div className="mt-0.5 text-[11px] text-amber-600">{r.agent_key} · awaiting your review</div>
+                    <div className="truncate text-[13px] font-medium text-slate-900">{r.title}</div>
+                    <div className="mt-0.5 text-[11px] text-amber-700">{r.note}</div>
                   </div>
                   <span className="flex-shrink-0 text-slate-300">{Arrow}</span>
                 </Link>

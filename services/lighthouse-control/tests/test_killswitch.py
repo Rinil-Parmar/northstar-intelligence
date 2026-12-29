@@ -5,6 +5,7 @@ from __future__ import annotations
 import fakeredis
 import pytest
 import redis
+from _people import approve
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -57,7 +58,9 @@ def test_trip_reset_cycle(redis_client, session_factory):
     assert state["reason"] == "runaway loop"
     assert state["changed_by"] == BY["actor"]
     assert state["changed_at"]
-    ks.reset("agent-1", actor=BY["actor"], reason="fixed", trace_id="t2")
+    with session_factory() as s:
+        ks.restart(s, "agent-1", actor=BY["actor"], reason="fixed", trace_id="t2")
+        s.commit()
     assert not ks.is_tripped("agent-1")
 
 
@@ -88,15 +91,17 @@ def test_a_stop_from_before_the_upgrade_still_holds(session_factory, redis_clien
     redis_client.set("killswitch:agent-1", "old stop")
     ks = KillSwitch(redis_client, session_factory)
     assert ks.state("agent-1")["reason"] == "old stop"
-    ks.reset("agent-1", **BY, trace_id="t1")
+    with session_factory() as s:
+        ks.restart(s, "agent-1", **BY, trace_id="t1")
+        s.commit()
     assert not ks.is_tripped("agent-1")
 
 
 def test_a_failed_reset_leaves_the_agent_stopped(session_factory, redis_client, settings):
     KillSwitch(redis_client, session_factory).trip("agent-1", **BY, trace_id="t1")
     client, _ = _client(session_factory, DownRedis(), settings)
-    r = client.post("/v1/killswitch/agent-1", json={"action": "reset", **BY})
-    assert r.status_code == 503
+    asked = client.post("/v1/killswitch/agent-1", json={"action": "reset", **BY})
+    assert approve(client, asked).status_code == 503
     assert KillSwitch(redis_client, session_factory).is_tripped("agent-1")
 
 
@@ -118,11 +123,12 @@ def test_inference_refuses_when_the_state_cannot_be_read(session_factory, redis_
 def test_every_change_is_on_the_audit_log(session_factory, redis_client, settings):
     client, _ = _client(session_factory, redis_client, settings)
     client.post("/v1/killswitch/agent-1", json={"action": "trip", **BY})
-    client.post("/v1/killswitch/agent-1", json={"action": "reset", **BY, "reason": "loop fixed"})
+    approve(client, client.post("/v1/killswitch/agent-1", json={"action": "reset", **BY, "reason": "loop fixed"}))
     rows = client.get("/v1/audit").json()["entries"]
-    assert [r["policy_decision"] for r in rows] == ["policy-change", "policy-change"]
-    assert "'agent-1' restarted by compliance@northstar.test: loop fixed" in rows[0]["detail"]
-    assert "'agent-1' stopped by compliance@northstar.test: runaway loop" in rows[1]["detail"]
+    assert [r["policy_decision"] for r in rows] == ["policy-change"] * 3
+    restarted = "'agent-1' restarted by second@northstar.test: loop fixed (asked by compliance@northstar.test)"
+    assert restarted in rows[0]["detail"]
+    assert "'agent-1' stopped by compliance@northstar.test: runaway loop" in rows[2]["detail"]
 
 
 def test_using_the_switch_is_not_counted_as_a_request(session_factory, redis_client, settings):

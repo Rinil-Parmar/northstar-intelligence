@@ -3,14 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { AuditCheck } from "@/components/AuditCheck";
 import { Modal } from "@/components/Modal";
 import { PAGE_SIZE, Pager } from "@/components/Pager";
+import { PendingChanges } from "@/components/PendingChanges";
 import { useToast } from "@/components/Toast";
 import { AGENTS, agentName } from "@/lib/agents";
 import type {
   AgentRegistryEntry,
   AgentRegistryResponse,
   AuditEntry,
+  ControlChangeList,
   GuardrailInfo,
   GuardrailTestResult,
   KillSwitchState,
@@ -155,8 +158,9 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const [probe, setProbe] = useState("");
   const [probeResult, setProbeResult] = useState<GuardrailTestResult | null>(null);
   const [probing, setProbing] = useState(false);
-  const [pendingDisable, setPendingDisable] = useState<GuardrailInfo | null>(null);
-  const [disableReason, setDisableReason] = useState("");
+  const [toggling, setToggling] = useState<GuardrailInfo | null>(null);
+  const [toggleReason, setToggleReason] = useState("");
+  const [changes, setChanges] = useState<ControlChangeList>({ changes: [], total: 0 });
   const [savingGuard, setSavingGuard] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -165,8 +169,15 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
     setGuardrails(gr?.guardrails ?? null);
   }, []);
 
-  // Enable or disable a control. Re-enabling is safe and immediate; disabling is confirmed first (below)
-  // because it turns a safety check off for every request until it is switched back on.
+  const loadChanges = useCallback(async () => {
+    setChanges((await getJson<ControlChangeList>("/api/changes")) ?? { changes: [], total: 0 });
+  }, []);
+
+  useEffect(() => {
+    void loadChanges();
+  }, [loadChanges]);
+
+  // Ask to turn a control on or off. Nothing changes until a second person in Compliance approves it.
   const patchGuard = useCallback(
     async (key: string, enabled: boolean, note: string) => {
       setSavingGuard(key);
@@ -177,32 +188,20 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           body: JSON.stringify({ enabled, note }),
         });
         if (r.ok) {
-          toast("success", `Guardrail ${enabled ? "enabled" : "disabled"}.`);
-          await loadGuardrails();
-        } else if (r.status === 403) {
-          toast("error", "Only Compliance can change guardrails.");
+          toast("info", "Request sent. Someone else in Compliance has to approve it.");
+          setAuditTick((t) => t + 1);
         } else {
-          toast("error", `Could not update the guardrail (${r.status}).`);
+          const data = await r.json().catch(() => ({}));
+          toast("error", data?.detail?.reasons?.[0] ?? data?.error ?? `The request was not saved (${r.status}).`);
         }
+        await loadChanges();
       } catch {
         toast("error", "Could not reach the guardrail service.");
       } finally {
         setSavingGuard(null);
       }
     },
-    [toast, loadGuardrails],
-  );
-
-  const onToggleGuard = useCallback(
-    (g: GuardrailInfo) => {
-      if (g.enabled) {
-        setDisableReason("");
-        setPendingDisable(g);
-      } else {
-        void patchGuard(g.key, true, "");
-      }
-    },
-    [patchGuard],
+    [toast, loadChanges],
   );
 
   const runProbe = useCallback(async () => {
@@ -285,15 +284,16 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         body: JSON.stringify({ agent_id: agentId, action, reason: switchReason.trim() }),
       });
       if (!r.ok) {
-        const problem = r.status === 403 ? "Only Compliance can use this switch." : "The change was not saved.";
+        const data = await r.json().catch(() => ({}));
+        const problem = data?.detail?.reasons?.[0] ?? data?.error ?? "The change was not saved.";
         setSwitchError(problem);
         toast("error", problem);
       } else if (action === "trip") {
         toast("info", `${agentName(agentId)} is stopped.`);
       } else {
-        toast("success", `${agentName(agentId)} is running again.`);
+        toast("info", "Request sent. Someone else in Compliance has to approve it.");
       }
-      await loadKs(agentId);
+      await Promise.all([loadKs(agentId), loadChanges()]);
       setAuditTick((t) => t + 1);
       setInventory(await getJson<AgentRegistryResponse>("/api/agent-registry"));
     } catch {
@@ -379,6 +379,18 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           </div>
         </div>
 
+        <PendingChanges
+          changes={changes.changes}
+          total={changes.total}
+          guardrails={guardrails}
+          canManage={canManage}
+          onDecided={async () => {
+            await Promise.all([loadChanges(), loadGuardrails(), loadKs(agentId)]);
+            setInventory(await getJson<AgentRegistryResponse>("/api/agent-registry"));
+            setAuditTick((t) => t + 1);
+          }}
+        />
+
         {/* Row 1 */}
         <div className="flex flex-wrap gap-4">
           {/* Kill switch (live state) */}
@@ -387,7 +399,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               <CardTitle
                 title="Emergency Stop"
                 sub="Agent Kill Switch"
-                info="A circuit breaker for one AI agent. Once tripped, every new request from that agent is refused before any model runs, until Compliance restarts it. Use it if an agent misbehaves."
+                info="A circuit breaker for one AI agent. Once tripped, every new request from that agent is refused before any model runs, until two people in Compliance agree to restart it. Use it if an agent misbehaves."
               />
               <div className="flex flex-shrink-0 items-center gap-2">
                 <button onClick={() => setShowStopHelp(true)} className="text-[11px] font-medium text-blue-600 hover:underline">
@@ -435,7 +447,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
 
             {/* Both ask for a reason first: it goes on the audit log. */}
             {!canManage && (
-              <p className="mt-3 text-[11px] text-slate-500">Only Compliance can stop or restart an agent. You can see its state here.</p>
+              <p className="mt-3 text-[11px] text-slate-500">Only Compliance can stop an agent or ask to restart one. You can see its state here.</p>
             )}
             <div className={`mt-3 gap-2 ${canManage ? "flex" : "hidden"}`}>
               <button
@@ -453,10 +465,10 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   setSwitchReason("");
                   setConfirming("reset");
                 }}
-                disabled={busy || tripped === false}
+                disabled={busy || tripped === false || changes.changes.some((c) => c.kind === "agent" && c.target === agentId)}
                 className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
               >
-                Restart agent
+                Ask to restart
               </button>
             </div>
             {switchError && <p className="mt-2 text-[11px] text-red-600">{switchError}</p>}
@@ -560,7 +572,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
               {canManage
-                ? "You hold the Compliance role: you can enable or disable a control. Every change is versioned and written to the audit log."
+                ? "You are in Compliance, so you can ask to turn a control on or off. A second person in Compliance has to approve it."
                 : "Controls are owned by Compliance. You have read-only access here."}
             </p>
             <div className="mt-3 flex flex-col gap-2">
@@ -568,6 +580,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 guardrails.map((g) => {
                   const open = expandedGuard === g.key;
                   const saving = savingGuard === g.key;
+                  const waiting = changes.changes.some((c) => c.kind === "guardrail" && c.target === g.key);
                   return (
                     <div
                       key={g.key}
@@ -608,13 +621,16 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                           </span>
                           {canManage && (
                             <button
-                              onClick={() => onToggleGuard(g)}
-                              disabled={saving}
+                              onClick={() => {
+                                setToggleReason("");
+                                setToggling(g);
+                              }}
+                              disabled={saving || waiting}
                               className={`flex-shrink-0 rounded px-2 py-1 text-[11px] font-semibold disabled:opacity-40 ${
                                 g.enabled ? "text-red-600 hover:bg-red-50" : "text-emerald-700 hover:bg-emerald-50"
                               }`}
                             >
-                              {saving ? "Saving..." : g.enabled ? "Disable" : "Enable"}
+                              {saving ? "Sending..." : waiting ? "Waiting for approval" : g.enabled ? "Ask to turn off" : "Ask to turn on"}
                             </button>
                           )}
                         </div>
@@ -846,6 +862,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               <LivePill live={audit !== null} />
             </div>
           </div>
+          {canManage && <AuditCheck />}
 
           {audit && audit.length > 0 ? (
             <div className="overflow-x-auto">
@@ -925,15 +942,15 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   confirming === "trip" ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-800"
                 }`}
               >
-                {confirming === "trip" ? "Stop agent" : "Restart agent"}
+                {confirming === "trip" ? "Stop agent" : "Send request"}
               </button>
             </>
           }
         >
           <p className="mb-3">
             {confirming === "trip"
-              ? "Every new request from this agent is refused before any AI model runs, until Compliance restarts it. An answer already being written is not interrupted."
-              : "This agent will be able to send requests to the AI again straight away."}
+              ? "Every new request from this agent is refused before any AI model runs, until two people in Compliance agree to restart it. An answer already being written is not interrupted."
+              : "This sends a request. The agent stays stopped until a second person in Compliance approves it."}
           </p>
           <label htmlFor="switch-reason" className="mb-1 block text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">
             Reason (required)
@@ -976,7 +993,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             <li>
               <span className="font-semibold text-slate-900">How to verify it.</span> Stop an agent here, then have that
               agent send a request (run a Knowledge Agent in Navigator, for example). You get a refusal and a new
-              &quot;Halted&quot; row in the activity log below. Restart it and the same request is allowed again.
+              &quot;Halted&quot; row in the activity log below. Once a second person approves the
+              restart, the same request is allowed again.
             </li>
           </ul>
         </Modal>
@@ -1019,48 +1037,51 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         </Modal>
       )}
 
-      {pendingDisable && (
+      {toggling && (
         <Modal
-          title={`Disable ${pendingDisable.name}?`}
-          subtitle="Turning a control off is recorded against your name"
-          tone="danger"
-          onClose={() => setPendingDisable(null)}
+          title={`Turn ${toggling.enabled ? "off" : "on"} ${toggling.name}?`}
+          subtitle="A second person in Compliance has to approve this"
+          tone={toggling.enabled ? "danger" : undefined}
+          onClose={() => setToggling(null)}
           footer={
             <>
               <button
-                onClick={() => setPendingDisable(null)}
+                onClick={() => setToggling(null)}
                 className="rounded px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
-                disabled={!disableReason.trim() || savingGuard === pendingDisable.key}
+                disabled={!toggleReason.trim()}
                 onClick={() => {
-                  const g = pendingDisable;
-                  setPendingDisable(null);
-                  void patchGuard(g.key, false, disableReason.trim());
+                  setToggling(null);
+                  void patchGuard(toggling.key, !toggling.enabled, toggleReason.trim());
                 }}
-                className="rounded bg-red-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                className={`rounded px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-40 ${
+                  toggling.enabled ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-800"
+                }`}
               >
-                {savingGuard === pendingDisable.key ? "Disabling..." : "Disable control"}
+                Send request
               </button>
             </>
           }
         >
           <p className="mb-3">
-            This guard will stop running on every request until it is switched back on. The change is
-            versioned and written to the audit log with your name and this reason.
+            {toggling.enabled
+              ? "Once approved, this guard stops running on every request until it is turned on again."
+              : "Once approved, this guard runs on every request."}{" "}
+            Your name and reason go on the audit log.
           </p>
-          <label htmlFor="disable-reason" className="mb-1 block text-[11px] font-medium uppercase tracking-[0.4px] text-slate-400">
+          <label htmlFor="toggle-reason" className="mb-1 block text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">
             Reason (required)
           </label>
           <textarea
-            id="disable-reason"
-            value={disableReason}
-            onChange={(e) => setDisableReason(e.target.value)}
+            id="toggle-reason"
+            value={toggleReason}
+            onChange={(e) => setToggleReason(e.target.value)}
             rows={3}
-            placeholder="e.g. high false-positive rate during incident #1234; re-enable after tuning"
-            className="w-full resize-y rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            placeholder="e.g. it is stopping normal questions about fees"
+            className="w-full resize-y rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           />
         </Modal>
       )}

@@ -40,7 +40,8 @@ def session_factory(settings: Settings):
     factory = make_session_factory(engine)
     yield factory
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE lh_audit_log, model_registry, guardrail_rule, kill_switch"))
+        conn.execute(text("TRUNCATE lh_audit_log, lh_audit_head, model_registry, guardrail_rule, kill_switch, "
+                          "control_change"))
     engine.dispose()
 
 

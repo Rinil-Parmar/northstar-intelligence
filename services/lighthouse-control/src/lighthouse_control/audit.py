@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import Select, func, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from .db import LhAuditLog
+from .db import AUDIT_CHAIN, LhAuditLog
 
 
-def record_audit(
-    session_factory: sessionmaker,
+def add_audit(
+    s: Session,
     *,
     trace_id: str,
     agent_id: str,
@@ -22,19 +22,26 @@ def record_audit(
     tokens: int = 0,
     cost_usd: float = 0.0,
 ) -> None:
+    """Add a sealed record to a transaction the caller commits, so it is saved with the change it describes."""
+    AUDIT_CHAIN.append(
+        s,
+        LhAuditLog(
+            trace_id=trace_id,
+            agent_id=agent_id,
+            model_id=model_id,
+            pii_redacted_count=pii_redacted_count,
+            policy_decision=policy_decision,
+            detail=detail,
+            tokens=tokens,
+            cost_usd=cost_usd,
+        ),
+    )
+
+
+def record_audit(session_factory: sessionmaker, **record: Any) -> None:
+    """Save one record on its own. Takes the same fields as add_audit."""
     with session_factory() as s:
-        s.add(
-            LhAuditLog(
-                trace_id=trace_id,
-                agent_id=agent_id,
-                model_id=model_id,
-                pii_redacted_count=pii_redacted_count,
-                policy_decision=policy_decision,
-                detail=detail,
-                tokens=tokens,
-                cost_usd=cost_usd,
-            )
-        )
+        add_audit(s, **record)
         s.commit()
 
 

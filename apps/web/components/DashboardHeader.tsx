@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useToast } from "@/components/Toast";
-import type { Dataset, ModelInfo, NotebookSummary, StoredRun } from "@/lib/types";
+import type { Approval, Dataset, ModelInfo, NotebookSummary } from "@/lib/types";
 
 function initials(name: string): string {
   return (
@@ -55,7 +55,7 @@ export function DashboardHeader({
   notebooks: NotebookSummary[];
   datasets: Dataset[];
   models: ModelInfo[];
-  pending: StoredRun[];
+  pending: Approval[];
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -196,11 +196,11 @@ export function DashboardHeader({
               pending.slice(0, 5).map((r) => (
                 <button
                   key={r.id}
-                  onClick={() => go(`/navigator/agents?run=${r.id}`)}
+                  onClick={() => go(r.href)}
                   className="flex w-full flex-col items-start gap-0.5 px-4 py-2.5 text-left hover:bg-slate-50"
                 >
-                  <span className="truncate text-[13px] font-medium text-slate-800">{r.question || r.agent_key}</span>
-                  <span className="text-[11px] text-amber-600">{r.agent_key} · awaiting your review</span>
+                  <span className="max-w-full truncate text-[13px] font-medium text-slate-800">{r.title}</span>
+                  <span className="max-w-full truncate text-[11px] text-amber-700">{r.note}</span>
                 </button>
               ))
             )}

@@ -41,6 +41,6 @@ def test_the_audit_names_the_signed_user_not_the_claimed_one(client):
     claimed = {"actor": "somebody.else@northstar.test"}
     state = client.post("/v1/killswitch/agent-1", json={**STOP, **claimed}).json()
     assert state["changed_by"] == "compliance@northstar.test"
-    client.patch("/v1/guardrails/injection", json={"enabled": False, **claimed})
+    client.patch("/v1/guardrails/injection", json={"enabled": False, "note": "drill", **claimed})
     rows = str(client.get("/v1/audit").json()["entries"])
     assert "compliance@northstar.test" in rows and "somebody.else" not in rows

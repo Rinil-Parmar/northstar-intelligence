@@ -28,7 +28,7 @@ _CLOCK_SKEW = 30
 
 # For local work only. Anyone who can read this repo knows it, so production refuses to start with it.
 _DEV_KEY = "dev-insecure-service-key"
-_PLACEHOLDERS = {"", _DEV_KEY, "change-me-local-dev"}
+_PLACEHOLDER = "change-me-local-dev"  # what .env.example ships with
 
 logger = logging.getLogger("northstar.identity")
 
@@ -37,13 +37,17 @@ def in_production() -> bool:
     return os.getenv("NORTHSTAR_ENV", "").strip().lower() == "production"
 
 
-def service_key() -> str:
-    key = os.getenv("NORTHSTAR_SERVICE_KEY", "").strip()
-    if key not in _PLACEHOLDERS:
+def secret_from_env(name: str, dev_key: str) -> str:
+    key = os.getenv(name, "").strip()
+    if key not in {"", dev_key, _PLACEHOLDER}:
         return key
     if in_production():
-        raise RuntimeError("NORTHSTAR_SERVICE_KEY must be set to a real secret in production")
-    return _DEV_KEY
+        raise RuntimeError(f"{name} must be set to a real secret in production")
+    return dev_key
+
+
+def service_key() -> str:
+    return secret_from_env("NORTHSTAR_SERVICE_KEY", _DEV_KEY)
 
 
 @dataclass(frozen=True)

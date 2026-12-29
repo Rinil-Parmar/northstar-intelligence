@@ -720,3 +720,24 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Open decision for me: whether to turn the AI check on in Lighthouse (about 0.8s and $0.00003 a question).
 - Next recommended task: T-041 Part C, control and proof: a second approver, tamper-evident audit, login
   limits, load tests, SBOM (claude builds, codex audits).
+
+## [T-041 Part C] Security: control and proof
+- Agent: claude
+- Branch: `feat/T-041c-control-and-proof` (PR #48). This finishes T-041, and T-023 with it.
+- What changed: guardrail changes and agent restarts are requests that a second person in Compliance has to
+  approve (`lighthouse_control/changes.py`); stopping an agent stays instant. Audit records in Lighthouse and
+  Harbour are sealed in a keyed chain with a signed head row, and the database refuses edits and deletes
+  (`northstar_contracts/audit_chain.py`, `GET /v1/audit/verify`, `GET /audit/verify`). A run's starter can
+  never sign it off: Compliance decides Policy & Expense, Risk decides Credit Risk (`GET /v1/agents/reviews`
+  and the dashboard). Login limits in `apps/web/lib/login-limit.ts`, a load test in `evals/load_test.py`, and
+  a `dependencies` CI job (SBOM, pip-audit, pnpm audit). Actions are off Node 20 and postcss is fixed.
+- How to test: the three service suites and `evals`; in Lighthouse, ask to turn off a guardrail as
+  compliance@northstar.test and approve it as lead@northstar.test, then click "Check for tampering".
+- Good to know: set `NORTHSTAR_AUDIT_KEY` once, before the first start, and keep it. The fields a chain covers
+  must never be reordered or added to. The check cannot catch an older copy of the whole log restored with its
+  seal, or a leaked key. The login count is per web server and resets on restart (T-019 replaces it).
+- Still open from T-020 Phase 2: writing or editing a guardrail's patterns, or adding an agent, from the UI.
+  Both still need a code change.
+- Verified: 2026-12-29 yes
+- Next recommended task: T-010 (Create and Pages), then T-019 (deployment) once I pick the cloud. Codex should
+  audit the audit chain and the two-person rules.

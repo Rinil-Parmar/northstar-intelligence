@@ -6,6 +6,7 @@ a uv path dependency.
 
 ## Schemas (T-007)
 - `identity`: the signed user every pillar checks (`sign`, `verify`, `protect`, `outbound_headers`).
+- `audit_chain`: seals an audit table so tampering shows (`AuditChain`). Needs SQLAlchemy, so only services import it.
 - `pii`: finds and masks private data (`find_pii`, `mask_pii`), shared so every pillar agrees on it.
 - `harbour`: `SearchRequest`, `SearchHit`, `SearchResponse` (Harbour `POST /search`).
 - `lighthouse`: `InferenceRequest`, `InferenceResponse` (Lighthouse `POST /v1/inference`), and `InferenceEvent`

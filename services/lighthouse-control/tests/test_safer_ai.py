@@ -6,6 +6,7 @@ import time
 
 import httpx
 import pytest
+from _people import set_guard
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -45,7 +46,7 @@ def make(session_factory, redis_client, settings):
         )
         c = TestClient(app)
         if ai_check:
-            assert c.patch("/v1/guardrails/ai_check", json={"enabled": True}).status_code == 200
+            set_guard(c, "ai_check", True)
         return c
 
     return build
@@ -148,8 +149,8 @@ def test_output_blocks_a_dotted_sin_but_not_a_reference_number():
 def test_a_release_updates_the_rules_but_not_the_switch(session_factory):
     seed_guardrails(session_factory)
     reg = GuardrailRegistry(session_factory)
-    reg.set_enabled("injection", False, "c@b.test", None)
     with session_factory() as s:
+        reg.set_enabled(s, "injection", False, "c@b.test", "drill")
         s.execute(text("UPDATE guardrail_rule SET patterns = '[\"old\"]' WHERE key = 'injection'"))
         s.commit()
     for _ in range(2):  # the second start changes nothing

@@ -47,6 +47,7 @@ class AgentRunResponse(BaseModel):
     model_id: str | None = None
     decision: HumanDecision | None = None
     review: dict[str, Any] | None = None  # set when status == awaiting_human
+    approver_role: str
 
 
 # --- Notebooks (T-022): saved, user-scoped conversations ---

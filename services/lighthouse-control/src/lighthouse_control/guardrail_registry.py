@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from northstar_contracts.pii import mask_pii
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from .db import GuardrailRule as GuardrailRuleRow
 from .guardrails import (
@@ -147,18 +147,13 @@ class GuardrailRegistry:
                 return d
         return None
 
-    def set_enabled(self, key: str, enabled: bool, actor: str, note: str | None) -> dict | None:
-        """Enable or disable a guard. Bumps the version and stamps who changed it; returns the updated
-        rule, or None if the key is unknown. Reloads the active set so the change takes effect at once."""
-        with self._sf() as s:
-            row = s.get(GuardrailRuleRow, key)
-            if row is None:
-                return None
-            row.enabled = enabled
-            row.version += 1
-            row.updated_by = actor
-            row.updated_at = datetime.now(tz=UTC)
-            row.note = note
-            s.commit()
-        self.reload()
-        return self.get(key)
+    @staticmethod
+    def set_enabled(s: Session, key: str, enabled: bool, actor: str, note: str) -> None:
+        """Turn a guard on or off, bump its version and stamp who approved it. The caller commits, then calls
+        reload() so the change takes effect. Only an approved change gets here (see changes.py)."""
+        row = s.get_one(GuardrailRuleRow, key, with_for_update=True)
+        row.enabled = enabled
+        row.version += 1
+        row.updated_by = actor
+        row.updated_at = datetime.now(tz=UTC)
+        row.note = note

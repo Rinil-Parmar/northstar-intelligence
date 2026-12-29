@@ -14,6 +14,7 @@ from navigator_engine.db import AgentRun
 
 ALICE = {HEADER: sign("alice@northstar.test", ["Compliance", "Risk"])}
 BOB = {HEADER: sign("bob@northstar.test", ["Compliance", "Risk"])}
+WILL = {HEADER: sign("will@northstar.test", ["Wealth"])}
 
 
 def _client(session_factory, sample_hits, ok_response) -> TestClient:
@@ -64,14 +65,14 @@ def test_hitl_decision_is_recorded_on_the_run(session_factory, sample_hits, ok_r
     done = c.post(
         "/v1/agents/policy-expense/resume",
         json={"thread_id": paused["thread_id"], "decision": {"action": "approve", "note": "one-off"}},
-        headers=ALICE,
+        headers=BOB,
     ).json()
     assert done["status"] == "completed"
 
     after = c.get(f"/v1/agents/runs/{run_id}", headers=ALICE).json()
     assert after["status"] == "completed"
     assert after["decision"] == {"action": "approve", "note": "one-off"}
-    assert after["decided_by"] == "alice@northstar.test"
+    assert after["decided_by"] == "bob@northstar.test"
     assert after["review"] is None  # resolved gate no longer shows a pending review
 
 
@@ -110,7 +111,7 @@ def _pause(c) -> str:
     return paused["thread_id"]
 
 
-def _resume(c, thread_id, action="approve", headers=ALICE, key="policy-expense"):
+def _resume(c, thread_id, action="approve", headers=BOB, key="policy-expense"):
     return c.post(
         f"/v1/agents/{key}/resume",
         json={"thread_id": thread_id, "decision": {"action": action, "note": "checked"}},
@@ -122,15 +123,38 @@ def _stored(c) -> dict:
     return c.get("/v1/agents/runs", headers=ALICE).json()["runs"][0]
 
 
-def test_another_user_cannot_decide_a_run(session_factory, sample_hits, ok_response):
+def test_the_person_who_started_a_run_cannot_decide_it(session_factory, sample_hits, ok_response):
     c = _client(session_factory, sample_hits, ok_response)
     thread_id = _pause(c)
-    assert _resume(c, thread_id, headers=BOB).status_code == 404
+    for action in ("approve", "reject", "override"):
+        r = _resume(c, thread_id, action, headers=ALICE)
+        assert r.status_code == 403 and "someone else" in r.json()["detail"]["reasons"][0]
     assert _stored(c)["status"] == "awaiting_human"
 
-    # The refused attempt did not touch the paused graph: the owner can still decide.
+    # The refused attempts did not touch the paused graph: a reviewer can still decide.
     assert _resume(c, thread_id, action="reject").status_code == 200
     assert _stored(c)["decision"] == {"action": "reject", "note": "checked"}
+
+
+def test_only_the_right_role_sees_and_decides_a_waiting_run(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    thread_id = _pause(c)
+    run = _stored(c)
+    assert (run["approver_role"], run["can_decide"]) == ("Compliance", False)
+
+    reviews = [c.get("/v1/agents/reviews", headers=h).json() for h in (ALICE, WILL, BOB)]
+    assert [r["total"] for r in reviews] == [0, 0, 1]
+    assert reviews[2]["runs"][0]["can_decide"] is True
+    assert _resume(c, thread_id, headers=WILL).status_code == 404
+    assert c.get(f"/v1/agents/runs/{run['id']}", headers=WILL).status_code == 404
+    assert c.get(f"/v1/agents/runs/{run['id']}", headers=BOB).status_code == 200
+
+    assert _resume(c, thread_id).status_code == 200
+    assert c.get("/v1/agents/reviews", headers=BOB).json() == {"runs": [], "total": 0}
+    done = c.get(f"/v1/agents/runs/{run['id']}", headers=BOB).json()  # who decided it keeps sight of it
+    assert (done["decided_by"], done["can_decide"]) == ("bob@northstar.test", False)
+    carol = {HEADER: sign("carol@northstar.test", ["Compliance"])}
+    assert c.get(f"/v1/agents/runs/{run['id']}", headers=carol).status_code == 404
 
 
 def test_a_paused_run_survives_a_restart(session_factory, sample_hits, ok_response):
@@ -141,7 +165,7 @@ def test_a_paused_run_survives_a_restart(session_factory, sample_hits, ok_respon
     assert done.status_code == 200, done.text
     assert done.json()["decision"] == {"action": "approve", "note": "checked"}
     row = _stored(restarted)
-    assert (row["status"], row["decided_by"]) == ("completed", "alice@northstar.test")
+    assert (row["status"], row["decided_by"]) == ("completed", "bob@northstar.test")
     assert row["decision"] == {"action": "approve", "note": "checked"}
 
 

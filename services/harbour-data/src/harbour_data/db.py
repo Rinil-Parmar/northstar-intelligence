@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from northstar_contracts.audit_chain import AuditChain
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, Integer, LargeBinary, String, Text, create_engine, func, text
 from sqlalchemy.engine import Engine
@@ -53,6 +54,26 @@ class AuditLog(Base):
     policy_decision: Mapped[str] = mapped_column(String(20))
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Ties this record to the one before it, so tampering shows. See northstar_contracts.audit_chain.
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class AuditHead(Base):
+    """The seal on the audit log: how many records it has, and the last one's hash. One row."""
+
+    __tablename__ = "audit_head"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rows: Mapped[int] = mapped_column(Integer)
+    last_hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(64))
+
+
+AUDIT_CHAIN = AuditChain(
+    AuditLog,
+    AuditHead,
+    ("id", "trace_id", "model_id", "pii_redacted_count", "policy_decision", "detail", "created_at"),
+)
 
 
 class DocRegistry(Base):
@@ -98,6 +119,15 @@ def init_db(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
+    AUDIT_CHAIN.install(
+        engine,
+        lambda rows: AuditLog(
+            trace_id="audit-seal",
+            policy_decision="allow",
+            pii_redacted_count=0,
+            detail=f"tamper checks started; {rows} earlier records were sealed as they stood",
+        ),
+    )
     # Databases from before T-041 have tokens but no record of where they came from. Give each one to the
     # first document that held it: a later one may only be quoting it. Does nothing once rows exist.
     with engine.begin() as conn:

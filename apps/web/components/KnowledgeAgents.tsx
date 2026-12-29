@@ -105,6 +105,23 @@ export function KnowledgeAgents() {
   const [runsTotal, setRunsTotal] = useState(0);
   const [runsPage, setRunsPage] = useState(1);
   const [runsRefresh, setRunsRefresh] = useState(0);
+  const [reviews, setReviews] = useState<StoredRun[]>([]);
+
+  // Other people's runs this user can sign off.
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/agents/reviews", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<AgentRunHistory>) : null))
+      .then((data) => {
+        if (alive) setReviews(data?.runs ?? []);
+      })
+      .catch(() => {
+        /* best-effort, like the history below */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runsRefresh]);
 
   useEffect(() => {
     let alive = true;
@@ -173,7 +190,7 @@ export function KnowledgeAgents() {
   }
 
   // Open a specific run named in ?run= (from the dashboard's "approvals waiting"), so a reviewer lands
-  // straight on the run to decide. Owner-scoped by the BFF, so another user's id returns nothing.
+  // straight on the run to decide. Navigator returns only runs this user started or may sign off.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("run");
     if (!id) return;
@@ -211,7 +228,7 @@ export function KnowledgeAgents() {
         setResult(res);
         setRunsPage(1); // the new run sorts first
         setRunsRefresh((n) => n + 1);
-        if (res.status === "awaiting_human") toast("info", "Agent paused for human review.");
+        if (res.status === "awaiting_human") toast("info", "Paused. Someone else has to sign this off.");
         else toast("success", "Agent run complete.");
       }
     } catch {
@@ -250,6 +267,8 @@ export function KnowledgeAgents() {
     }
   }
 
+  // A run just started here is this user's own, so only a stored run can be theirs to decide.
+  const canDecide = Boolean(result && "can_decide" in result && (result as StoredRun).can_decide);
   const selectedAgent = agents?.find((a) => a.key === selected) ?? null;
 
   return (
@@ -349,6 +368,27 @@ export function KnowledgeAgents() {
           </form>
         )}
 
+        {reviews.length > 0 && (
+          <div className="flex flex-col gap-2 border-t border-slate-200 pt-4">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">Waiting for your review</h3>
+            <ul className="flex flex-col gap-1.5">
+              {reviews.map((rn) => (
+                <li key={rn.id}>
+                  <button
+                    onClick={() => openRun(rn)}
+                    className="w-full rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-left hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    <span className="block truncate text-[12px] font-medium text-slate-800">{rn.question || "(no question)"}</span>
+                    <span className="mt-0.5 block truncate text-[11px] text-slate-600">
+                      {rn.owner}, {relTime(rn.created_at)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {runs.length > 0 && (
           <div className="flex flex-col gap-2 border-t border-slate-200 pt-4">
             <div className="flex items-center justify-between">
@@ -396,8 +436,8 @@ export function KnowledgeAgents() {
         {!result && !runError && !running && (
           <div className="m-auto max-w-sm text-center">
             <p className="text-sm text-slate-500">
-              Pick an agent and run it. If a decision crosses policy, the run pauses here for your approval before
-              it finalizes.
+              Pick an agent and run it. If a decision crosses policy, the run pauses until someone else with the right
+              role signs it off.
             </p>
           </div>
         )}
@@ -416,7 +456,7 @@ export function KnowledgeAgents() {
                 <circle cx="8" cy="8" r="6.5" />
                 <path d="M8 5v3.5M8 11h.01" />
               </svg>
-              <span className="text-sm font-semibold text-red-700">Halted by the control plane</span>
+              <span className="text-sm font-semibold text-red-700">This did not go through</span>
             </div>
             <ul className="mt-2 list-inside list-disc text-[13px] text-red-700">
               {(runError.reasons ?? ["Request failed."]).map((reason, i) => (
@@ -446,8 +486,9 @@ export function KnowledgeAgents() {
                 </p>
               )}
               <p className="mt-2 text-[13px] text-amber-800">
-                {(result.review?.prompt as string) ?? "Do you accept this recommendation?"} Your decision applies to
-                this request only and is saved with your name.
+                {canDecide
+                  ? `${(result.review?.prompt as string) ?? "Do you accept this recommendation?"} Your decision applies to this request only and is saved with your name.`
+                  : `Someone else in ${result.approver_role ?? "the reviewing team"} has to decide this. Whoever starts a run cannot sign it off. It is on their dashboard now.`}
               </p>
             </div>
 
@@ -461,47 +502,49 @@ export function KnowledgeAgents() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <label htmlFor="review-note" className="text-[11px] font-medium text-slate-600">
-                Reviewer note (optional)
-              </label>
-              <textarea
-                id="review-note"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                rows={2}
-                placeholder="Add context for the audit trail..."
-                className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              />
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  onClick={() => decide("approve")}
-                  disabled={busy}
-                  className="rounded-md bg-green-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-green-800 focus-visible:ring-2 focus-visible:ring-green-600 disabled:opacity-40"
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={() => decide("reject")}
-                  disabled={busy}
-                  className="rounded-md bg-red-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-red-800 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-40"
-                >
-                  Reject
-                </button>
-                <button
-                  onClick={() => decide("override")}
-                  disabled={busy}
-                  className="rounded-md border border-slate-300 bg-white px-4 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
-                >
-                  Override
-                </button>
+            {canDecide && (
+              <div className="rounded-lg border border-slate-200 bg-white p-5">
+                <label htmlFor="review-note" className="text-[11px] font-medium text-slate-600">
+                  Reviewer note (optional)
+                </label>
+                <textarea
+                  id="review-note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={2}
+                  placeholder="Add context for the audit trail..."
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    onClick={() => decide("approve")}
+                    disabled={busy}
+                    className="rounded-md bg-green-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-green-800 focus-visible:ring-2 focus-visible:ring-green-600 disabled:opacity-40"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    onClick={() => decide("reject")}
+                    disabled={busy}
+                    className="rounded-md bg-red-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-red-800 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-40"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    onClick={() => decide("override")}
+                    disabled={busy}
+                    className="rounded-md border border-slate-300 bg-white px-4 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
+                  >
+                    Override
+                  </button>
+                </div>
+                <ul className="mt-3 flex flex-col gap-0.5 text-[11px] text-slate-500">
+                  <li>Approve: you agree with the AI, even when its answer is no.</li>
+                  <li>Reject: you do not accept its answer.</li>
+                  <li>Override: you allow the request on your own judgement, whatever the AI says.</li>
+                </ul>
               </div>
-              <ul className="mt-3 flex flex-col gap-0.5 text-[11px] text-slate-500">
-                <li>Approve: you agree with the AI, even when its answer is no.</li>
-                <li>Reject: you do not accept its answer.</li>
-                <li>Override: you allow the request on your own judgement, whatever the AI says.</li>
-              </ul>
-            </div>
+            )}
             <TraceChip traceId={result.trace_id} />
           </div>
         )}
@@ -529,7 +572,7 @@ export function KnowledgeAgents() {
                         : "bg-emerald-50 text-emerald-600"
                     }`}
                   >
-                    {result.decision.action === "reject" ? "Rejected" : result.decision.action === "override" ? "Overridden" : "Approved"} by reviewer
+                    {result.decision.action === "reject" ? "Rejected" : result.decision.action === "override" ? "Overridden" : "Approved"} by {"decided_by" in result && (result as StoredRun).decided_by ? (result as StoredRun).decided_by : "reviewer"}
                   </span>
                 )}
                 {result.model_id && (
