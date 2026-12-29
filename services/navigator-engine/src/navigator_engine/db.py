@@ -120,10 +120,12 @@ def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     # create_all does not add columns to an existing table, so add these by hand until Alembic (T-019).
     with engine.begin() as conn:
-        for table, column in (
-            ("nav_notebook_message", "status VARCHAR(16) NOT NULL DEFAULT 'answered'"),
-            ("nav_notebook_message", "partial BOOLEAN NOT NULL DEFAULT false"),
-            ("nav_notebook_message", "scope JSON"),
-            ("nav_notebook", "doc_ids JSON"),
-        ):
-            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+        conn.execute(text("ALTER TABLE nav_notebook ADD COLUMN IF NOT EXISTS doc_ids JSON"))
+        conn.execute(
+            text(
+                "ALTER TABLE nav_notebook_message "
+                "ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'answered', "
+                "ADD COLUMN IF NOT EXISTS partial BOOLEAN NOT NULL DEFAULT false, "
+                "ADD COLUMN IF NOT EXISTS scope JSON"
+            )
+        )
