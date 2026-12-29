@@ -5,6 +5,7 @@ on each other's internal modules. Published as the `northstar_contracts` Python 
 a uv path dependency.
 
 ## Schemas (T-007)
+- `identity`: the signed user every pillar checks (`sign`, `verify`, `protect`, `outbound_headers`).
 - `harbour`: `SearchRequest`, `SearchHit`, `SearchResponse` (Harbour `POST /search`).
 - `lighthouse`: `InferenceRequest`, `InferenceResponse` (Lighthouse `POST /v1/inference`), and `InferenceEvent`
   (`InferenceDelta`, `InferenceDone`, `InferenceStreamError`) for `POST /v1/inference/stream`.

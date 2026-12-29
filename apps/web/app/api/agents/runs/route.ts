@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +15,7 @@ export async function GET(req: NextRequest) {
     offset: req.nextUrl.searchParams.get("offset") ?? "0",
   });
   try {
-    const r = await fetch(`${PILLARS.navigator}/v1/agents/runs?${qs}`, {
-      headers: { "x-ns-user": session.email },
+    const r = await callPillar(`${PILLARS.navigator}/v1/agents/runs?${qs}`, {
       cache: "no-store",
     });
     const data = await r.json().catch(() => ({ runs: [], total: 0 }));

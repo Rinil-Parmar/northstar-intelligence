@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ agent: string }> }) {
   const { agent } = await params;
   try {
-    const r = await fetch(`${PILLARS.lighthouse}/v1/killswitch/${encodeURIComponent(agent)}`, {
+    const r = await callPillar(`${PILLARS.lighthouse}/v1/killswitch/${encodeURIComponent(agent)}`, {
       cache: "no-store",
     });
     const data = await r.json().catch(() => ({}));

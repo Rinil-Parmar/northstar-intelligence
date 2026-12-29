@@ -675,3 +675,29 @@ entries. Each agent reads the latest 2 entries at session startup.
   on an estimate. Knowledge Agents still use the blocking endpoint. Two T-021 gaps remain: an output block
   on `/v1/inference` records no tokens, and the dashboard's Blocked count leaves out budget refusals.
 - Next recommended task: T-010, Create (decks) and Pages (Draft, Reviewed, Approved).
+
+## [T-040] Fonts in the repo and two budget gaps
+- Agent: claude
+- Branch: `fix/T-040-fonts-and-budget-gaps` (PR #45)
+- What changed: the web app serves Inter and Space Grotesk from `apps/web/app/fonts/`, so a build never waits
+  on Google. Lighthouse prices an answer before the output check, so a blocked answer still counts toward the
+  budget, and the dashboard's Blocked number includes budget refusals.
+- How to test: `corepack pnpm --filter web build`; `cd services/lighthouse-control && uv run pytest -q`.
+- Verified: merged by me in #45; this entry was added afterwards, in the T-041 Part A PR.
+- Next recommended task: T-041, the security work, starting with Part A (claude builds, codex audits).
+
+## [T-041] Security Part A: close the leaks
+- Agent: claude
+- Branch: `feat/T-041a-close-the-leaks` (PR #46)
+- What changed: the web app signs the user's email and roles, and every pillar checks that on each request
+  (`packages/contracts/src/northstar_contracts/identity.py`). Harbour decides who opens or unmasks a document,
+  ties each vaulted value to the document it came from (`vault_source`), and records every reveal and refusal
+  with a name. Uploads only go to roles the user holds. Lighthouse checks Compliance itself for control changes.
+  Production refuses default keys, and the local data stores listen on this machine only.
+- How to test: `uv run pytest -q` in each service and in `evals/`. In the app, reveal a value as Risk with a
+  reason, find it in Observability, then open the same document as Wealth and see it refused.
+- Verified: 2026-12-29 yes
+- Note: restart all services and the web app together. The signing key is shared, so a compromised service
+  could sign as anyone until company login replaces it in T-019.
+- Next recommended task: T-041 Part B, safer AI: mask private data before the model, catch disguised and
+  reworded attacks, attack tests in CI (claude builds, codex audits).

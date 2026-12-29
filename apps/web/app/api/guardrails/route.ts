@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
 // The real CISO guardrail catalog. Proxies to Lighthouse.
 export async function GET() {
   try {
-    const r = await fetch(`${PILLARS.lighthouse}/v1/guardrails`, { cache: "no-store" });
+    const r = await callPillar(`${PILLARS.lighthouse}/v1/guardrails`, { cache: "no-store" });
     const data = await r.json().catch(() => ({}));
     return NextResponse.json(data, { status: r.status });
   } catch {

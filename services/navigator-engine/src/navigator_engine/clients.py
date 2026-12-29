@@ -1,7 +1,8 @@
 """Typed HTTP clients for the two pillars Navigator is allowed to call.
 
 Navigator talks to Harbour (retrieval) and Lighthouse (inference) over HTTP only, using the
-shared contracts. It never imports a pillar's internals and never calls an LLM SDK.
+shared contracts. It never imports a pillar's internals and never calls an LLM SDK. Every call carries
+the user's own signed identity, so each pillar checks the real person and not Navigator's word.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from northstar_contracts import (
     SearchResponse,
     inference_event,
 )
+from northstar_contracts.identity import outbound_headers
 
 
 class RetrievalClient(Protocol):
@@ -58,7 +60,9 @@ class HarbourClient:
 
     def search(self, req: SearchRequest) -> SearchResponse:
         with httpx.Client(timeout=self._timeout) as client:
-            resp = client.post(f"{self._base}/search", json=req.model_dump())
+            resp = client.post(
+                f"{self._base}/search", json=req.model_dump(), headers=outbound_headers()
+            )
             resp.raise_for_status()
             return SearchResponse(**resp.json())
 
@@ -73,7 +77,9 @@ class LighthouseClient:
 
     def infer(self, req: InferenceRequest) -> InferenceResponse:
         with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
-            resp = client.post(f"{self._base}/v1/inference", json=req.model_dump())
+            resp = client.post(
+                f"{self._base}/v1/inference", json=req.model_dump(), headers=outbound_headers()
+            )
         if resp.status_code != 200:
             raise _refusal(resp)
         return InferenceResponse(**resp.json())
@@ -82,7 +88,12 @@ class LighthouseClient:
         """Yield the checked text as Lighthouse releases it, ending with done. Anything else raises."""
         with (
             httpx.Client(timeout=self._timeout, transport=self._transport) as client,
-            client.stream("POST", f"{self._base}/v1/inference/stream", json=req.model_dump()) as resp,
+            client.stream(
+                "POST",
+                f"{self._base}/v1/inference/stream",
+                json=req.model_dump(),
+                headers=outbound_headers(),
+            ) as resp,
         ):
             if resp.status_code != 200:
                 resp.read()

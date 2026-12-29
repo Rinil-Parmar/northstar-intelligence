@@ -4,12 +4,13 @@ import httpx
 import pytest
 from _fakes import FakeInference, FakeRetrieval
 from fastapi.testclient import TestClient
+from northstar_contracts.identity import HEADER, sign
 
 from navigator_engine.api import create_app
 from navigator_engine.clients import LighthouseError
 
-ALICE = {"X-NS-User": "alice@northstar.test"}
-BOB = {"X-NS-User": "bob@northstar.test"}
+ALICE = {HEADER: sign("alice@northstar.test", ["Compliance", "Risk"])}
+BOB = {HEADER: sign("bob@northstar.test", ["Compliance", "Risk"])}
 
 
 def _client(session_factory, sample_hits, ok_response) -> TestClient:

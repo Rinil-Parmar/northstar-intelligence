@@ -3,7 +3,10 @@
 // and the shape (payload + HMAC signature) maps cleanly onto a real OIDC JWT when we swap providers
 // at the deployment stage.
 
-const SECRET = process.env.AUTH_SECRET || "dev-insecure-secret-change-me-in-prod";
+import { secret } from "@/lib/secrets";
+
+const sessionSecret = () =>
+  secret("AUTH_SECRET", process.env.AUTH_SECRET, "dev-insecure-secret-change-me-in-prod");
 
 export const SESSION_COOKIE = "ns_session";
 export const SESSION_MAX_AGE = 60 * 60 * 8; // 8 hours
@@ -15,7 +18,7 @@ export interface SessionData {
   exp: number; // unix seconds
 }
 
-function b64urlEncode(bytes: Uint8Array): string {
+export function b64urlEncode(bytes: Uint8Array): string {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -29,10 +32,10 @@ function b64urlDecode(str: string): Uint8Array {
   return out;
 }
 
-async function sign(data: string): Promise<string> {
+export async function sign(data: string, secretKey: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(SECRET),
+    new TextEncoder().encode(secretKey),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
@@ -51,14 +54,14 @@ function timingSafeEqual(a: string, b: string): boolean {
 export async function createSessionToken(data: Omit<SessionData, "exp">): Promise<string> {
   const payload: SessionData = { ...data, exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE };
   const body = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
-  const sig = await sign(body);
+  const sig = await sign(body, sessionSecret());
   return `${body}.${sig}`;
 }
 
 export async function verifySessionToken(token: string | undefined | null): Promise<SessionData | null> {
   if (!token || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
-  const expected = await sign(body);
+  const expected = await sign(body, sessionSecret());
   if (!timingSafeEqual(sig, expected)) return null;
   try {
     const data = JSON.parse(new TextDecoder().decode(b64urlDecode(body))) as SessionData;

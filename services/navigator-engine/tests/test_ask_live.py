@@ -13,6 +13,7 @@ import os
 
 import pytest
 from northstar_contracts import AskRequest
+from northstar_contracts.identity import acting_as, sign
 
 from navigator_engine.clients import HarbourClient, LighthouseClient
 from navigator_engine.pipeline import run_ask
@@ -26,10 +27,11 @@ def test_live_closed_loop():
     harbour = HarbourClient(os.environ.get("HARBOUR_BASE_URL", "http://localhost:8001"))
     lighthouse = LighthouseClient(os.environ.get("LIGHTHOUSE_BASE_URL", "http://localhost:8002"))
 
-    resp = run_ask(
-        AskRequest(question="What is the daily wire transfer limit?", roles=["Risk"]),
-        harbour,
-        lighthouse,
-    )
+    with acting_as(sign("live-test@northstar.test", ["Risk"])):
+        resp = run_ask(
+            AskRequest(question="What is the daily wire transfer limit?", roles=["Risk"]),
+            harbour,
+            lighthouse,
+        )
     assert resp.trace_id
     assert isinstance(resp.grounded, bool)

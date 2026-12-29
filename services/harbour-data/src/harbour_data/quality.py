@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import exists, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import DocRegistry
@@ -51,5 +52,8 @@ def run_quality_gates(
     with session_factory() as s:
         if s.get(DocRegistry, chash) is not None:
             reasons.append("duplicate: this content was already ingested")
+        # Otherwise anyone could add text, or their own roles, to somebody else's document.
+        elif s.scalar(select(exists().where(DocRegistry.doc_id == doc.id))):
+            reasons.append("id: a document with this id already exists, so choose another")
 
     return QualityResult(len(reasons) == 0, reasons, chash), doc

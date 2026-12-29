@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
 // Lists the Knowledge Agents. Proxies to Navigator; the browser never calls a pillar directly.
 export async function GET() {
   try {
-    const r = await fetch(`${PILLARS.navigator}/v1/agents`, { cache: "no-store" });
+    const r = await callPillar(`${PILLARS.navigator}/v1/agents`, { cache: "no-store" });
     const data = await r.json().catch(() => []);
     return NextResponse.json(data, { status: r.status });
   } catch {

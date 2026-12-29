@@ -8,6 +8,7 @@ import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from northstar_contracts.identity import HEADER, sign
 
 from lighthouse_control.api import create_app
 from lighthouse_control.config import Settings
@@ -193,7 +194,10 @@ async def _leave_after_first_delta(app, path: str, body: dict) -> bytes:
         "path": path,
         "raw_path": path.encode(),
         "query_string": b"",
-        "headers": [(b"content-type", b"application/json")],
+        "headers": [
+            (b"content-type", b"application/json"),
+            (HEADER.encode(), sign("lead@northstar.test", ["Risk"]).encode()),
+        ],
         "client": ("test", 1),
         "server": ("test", 80),
     }

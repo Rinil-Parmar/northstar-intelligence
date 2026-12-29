@@ -49,26 +49,3 @@ def test_document_detail_shows_masked_chunks_and_pii_metadata(session_factory, s
 def test_document_detail_404_for_unknown(session_factory, settings, fake_embed):
     client = _client(session_factory, settings, fake_embed)
     assert client.get("/document/does-not-exist").status_code == 404
-
-
-def test_detokenize_reveal_is_entitlement_gated(session_factory, settings, fake_embed):
-    client = _client(session_factory, settings, fake_embed)
-    body = {
-        "id": "doc-detail-2",
-        "source": "unit-test",
-        "content": "Record SIN 046 454 286 for review.",
-        "created_at": _now(),
-        "entitlements": ["Compliance"],
-    }
-    assert client.post("/ingest", json=body).status_code == 200
-    token = client.get("/document/doc-detail-2").json()["pii"][0]["token"]
-
-    ok = client.post(
-        "/detokenize", json={"token": token, "roles": ["Compliance"], "required_roles": ["Compliance"]}
-    )
-    assert ok.status_code == 200 and ok.json()["value"] == "046 454 286"
-
-    denied = client.post(
-        "/detokenize", json={"token": token, "roles": ["Wealth"], "required_roles": ["Compliance"]}
-    )
-    assert denied.status_code == 403

@@ -28,6 +28,19 @@ class PiiVaultEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class VaultSource(Base):
+    """Which document each token was issued for, and who may see that document.
+
+    Written only when a real value is vaulted. A token that merely appears in some other document's text
+    is not listed here, so quoting a token never gives anyone the right to unmask it."""
+
+    __tablename__ = "vault_source"
+
+    token: Mapped[str] = mapped_column(String(80), primary_key=True)
+    doc_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    entitlements: Mapped[str] = mapped_column(String(256))
+
+
 class AuditLog(Base):
     """Append-only audit trail. Never updated or deleted in code (OSFI E-23)."""
 
@@ -85,3 +98,19 @@ def init_db(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
+    # Databases from before T-041 have tokens but no record of where they came from. Give each one to the
+    # first document that held it: a later one may only be quoting it. Does nothing once rows exist.
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO vault_source (token, doc_id, entitlements)
+                SELECT DISTINCT ON (m[1]) m[1], c.doc_id, c.entitlements
+                FROM chunks c, regexp_matches(c.content, '(tok_[a-z0-9_]+)', 'g') m
+                WHERE NOT EXISTS (SELECT 1 FROM vault_source)
+                  AND m[1] IN (SELECT token FROM pii_vault)
+                ORDER BY m[1], c.id
+                ON CONFLICT DO NOTHING
+                """
+            )
+        )

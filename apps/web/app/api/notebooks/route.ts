@@ -1,18 +1,17 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
-// Notebooks are user-scoped. The owner is the signed-in session's email, sent to Navigator as a
-// trusted header; the browser never names its own owner and never reaches Navigator directly.
+// Notebooks are user-scoped. The owner is the user in the signed identity; the browser never
+// names its own owner and never reaches Navigator directly.
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
-    const r = await fetch(`${PILLARS.navigator}/v1/notebooks`, {
-      headers: { "x-ns-user": session.email },
+    const r = await callPillar(`${PILLARS.navigator}/v1/notebooks`, {
       cache: "no-store",
     });
     const data = await r.json().catch(() => []);
@@ -27,9 +26,9 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   try {
-    const r = await fetch(`${PILLARS.navigator}/v1/notebooks`, {
+    const r = await callPillar(`${PILLARS.navigator}/v1/notebooks`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ns-user": session.email },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: body.title ?? "Untitled notebook" }),
       cache: "no-store",
     });

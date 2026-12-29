@@ -6,10 +6,11 @@ from __future__ import annotations
 import pytest
 from _fakes import FakeRetrieval
 from fastapi.testclient import TestClient
+from northstar_contracts.identity import HEADER, sign
 
 from navigator_engine.api import create_app
 
-ALICE = {"X-NS-User": "alice@northstar.test"}
+ALICE = {HEADER: sign("alice@northstar.test", ["Compliance", "Risk"])}
 
 
 class RecordingInference:

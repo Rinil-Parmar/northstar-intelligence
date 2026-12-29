@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { PILLARS } from "@/lib/pillars";
+import { callPillar, PILLARS } from "@/lib/pillars";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     entitlements: Array.isArray(body.entitlements) ? body.entitlements : [],
   };
   try {
-    const r = await fetch(`${PILLARS.harbour}/ingest`, {
+    const r = await callPillar(`${PILLARS.harbour}/ingest`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),

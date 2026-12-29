@@ -6,16 +6,14 @@ catalog and the RAG path can never disagree about what Harbour holds.
 
 from __future__ import annotations
 
-import re
+from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import sessionmaker
 
-from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry
-
-# Vault tokens embedded in masked chunk text, e.g. tok_ca_sin_1a2b... .
-_TOKEN_RE = re.compile(r"tok_[a-z0-9_]+")
+from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry, VaultSource
+from .rbac import can_access
 
 
 def _tagged(stmt: Select, tag: str | None) -> Select:
@@ -96,7 +94,13 @@ def catalog_stats(session_factory: sessionmaker) -> dict[str, Any]:
     }
 
 
-def document_detail(session_factory: sessionmaker, doc_id: str) -> dict[str, Any] | None:
+class NotEntitled(Exception):
+    """The document exists, but the caller holds none of its roles."""
+
+
+def document_detail(
+    session_factory: sessionmaker, doc_id: str, roles: Collection[str]
+) -> dict[str, Any] | None:
     """One document's governed view: its masked chunks, entitlements, and the PII tokens it holds.
 
     PII is reported as metadata only (entity type, token, last 4 for cards). The original values stay
@@ -110,28 +114,26 @@ def document_detail(session_factory: sessionmaker, doc_id: str) -> dict[str, Any
         ).all()
         if not rows:
             return None
-        entitlements = [e for e in rows[0].entitlements.split(",") if e]
+        rows = [r for r in rows if can_access(roles, r.entitlements.split(","))]
+        if not rows:
+            raise NotEntitled(doc_id)
         created = s.scalar(
             select(DocRegistry.created_at).where(DocRegistry.doc_id == doc_id).limit(1)
         )
-
-        seen: set[str] = set()
-        pii: list[dict[str, Any]] = []
-        for _, content, _ in rows:
-            for token in _TOKEN_RE.findall(content):
-                if token in seen:
-                    continue
-                seen.add(token)
-                entry = s.get(PiiVaultEntry, token)
-                if entry is not None:
-                    pii.append({"token": token, "entity_type": entry.entity_type, "last4": entry.last4})
+        # Only tokens issued for this document. One quoted in its text belongs to another.
+        issued = s.execute(
+            select(PiiVaultEntry.token, PiiVaultEntry.entity_type, PiiVaultEntry.last4)
+            .join(VaultSource, VaultSource.token == PiiVaultEntry.token)
+            .where(VaultSource.doc_id == doc_id)
+            .order_by(PiiVaultEntry.created_at, PiiVaultEntry.token)
+        ).all()
 
     return {
         "doc_id": doc_id,
-        "entitlements": entitlements,
+        "entitlements": [e for e in rows[0].entitlements.split(",") if e],
         "created_at": created.isoformat() if created else None,
         "chunks": [{"chunk_index": ci, "content": content} for ci, content, _ in rows],
-        "pii": pii,
+        "pii": [{"token": t, "entity_type": kind, "last4": last4} for t, kind, last4 in issued],
     }
 
 

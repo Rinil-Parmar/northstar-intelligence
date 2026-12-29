@@ -10,13 +10,14 @@ import pytest
 from _fakes import FakeRetrieval
 from fastapi.testclient import TestClient
 from northstar_contracts import InferenceDelta, InferenceDone, InferenceRequest
+from northstar_contracts.identity import HEADER, sign
 
 from navigator_engine import store
 from navigator_engine.api import create_app
 from navigator_engine.clients import LighthouseClient, LighthouseError
 
-ALICE = {"X-NS-User": "alice@northstar.test"}
-BOB = {"X-NS-User": "bob@northstar.test"}
+ALICE = {HEADER: sign("alice@northstar.test", ["Compliance", "Risk"])}
+BOB = {HEADER: sign("bob@northstar.test", ["Compliance", "Risk"])}
 DONE = InferenceDone(trace_id="t-1", model_id="gpt-4o", decision="allow", cost_estimate=0.001)
 QUESTION = {"question": "What is the wire limit?", "roles": ["Risk"]}
 
@@ -139,7 +140,7 @@ async def _leave_after_first_delta(app, path: str) -> None:
         "path": path,
         "raw_path": path.encode(),
         "query_string": b"",
-        "headers": [(b"content-type", b"application/json"), (b"x-ns-user", b"alice@northstar.test")],
+        "headers": [(b"content-type", b"application/json"), (HEADER.encode(), ALICE[HEADER].encode())],
         "client": ("test", 1),
         "server": ("test", 80),
     }
@@ -149,11 +150,11 @@ async def _leave_after_first_delta(app, path: str) -> None:
 def test_pressing_stop_keeps_the_text_so_far_and_stops_the_model(session_factory, sample_hits):
     inference = FakeStreaming([f"Sentence {i} [1]. " for i in range(500)])
     app = _app(session_factory, sample_hits, inference)
-    nb = store.create_notebook(session_factory, ALICE["X-NS-User"], "Untitled notebook")["id"]
+    nb = store.create_notebook(session_factory, "alice@northstar.test", "Untitled notebook")["id"]
     anyio.run(_leave_after_first_delta, app, f"/v1/notebooks/{nb}/ask/stream")
 
     assert inference.closed
-    _, answer = store.get_notebook(session_factory, ALICE["X-NS-User"], nb)["messages"]
+    _, answer = store.get_notebook(session_factory, "alice@northstar.test", nb)["messages"]
     assert answer["status"] == "stopped"
     assert answer["content"].startswith("Sentence 0 [1].") and "Sentence 499" not in answer["content"]
     # Half an answer never wears the Grounded badge.

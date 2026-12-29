@@ -134,13 +134,10 @@ def test_using_the_switch_is_not_counted_as_a_request(session_factory, redis_cli
     assert client.get("/v1/audit").json()["total"] == 2
 
 
-@pytest.mark.parametrize("missing", ["actor", "reason"])
 @pytest.mark.parametrize("action", ["trip", "reset"])
-def test_a_change_needs_a_name_and_a_reason(
-    session_factory, redis_client, settings, missing, action
-):
+def test_a_change_needs_a_reason(session_factory, redis_client, settings, action):
     client, _ = _client(session_factory, redis_client, settings)
-    r = client.post("/v1/killswitch/agent-1", json={"action": action, **BY, missing: "  "})
+    r = client.post("/v1/killswitch/agent-1", json={"action": action, "reason": "  "})
     assert r.status_code == 400
     assert client.get("/v1/killswitch/agent-1").json()["tripped"] is False
     assert client.get("/v1/audit").json()["total"] == 0
