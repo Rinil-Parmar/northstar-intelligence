@@ -21,7 +21,6 @@ class AgentInfo(BaseModel):
 
 class AgentRunRequest(BaseModel):
     roles: list[str] = Field(default_factory=list)
-    agent_id: str = "knowledge-agent"
     inputs: dict[str, str] = Field(default_factory=dict)
 
 
@@ -87,7 +86,6 @@ class RenameNotebookRequest(BaseModel):
 class NotebookAskRequest(BaseModel):
     question: str
     roles: list[str] = Field(default_factory=list)
-    agent_id: str = "navigator-default"
 
 
 class NotebookAskResponse(BaseModel):

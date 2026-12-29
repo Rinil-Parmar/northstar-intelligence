@@ -61,6 +61,10 @@ risk tier, or records what data and tools it is allowed to touch. A regulator as
 systems do you run, who owns them, and how do you stop them" has no clean document to receive. That is
 a defect, not a detail.
 
+**Update (T-037):** fixed. Each one now runs under its own id (`policy-expense`, `credit-risk`, and
+`notebook-assistant` for questions), set by Navigator and never by the caller, with its own stop switch.
+The two shared ids are retired and only appear on older audit rows.
+
 ## Proposed improvements, prioritised
 
 ### P0 — the gaps a review would stop us on

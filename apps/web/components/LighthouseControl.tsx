@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { PAGE_SIZE, Pager } from "@/components/Pager";
 import { useToast } from "@/components/Toast";
+import { AGENTS, agentName } from "@/lib/agents";
 import type {
   AgentRegistryEntry,
   AgentRegistryResponse,
@@ -42,10 +43,6 @@ const STAGE_LABEL: Record<string, string> = {
   input: "Before the model",
   output: "After the model",
 };
-
-// Agents that actually route through Lighthouse today. The picker also learns any agent id seen in
-// the live audit trail, and "Other" lets an operator target one by hand.
-const KNOWN_AGENTS = ["navigator-default", "navigator-ui"];
 
 // Fallback only: the registry is normally live/seeded.
 const DEMO_MODELS: ModelInfo[] = [
@@ -133,9 +130,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const [guardrails, setGuardrails] = useState<GuardrailInfo[] | null>(null);
   const [inventory, setInventory] = useState<AgentRegistryResponse | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [agentId, setAgentId] = useState("navigator-default");
-  const [customAgent, setCustomAgent] = useState(false);
-  const [ks, setKs] = useState<KillSwitchState | null>(null);
+  const [agentId, setAgentId] = useState("policy-expense");
+  const [ksLoaded, setKs] = useState<KillSwitchState | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<"trip" | "reset" | null>(null);
   const [switchReason, setSwitchReason] = useState("");
@@ -282,12 +278,13 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         setSwitchError(problem);
         toast("error", problem);
       } else if (action === "trip") {
-        toast("info", `${agentId} is stopped.`);
+        toast("info", `${agentName(agentId)} is stopped.`);
       } else {
-        toast("success", `${agentId} is running again.`);
+        toast("success", `${agentName(agentId)} is running again.`);
       }
       await loadKs(agentId);
       setAuditTick((t) => t + 1);
+      setInventory(await getJson<AgentRegistryResponse>("/api/agent-registry"));
     } catch {
       setSwitchError("Could not reach the Lighthouse service.");
       toast("error", "Could not reach the Lighthouse service.");
@@ -298,16 +295,12 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
 
   const registry = models && models.length > 0 ? models : DEMO_MODELS;
   const registryLive = Boolean(models && models.length > 0);
+  // Ignore a state that belongs to the agent picked before this one.
+  const ks = ksLoaded?.agent_id === agentId ? ksLoaded : null;
   const tripped = ks?.tripped ?? null;
 
-  // The picker reads from the agent inventory (registered agents first, then any unregistered ids the
-  // audit log has seen), falling back to the known defaults before the inventory loads.
-  const agentOptions = useMemo(() => {
-    const registered = inventory?.agents.map((a) => a.agent_id) ?? [];
-    const unregistered = inventory?.unregistered.map((a) => a.agent_id) ?? [];
-    const base = registered.length > 0 ? [...registered, ...unregistered] : KNOWN_AGENTS;
-    return Array.from(new Set([...base, ...(audit?.map((a) => a.agent_id) ?? [])])).filter(Boolean);
-  }, [inventory, audit]);
+  // Only real agents can be picked. The fixed list keeps the switch usable if the inventory is down.
+  const agentOptions = inventory && inventory.agents.length > 0 ? inventory.agents : AGENTS;
 
   // Honest health: derive it from which control-plane signals actually answered, not a hardcoded label.
   const health = useMemo(() => {
@@ -397,41 +390,23 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               Agent
             </label>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              {customAgent ? (
-                <input
-                  id="agent"
-                  value={agentId}
-                  onChange={(e) => setAgentId(e.target.value)}
-                  placeholder="agent id"
-                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                />
-              ) : (
-                <select
-                  id="agent"
-                  value={agentId}
-                  onChange={(e) => {
-                    if (e.target.value === "__other__") {
-                      setCustomAgent(true);
-                      setAgentId("");
-                    } else {
-                      setAgentId(e.target.value);
-                    }
-                  }}
-                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                >
-                  {agentOptions.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                  <option value="__other__">Other...</option>
-                </select>
-              )}
+              <select
+                id="agent"
+                value={agentId}
+                onChange={(e) => setAgentId(e.target.value)}
+                className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {agentOptions.map((a) => (
+                  <option key={a.agent_id} value={a.agent_id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className={`flex items-center justify-between rounded-md px-3 py-2.5 ${tripped ? "bg-red-50" : "bg-slate-50"}`}>
               <div className="min-w-0">
-                <div className="truncate font-mono text-[13px] font-medium text-slate-900">{agentId || "(none)"}</div>
+                <div className="truncate text-[13px] font-medium text-slate-900">{agentName(agentId)}</div>
                 <div className="text-[11px] text-slate-500">{tripped === null ? "state unavailable" : tripped ? ks?.reason : "no stop in effect"}</div>
                 {ks?.changed_by && ks.changed_at && (
                   <div className="text-[11px] text-slate-500">
@@ -457,7 +432,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   setSwitchReason("");
                   setConfirming("trip");
                 }}
-                disabled={busy || !agentId || tripped === true}
+                disabled={busy || tripped === true}
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-40"
               >
                 Stop agent
@@ -467,7 +442,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   setSwitchReason("");
                   setConfirming("reset");
                 }}
-                disabled={busy || !agentId || tripped === false}
+                disabled={busy || tripped === false}
                 className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
               >
                 Restart agent
@@ -759,8 +734,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   {inventory.agents.map((a: AgentRegistryEntry) => (
                     <tr key={a.agent_id} className="align-top">
                       <td className="border-b border-slate-100 px-2 py-2.5">
-                        <div className="font-mono text-[12px] font-semibold text-slate-900">{a.agent_id}</div>
-                        <div className="text-[11px] text-slate-500">{a.name}</div>
+                        <div className="text-[13px] font-semibold text-slate-900">{a.name}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{a.agent_id}</div>
                       </td>
                       <td className="border-b border-slate-100 px-2 py-2.5 text-slate-600">{a.owner}</td>
                       <td className="max-w-[260px] border-b border-slate-100 px-2 py-2.5 text-[11px] leading-relaxed text-slate-500">
@@ -776,7 +751,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                             ))}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400">none</span>
+                          <span className="text-[11px] text-slate-500">Same as the user</span>
                         )}
                       </td>
                       <td className="border-b border-slate-100 px-2 py-2.5">
@@ -877,7 +852,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                             {a.trace_id}
                           </button>
                         </td>
-                        <td className="border-b border-slate-100 px-2 py-2 text-slate-600">{a.agent_id}</td>
+                        <td className="border-b border-slate-100 px-2 py-2 text-slate-600">{agentName(a.agent_id)}</td>
                         <td className="border-b border-slate-100 px-2 py-2 font-mono text-[11px] text-slate-400">{a.model_id ?? "-"}</td>
                         <td className="border-b border-slate-100 px-2 py-2">
                           <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium ${d?.badge ?? "bg-slate-100 text-slate-600"}`}>
@@ -910,7 +885,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
 
       {confirming && (
         <Modal
-          title={`${confirming === "trip" ? "Stop" : "Restart"} ${agentId}?`}
+          title={`${confirming === "trip" ? "Stop" : "Restart"} ${agentName(agentId)}?`}
           subtitle="Recorded on the audit log with your name"
           tone={confirming === "trip" ? "danger" : undefined}
           onClose={() => setConfirming(null)}
@@ -966,14 +941,14 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         >
           <ul className="flex flex-col gap-2.5">
             <li>
-              <span className="font-semibold text-slate-900">What an agent is.</span> Not a background process. It is an
-              identity (an agent id such as <span className="font-mono">navigator-ui</span>) that a Navigator feature uses
-              when it asks Lighthouse for inference. An agent only runs for the few seconds a request takes, so nothing
-              loops in the background.
+              <span className="font-semibold text-slate-900">What an agent is.</span> An AI worker with one job, such as
+              Policy &amp; Expense or Credit Risk. It reads the documents you are allowed to see and writes a
+              recommendation; risky cases wait for a person. The Notebook assistant only answers questions. Each one
+              has its own switch, so stopping one leaves the others running.
             </li>
             <li>
               <span className="font-semibold text-slate-900">What stopping does.</span> It saves a stop for that
-              agent id, which holds even if the servers restart. On the next request, Lighthouse checks it first and
+              agent, which holds even if the servers restart. On the next request, Lighthouse checks it first and
               refuses before any model runs, writing a &quot;Halted&quot; row. It is a circuit breaker, not a process kill, and it does not
               interrupt a call already in flight.
             </li>

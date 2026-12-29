@@ -90,10 +90,12 @@ def count_audit(
 
 
 def agent_ids_seen(session_factory: sessionmaker) -> list[str]:
-    """Every distinct agent_id that has acted on the platform, from the audit log."""
+    """Every distinct agent_id that has sent a request. A control change is a person, not an agent."""
     with session_factory() as s:
-        rows = s.execute(select(LhAuditLog.agent_id).distinct()).all()
-    return [r[0] for r in rows if r[0]]
+        rows = s.scalars(
+            select(LhAuditLog.agent_id).where(LhAuditLog.policy_decision != _CHANGE).distinct()
+        ).all()
+    return [r for r in rows if r]
 
 
 def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:

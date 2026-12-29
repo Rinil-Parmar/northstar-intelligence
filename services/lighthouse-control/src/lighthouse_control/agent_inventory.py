@@ -10,33 +10,44 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import sessionmaker
 
 from .db import AgentRegistry
 
-# (agent_id, name, owner, purpose, risk_tier, entitlements). navigator-ui runs the Credit Risk agent,
-# and credit decisioning is high-risk, so it is Tier 1.
+# (agent_id, name, owner, purpose, risk_tier, entitlements). These ids match the names Navigator sends:
+# an agent's key, or notebook-assistant for questions.
 _DEFAULTS = [
     (
-        "navigator-ui",
-        "Knowledge Agents workspace",
+        "policy-expense",
+        "Policy & Expense",
         "Navigator Platform",
-        "Runs the governed Knowledge Agents (Policy & Expense, Credit Risk) for employees, grounded in "
-        "Harbour with human sign-off on consequential decisions.",
-        1,
-        "Risk, Compliance, Wealth",
+        "Checks an expense or policy question against bank policy. A person signs off on anything over "
+        "the limit or that may break policy.",
+        2,
+        "Compliance, Wealth",
     ),
     (
-        "navigator-default",
-        "Navigator default",
+        "credit-risk",
+        "Credit Risk",
         "Navigator Platform",
-        "Fallback caller identity for Navigator inference that does not name a specific agent.",
+        "Assesses a lending case against risk policy. A person signs off when the risk is elevated.",
+        1,
+        "Risk",
+    ),
+    (
+        "notebook-assistant",
+        "Notebook assistant",
+        "Navigator Platform",
+        "Answers notebook questions from the documents the user is allowed to see. It takes no decisions.",
         2,
         "",
     ),
 ]
+
+# Shared names used before each agent had its own. Kept so old audit rows still have an owner.
+_RETIRED = ("navigator-ui", "navigator-default")
 
 
 def register_agent(
@@ -68,11 +79,16 @@ def register_agent(
 def seed_agents(session_factory: sessionmaker) -> None:
     for agent in _DEFAULTS:
         register_agent(session_factory, *agent)
+    with session_factory() as s:
+        s.execute(
+            update(AgentRegistry).where(AgentRegistry.agent_id.in_(_RETIRED)).values(status="retired")
+        )
+        s.commit()
 
 
 def list_registered(session_factory: sessionmaker) -> list[dict[str, Any]]:
     with session_factory() as s:
-        rows = s.execute(select(AgentRegistry)).scalars().all()
+        rows = s.scalars(select(AgentRegistry).order_by(AgentRegistry.name)).all()
     return [
         {
             "agent_id": r.agent_id,

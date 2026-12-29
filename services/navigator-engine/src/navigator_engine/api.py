@@ -38,6 +38,10 @@ from .telemetry import current_trace_id, setup_telemetry
 
 logger = logging.getLogger("navigator.api")
 
+# The name questions run under at Lighthouse; an agent runs under its own key. The server sets it, never
+# the caller, because the stop switch works by name.
+NOTEBOOK_ASSISTANT = "notebook-assistant"
+
 
 def _unanswered(e: LighthouseError | httpx.HTTPError) -> tuple[int, str, str]:
     """Why a question got no answer, as (HTTP status, message status, what the user reads)."""
@@ -74,6 +78,7 @@ def create_app(
     @app.post("/v1/ask", response_model=AskResponse)
     def ask(req: AskRequest) -> AskResponse:
         try:
+            req = req.model_copy(update={"agent_id": NOTEBOOK_ASSISTANT})
             resp = run_ask(req, retrieval, inference)
             logger.info("ask resolved: grounded=%s model=%s", resp.grounded, resp.model_id)
             return resp
@@ -192,7 +197,7 @@ def create_app(
             )
         try:
             answer = run_ask(
-                AskRequest(question=req.question, roles=req.roles, agent_id=req.agent_id),
+                AskRequest(question=req.question, roles=req.roles, agent_id=NOTEBOOK_ASSISTANT),
                 retrieval,
                 inference,
             )

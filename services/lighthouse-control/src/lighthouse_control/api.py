@@ -106,7 +106,7 @@ def create_app(
                 logger.exception("halted %s but could not write the audit row", req.agent_id)
             raise HTTPException(
                 status_code=503,
-                detail={"trace_id": trace_id, "reason": "agent kill switch is tripped"},
+                detail={"trace_id": trace_id, "reason": "This agent is stopped. Compliance can restart it."},
             )
 
         gin = guard.scan_input(req.prompt)
@@ -192,11 +192,13 @@ def create_app(
     def agents() -> dict:
         # The agent inventory: who owns each agent and its live kill-switch state, plus any agent id
         # seen acting on the platform that is not registered (a governance finding).
-        registered = list_registered(session_factory)
+        # Retired ids stay known, so their old audit rows are not a finding, but they no longer run.
+        inventory = list_registered(session_factory)
+        registered = [a for a in inventory if a["status"] != "retired"]
         for a in registered:
             a["tripped"] = killswitch.is_tripped(a["agent_id"])
             a["registered"] = True
-        known = {a["agent_id"] for a in registered}
+        known = {a["agent_id"] for a in inventory}
         unregistered = [
             {"agent_id": aid, "tripped": killswitch.is_tripped(aid), "registered": False}
             for aid in sorted(set(agent_ids_seen(session_factory)) - known)
