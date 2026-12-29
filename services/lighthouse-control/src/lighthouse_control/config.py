@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # Token budget for the current period. Spend is measured against this in the control plane so an
     # operator sees how much headroom is left. Tune per environment.
     token_budget: int = 2_000_000
+    # Max inference requests per agent per minute. 0 disables the limit. A cheap Redis counter
+    # enforces it; if Redis is unreachable the limiter fails open (the budget still holds in Postgres).
+    rate_limit_per_min: int = 120
 
 
 @lru_cache

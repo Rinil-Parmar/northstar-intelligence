@@ -29,6 +29,7 @@ const DECISIONS: { key: string; label: string; meaning: string; badge: string; d
   { key: "block", label: "Blocked", meaning: "Refused before the model ran, e.g. a prompt-injection attempt.", badge: "bg-red-50 text-red-700", dot: "bg-red-500" },
   { key: "quarantine", label: "Quarantined", meaning: "Flagged and held back for a human to review.", badge: "bg-amber-50 text-amber-700", dot: "bg-amber-500" },
   { key: "halt", label: "Halted", meaning: "Stopped by the agent kill switch.", badge: "bg-red-50 text-red-700", dot: "bg-red-500" },
+  { key: "budget", label: "Over budget", meaning: "Refused because the token budget is exhausted.", badge: "bg-red-50 text-red-700", dot: "bg-red-500" },
   { key: "policy-change", label: "Changed", meaning: "A person changed a control.", badge: "bg-blue-50 text-blue-700", dot: "bg-blue-500" },
 ];
 const DECISION_BY_KEY = Object.fromEntries(DECISIONS.map((d) => [d.key, d]));
@@ -325,7 +326,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   }, [metrics]);
 
   const stoppedCount = metrics
-    ? (metrics.by_decision.block ?? 0) + (metrics.by_decision.quarantine ?? 0) + (metrics.by_decision.halt ?? 0)
+    ? (metrics.by_decision.block ?? 0) + (metrics.by_decision.quarantine ?? 0) + (metrics.by_decision.halt ?? 0) + (metrics.by_decision.budget ?? 0)
     : 0;
 
   return (
@@ -358,7 +359,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             </button>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {DECISIONS.filter((d) => d.key !== "policy-change").map((d) => (
+            {DECISIONS.filter((d) => d.key !== "policy-change" && d.key !== "budget").map((d) => (
               <div key={d.key} className="flex items-center gap-1.5">
                 <span className={`h-2 w-2 flex-shrink-0 rounded-full ${d.dot}`} />
                 <span className="text-[12px] font-semibold text-slate-800">{d.label}</span>
@@ -483,6 +484,16 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                       {fmtInt(metrics.tokens_remaining ?? 0)} of {fmtInt(metrics.token_budget ?? 0)} left
                     </span>
                   </div>
+                  {metrics.token_budget > 0 && (metrics.tokens_remaining ?? 0) <= 0 && (
+                    <div className="mt-2 rounded bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700">
+                      Budget exhausted: new requests are blocked until the budget is raised or the period resets.
+                    </div>
+                  )}
+                  {typeof metrics.rate_limit_per_min === "number" && metrics.rate_limit_per_min > 0 && (
+                    <div className="mt-1.5 text-[11px] text-slate-400">
+                      Rate limit: {fmtInt(metrics.rate_limit_per_min)} requests/min per agent
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Stat label="Requests" value={String(metrics.total_requests)} />

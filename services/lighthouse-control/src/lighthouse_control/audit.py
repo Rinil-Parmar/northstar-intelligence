@@ -20,6 +20,7 @@ def record_audit(
     pii_redacted_count: int = 0,
     detail: str | None = None,
     tokens: int = 0,
+    cost_usd: float = 0.0,
 ) -> None:
     with session_factory() as s:
         s.add(
@@ -31,6 +32,7 @@ def record_audit(
                 policy_decision=policy_decision,
                 detail=detail,
                 tokens=tokens,
+                cost_usd=cost_usd,
             )
         )
         s.commit()
@@ -89,6 +91,12 @@ def count_audit(
         return int(s.scalar(stmt) or 0)
 
 
+def tokens_used(session_factory: sessionmaker) -> int:
+    """Total tokens recorded so far, checked against the budget before each request."""
+    with session_factory() as s:
+        return int(s.scalar(select(func.coalesce(func.sum(LhAuditLog.tokens), 0))) or 0)
+
+
 def agent_ids_seen(session_factory: sessionmaker) -> list[str]:
     """Every distinct agent_id that has sent a request. A control change is a person, not an agent."""
     with session_factory() as s:
@@ -120,6 +128,7 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
         ).all()
         pii_total = s.scalar(select(func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0))) or 0
         tokens_used = s.scalar(select(func.coalesce(func.sum(LhAuditLog.tokens), 0))) or 0
+        cost_used = s.scalar(select(func.coalesce(func.sum(LhAuditLog.cost_usd), 0.0))) or 0.0
 
     model_total = sum(count for _, count, _ in model_rows)
     by_model = [
@@ -137,5 +146,6 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
         "by_model": by_model,
         "pii_redacted_total": int(pii_total),
         "tokens_used": int(tokens_used),
+        "cost_usd": round(float(cost_used), 6),
         "tokens_by_model": {model_id: int(tok) for model_id, _, tok in model_rows},
     }

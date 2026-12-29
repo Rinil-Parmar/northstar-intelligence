@@ -35,6 +35,7 @@ async function getJson<T>(url: string): Promise<T | null> {
 const UNANSWERED: Record<string, string> = {
   blocked: "Blocked by a safety rule",
   halted: "Assistant stopped",
+  throttled: "Paused: over budget or rate-limited",
   failed: "Not answered",
 };
 

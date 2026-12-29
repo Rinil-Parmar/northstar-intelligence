@@ -639,3 +639,22 @@ entries. Each agent reads the latest 2 entries at session startup.
   more than 50 in flight, paging would be needed. No contract or service change.
 - Next recommended task: T-039, streaming notebook answers (T-022 Phase 2). Separation of duties still
   needs my decision on which roles can approve which agents.
+
+## T-021 - Budgets that block, per-agent rate limits, real pricing (Lighthouse + web)
+- Agent: claude
+- Branch: `feat/T-021-cost-budgets` (PR #43)
+- What changed: Token Economics is now enforced, not just displayed. Before any model runs, Lighthouse
+  refuses the request (429, audit decision "budget") if the period's tokens used reach the budget;
+  enforced in Postgres, fails closed. A per-agent minute-bucketed Redis counter caps requests per minute
+  (`rate_limit_per_min`, default 120), 429 over the cap, fails open so a limiter outage never stops the
+  platform. Cost is priced from the proxy's input/output token split at each model's own rates and stored
+  per request (new additive `cost_usd` column), so metrics sum real spend. Navigator maps a 429 to a
+  "throttled" message; the workspace labels it, and the console shows a budget-exhausted note, the live
+  rate limit, and counts a budget refusal as stopped. `router.estimate_cost` was replaced by `price()`.
+- Verified: lighthouse 100, navigator 47 passed and 1 skipped, ruff and tsc clean. On a throwaway stack
+  with the live model: a real ask priced at $0.000345 (input+output split); after exhausting the budget
+  the next ask was refused, saved as throttled, and the Lighthouse card showed "Budget exhausted", the
+  120/min limit, and the refusal counted as Stopped. Confirmed by me on 2026-12-29.
+- Note: the budget period is all recorded traffic (no auto reset yet); raising the budget or clearing old
+  audit rows resets headroom. Rows written before this change have cost_usd 0 until new traffic.
+- Next recommended task: T-039, streaming notebook answers, which inherits this budget/rate gate.
