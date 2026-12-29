@@ -172,6 +172,12 @@ def create_app(
         model = choose_model(req.task_type)
         result = litellm.complete(model, req.prompt, metadata=call_metadata(req, trace_id))
 
+        # Priced before the output check: a blocked answer was still paid for.
+        prompt_tokens = int(result.get("prompt_tokens", 0))
+        completion_tokens = int(result.get("completion_tokens", 0))
+        tokens = int(result.get("tokens", 0)) or _estimate_tokens(req.prompt, result["content"])
+        cost = price(model, prompt_tokens, completion_tokens, tokens)
+
         gout = guard.scan_output(result["content"])
         if gout.decision == "block":
             record_audit(
@@ -181,15 +187,13 @@ def create_app(
                 model_id=model,
                 policy_decision="block",
                 detail="output: " + "; ".join(gout.reasons),
+                tokens=tokens,
+                cost_usd=cost,
             )
             raise HTTPException(
                 status_code=502, detail={"trace_id": trace_id, "reasons": gout.reasons}
             )
 
-        prompt_tokens = int(result.get("prompt_tokens", 0))
-        completion_tokens = int(result.get("completion_tokens", 0))
-        tokens = int(result.get("tokens", 0)) or _estimate_tokens(req.prompt, result["content"])
-        cost = price(model, prompt_tokens, completion_tokens, tokens)
         record_audit(
             session_factory,
             trace_id=trace_id,
