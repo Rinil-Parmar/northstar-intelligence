@@ -10,6 +10,7 @@ export function useLive<T, K extends QueryKey>(options: UseQueryOptions<T, Error
     data: checked && !q.isError ? q.data : undefined,
     isPending: !checked,
     isError: checked && q.isError,
+    error: checked ? q.error : null,
     isSuccess: checked && q.isSuccess,
   };
 }

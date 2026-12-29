@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import DDL, func, insert, select, update
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.engine import Engine, Row
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -143,6 +144,28 @@ class AuditChain:
             for statement in _PROTECT:
                 s.execute(DDL(statement).against(table))
             s.commit()
+
+    def traces(self, session_factory: sessionmaker, limit: int = 500) -> list[dict[str, Any]]:
+        """The newest requests on the log, one entry each, with every decision made along the way in order.
+        For the audit tables, whose records carry a trace_id and a policy_decision."""
+        r = self._record
+        last = func.max(r.id)
+        stmt = (
+            select(
+                r.trace_id,
+                func.count().label("steps"),
+                func.max(r.created_at).label("last_at"),
+                func.array_agg(aggregate_order_by(r.policy_decision, r.id)).label("decisions"),
+            )
+            .group_by(r.trace_id)
+            .order_by(last.desc())
+            .limit(limit)
+        )
+        with session_factory() as s:
+            return [
+                {"trace_id": t, "steps": n, "last_at": at.isoformat(), "decisions": list(decisions)}
+                for t, n, at, decisions in s.execute(stmt)
+            ]
 
     def verify(self, session_factory: sessionmaker) -> dict[str, Any]:
         """Read the whole table and say whether it is intact, and if not, where it first goes wrong."""

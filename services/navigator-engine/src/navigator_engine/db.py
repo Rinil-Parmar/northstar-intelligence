@@ -1,8 +1,8 @@
-"""Navigator persistence: notebooks and their messages.
+"""Navigator persistence: notebooks and their messages, agent runs, and pages.
 
 Navigator owns its own data, so these tables live in the engine, not in Harbour or Lighthouse. Every
 notebook is scoped to an owner (the signed-in user), which is also an RBAC boundary: you only see your
-own notebooks.
+own notebooks. Who can see a page is decided in page_store.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from northstar_contracts.audit_chain import AuditChain
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -18,10 +19,12 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     create_engine,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -108,6 +111,74 @@ class AgentRun(Base):
     )
 
 
+class Page(Base):
+    """A document people write in the app. Its text is in its versions; its owner never changes."""
+
+    __tablename__ = "nav_page"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    owner: Mapped[str] = mapped_column(String(160), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PageVersion(Base):
+    """One version of a page. It can be edited only while it is a draft."""
+
+    __tablename__ = "nav_page_version"
+    __table_args__ = (UniqueConstraint("page_id", "number"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    page_id: Mapped[str] = mapped_column(String(36), ForeignKey("nav_page.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[dict] = mapped_column(JSON)  # the editor's document tree, see page_content
+    doc_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))  # the documents it was written from
+    team: Mapped[list[str]] = mapped_column(ARRAY(Text))  # who can read it when it has no source documents
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft | in_review | approved
+    revision: Mapped[int] = mapped_column(Integer, default=1)  # goes up with every save
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)  # what the reviewer said
+    decided_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PageEvent(Base):
+    """The sealed record of who did what to which text. Never changed or deleted, even when a draft is."""
+
+    __tablename__ = "nav_page_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    page_id: Mapped[str] = mapped_column(String(36), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    # created | submitted | withdrawn | returned | approved | discarded
+    event: Mapped[str] = mapped_column(String(16))
+    actor: Mapped[str] = mapped_column(String(160))
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    trace_id: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class PageLogHead(Base):
+    """The seal on the page log: how many records it has, and the last one's hash. One row."""
+
+    __tablename__ = "nav_page_log_head"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rows: Mapped[int] = mapped_column(Integer)
+    last_hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(64))
+
+
+PAGE_LOG = AuditChain(
+    PageEvent,
+    PageLogHead,
+    ("id", "page_id", "version", "event", "actor", "note", "content_hash", "trace_id", "created_at"),
+)
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, future=True)
 
@@ -129,3 +200,15 @@ def init_db(engine: Engine) -> None:
                 "ADD COLUMN IF NOT EXISTS scope JSON"
             )
         )
+    PAGE_LOG.install(
+        engine,
+        lambda rows: PageEvent(
+            page_id="page-log-seal",
+            version=0,
+            event="sealed",
+            actor="navigator-engine",
+            note=f"tamper checks started; {rows} earlier records were sealed as they stood",
+            content_hash="",
+            trace_id="page-log-seal",
+        ),
+    )

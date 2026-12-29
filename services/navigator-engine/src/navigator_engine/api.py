@@ -38,6 +38,7 @@ from .models import (
     NotebookSummary,
     UpdateNotebookRequest,
 )
+from .page_routes import add_page_routes
 from .pipeline import Reading, Turn, run_ask, stream_ask
 from .streaming import EventStream, sse
 from .telemetry import current_trace_id, setup_telemetry
@@ -329,4 +330,5 @@ def create_app(
 
         return EventStream(events())
 
+    add_page_routes(app, session_factory, retrieval)
     return app

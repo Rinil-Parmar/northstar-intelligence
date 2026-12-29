@@ -166,3 +166,13 @@ def test_documents_lists_only_what_the_caller_may_read(client, session_factory):
     page = client.get("/documents?limit=1", headers=_as("Risk")).json()
     assert len(page["documents"]) == 1 and page["total"] == 2
     assert client.get("/documents", headers=_as("Fraud & AML")).json() == {"documents": [], "total": 0}
+
+
+def test_readable_says_which_documents_the_signed_in_user_can_open(session_factory, settings, fake_embed):
+    _add(session_factory, "risk", "Wire limits.")
+    _add(session_factory, "wealth", "Fee schedule.", ["Wealth"])
+    api = TestClient(create_app(session_factory=session_factory, settings=settings, embed_client=fake_embed))
+    asked = {"doc_ids": ["risk", "wealth", "never-was"]}
+    r = api.post("/documents/readable", json=asked, headers={HEADER: sign("riya@northstar.test", ["Risk"])})
+    assert r.json() == {"readable": ["risk"]}
+    assert api.post("/documents/readable", json={"doc_ids": []}).json() == {"readable": []}

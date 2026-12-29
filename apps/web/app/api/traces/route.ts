@@ -1,61 +1,86 @@
-import { NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { callPillar, PILLARS } from "@/lib/pillars";
-import type { TraceStepRow, TraceSummary } from "@/lib/types";
+import type { TracesResponse, TraceSummary } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-async function rows(url: string): Promise<TraceStepRow[]> {
+const NEWEST = 500; // the most each service returns
+
+interface PillarTrace {
+  trace_id: string;
+  steps: number;
+  last_at: string;
+  decisions: string[]; // in order
+}
+
+async function newest(url: string): Promise<PillarTrace[] | null> {
   try {
-    const r = await callPillar(url, { cache: "no-store" });
-    if (!r.ok) return [];
-    const data = await r.json();
-    return (data.entries ?? []) as TraceStepRow[];
+    const r = await callPillar(`${url}?limit=${NEWEST}`);
+    return r.ok ? ((await r.json()).traces as PillarTrace[]) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-function summarize(trace_id: string, group: TraceStepRow[]): TraceSummary {
-  const pillars = [...new Set(group.map((r) => r.pillar))];
-  const decisions = [...new Set(group.map((r) => r.policy_decision))];
-  const hasLighthouse = group.some((r) => r.pillar === "lighthouse");
-  const hasRetrieve = group.some((r) => r.policy_decision === "retrieve");
-  const hasAccess = group.some((r) => r.policy_decision === "reveal" || r.policy_decision === "denied");
-  const kind: TraceSummary["kind"] = hasLighthouse ? "ask" : hasRetrieve ? "retrieve" : hasAccess ? "access" : "ingest";
-  const sorted = [...group].sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
-  const last = sorted[sorted.length - 1];
-  // The decision that matters: the Lighthouse outcome for an ask, otherwise the last recorded one.
-  const outcome = hasLighthouse
-    ? group.filter((r) => r.pillar === "lighthouse").at(-1)?.policy_decision
-    : last?.policy_decision;
+const PASSED = ["allow", "retrieve", "reveal", "policy-change"];
+
+function summarize(trace_id: string, harbour?: PillarTrace, lighthouse?: PillarTrace): TraceSummary {
+  const has = (t: PillarTrace | undefined, ...names: string[]) => t?.decisions.some((d) => names.includes(d));
+  const both = [harbour, lighthouse].filter((t) => t !== undefined);
   return {
     trace_id,
-    kind,
-    pillars,
-    decisions,
-    final_decision: outcome ?? "unknown",
-    steps: group.length,
-    last_at: last?.created_at ?? null,
+    kind: has(lighthouse, "policy-change")
+      ? "control"
+      : lighthouse
+        ? "ask"
+        : has(harbour, "retrieve")
+          ? "retrieve"
+          : has(harbour, "reveal", "denied")
+            ? "access"
+            : "ingest",
+    pillars: [...(harbour ? ["harbour"] : []), ...(lighthouse ? ["lighthouse"] : [])],
+    decisions: [...new Set(both.flatMap((t) => t.decisions))],
+    // The decision that matters: the Lighthouse outcome for a question, otherwise the last one recorded.
+    final_decision: (lighthouse ?? harbour)?.decisions.at(-1) ?? "unknown",
+    steps: both.reduce((n, t) => n + t.steps, 0),
+    last_at: both.map((t) => t.last_at).sort().at(-1) ?? null,
   };
 }
 
-// Recent traces, merged across both pillars by trace_id. The browser never calls a pillar directly.
-export async function GET() {
+// One page of recent requests, merged across both services by trace_id. show is "all", "stopped" or a kind.
+export async function GET(req: NextRequest) {
+  const read = (name: string, fallback: number) => {
+    const n = Number(req.nextUrl.searchParams.get(name) ?? fallback);
+    return Number.isInteger(n) && n >= 0 ? n : fallback;
+  };
+  const show = req.nextUrl.searchParams.get("show") ?? "all";
+  const offset = read("offset", 0);
+  const limit = Math.min(read("limit", 10), 50);
+
   const [harbour, lighthouse] = await Promise.all([
-    rows(`${PILLARS.harbour}/audit?limit=150`),
-    rows(`${PILLARS.lighthouse}/v1/audit?limit=150`),
+    newest(`${PILLARS.harbour}/audit/traces`),
+    newest(`${PILLARS.lighthouse}/v1/audit/traces`),
   ]);
-  const byTrace = new Map<string, TraceStepRow[]>();
-  for (const row of [...harbour, ...lighthouse]) {
-    if (!row.trace_id) continue;
-    const g = byTrace.get(row.trace_id) ?? [];
-    g.push(row);
-    byTrace.set(row.trace_id, g);
+  if (!harbour && !lighthouse) {
+    return NextResponse.json({ detail: { reasons: ["Harbour and Lighthouse did not answer"] } }, { status: 502 });
   }
-  const traces = [...byTrace.entries()]
-    .map(([id, group]) => summarize(id, group))
-    .sort((a, b) => (b.last_at ?? "").localeCompare(a.last_at ?? ""))
-    .slice(0, 30);
-  return NextResponse.json({ traces });
+  // Past the end of a full list, a request could be missing its other half, so stop where the shorter one does.
+  const full = [harbour, lighthouse].filter((list) => list?.length === NEWEST);
+  const oldest = full.map((list) => list?.at(-1)?.last_at ?? "").sort().at(-1) ?? "";
+  const byId = (list: PillarTrace[] | null) => new Map((list ?? []).map((t) => [t.trace_id, t]));
+  const h = byId(harbour);
+  const l = byId(lighthouse);
+  const found = [...new Set([...h.keys(), ...l.keys()])]
+    .filter((id) => id !== "audit-seal") // written when the services set up the log, not by a request
+    .map((id) => summarize(id, h.get(id), l.get(id)))
+    .filter((t) => (t.last_at ?? "") >= oldest)
+    .filter((t) => show === "all" || (show === "stopped" ? !PASSED.includes(t.final_decision) : t.kind === show))
+    .sort((a, b) => (b.last_at ?? "").localeCompare(a.last_at ?? ""));
+  return NextResponse.json({
+    traces: found.slice(offset, offset + limit),
+    total: found.length,
+    more: full.length > 0,
+    missing: [...(harbour ? [] : ["Harbour"]), ...(lighthouse ? [] : ["Lighthouse"])],
+  } satisfies TracesResponse);
 }

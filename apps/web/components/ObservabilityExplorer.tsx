@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { Pager } from "@/components/Pager";
 import { SkeletonLines } from "@/components/Skeleton";
 import { queries } from "@/lib/queries";
 import type { TraceStepRow, TraceSummary } from "@/lib/types";
@@ -76,6 +77,16 @@ const DECISION_BADGE: Record<string, string> = {
   denied: "bg-red-50 text-red-600",
 };
 
+const SHOW: { value: string; label: string }[] = [
+  { value: "all", label: "Everything" },
+  { value: "stopped", label: "Stopped or refused" },
+  { value: "ask", label: "Questions" },
+  { value: "retrieve", label: "Searches" },
+  { value: "ingest", label: "Documents added" },
+  { value: "access", label: "Private data access" },
+  { value: "control", label: "Control changes" },
+];
+
 function relTime(iso: string | null): string {
   if (!iso) return "-";
   const t = new Date(iso).getTime();
@@ -124,6 +135,17 @@ function derivePipeline(rows: TraceStepRow[]): Pipeline {
 
   const firstFail = (stages: Stage[]) => stages.findIndex((s) => s.state === "fail" || s.state === "flag");
 
+  if (lhRow?.policy_decision === "policy-change") {
+    const stages: Stage[] = lh.map((r, i) => ({
+      key: `change-${i}`,
+      label: "Control change",
+      pillar: "lighthouse",
+      state: "ok",
+      hint: r.detail ?? "a control was changed",
+    }));
+    return { kind: "control", stages, failIndex: -1 };
+  }
+
   if (lhRow) {
     const d = lhRow.policy_decision;
     const detail = (lhRow.detail ?? "").toLowerCase();
@@ -138,6 +160,8 @@ function derivePipeline(rows: TraceStepRow[]): Pipeline {
     if (d === "halt") {
       ks = "fail";
       input = modelS = output = "skipped";
+    } else if (d === "budget") {
+      input = modelS = output = "skipped"; // refused for its cost, before anything ran
     } else if (d === "quarantine") {
       input = "flag";
       modelS = output = "skipped";
@@ -247,17 +271,17 @@ export function ObservabilityExplorer() {
   const [activeStage, setActiveStage] = useState<number | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
 
-  const tracesQ = useQuery(queries.traces());
+  const [page, setPage] = useState(1);
+  const [show, setShow] = useState("all");
+  const tracesQ = useQuery(queries.traces(page, show));
   const traces = tracesQ.data?.traces;
   const traceQ = useQuery({ ...queries.trace(selectedId ?? ""), enabled: selectedId !== null });
   const rows = selectedId ? traceQ.data?.rows : undefined;
 
   async function refresh() {
     const { data, isError } = await tracesQ.refetch();
-    const n = data?.traces.length ?? 0;
-    if (isError) setToast({ kind: "error", msg: "Could not reach the services." });
-    else if (n > 0) setToast({ kind: "info", msg: `Loaded ${n} trace${n === 1 ? "" : "s"}.` });
-    else setToast({ kind: "info", msg: "No traces yet. Run an ask or ingest a document, then refresh." });
+    if (isError || !data) setToast({ kind: "error", msg: "Could not reach the services." });
+    else setToast({ kind: "info", msg: data.total ? `Up to date. ${data.total} to look through.` : "Nothing to show yet." });
   }
 
   const loadTrace = useCallback((id: string) => {
@@ -357,7 +381,28 @@ export function ObservabilityExplorer() {
               {tracesQ.isFetching ? "Refreshing" : "Refresh"}
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto max-lg:max-h-72">
+          <div className="px-4 pb-3">
+            <label htmlFor="trace-show" className="sr-only">Which traces to show</label>
+            <select
+              id="trace-show"
+              value={show}
+              onChange={(e) => {
+                setShow(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[12px] text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {SHOW.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            {(tracesQ.data?.missing.length ?? 0) > 0 && (
+              <p role="alert" className="mt-2 text-[12px] text-amber-800">{tracesQ.data?.missing.join(" and ")} did not answer, so part of the list is missing.</p>
+            )}
+          </div>
+          <div className="flex-1 overflow-y-auto border-t border-slate-100 max-lg:max-h-72">
             {tracesQ.isPending && (
               <div className="p-4">
                 <SkeletonLines rows={6} className="h-12" label="Loading recent traces" />
@@ -367,7 +412,7 @@ export function ObservabilityExplorer() {
               <div role="alert" className="px-4 py-6 text-[12px] text-red-600">Could not load the traces. Are the services running?</div>
             )}
             {traces && traces.length === 0 && (
-              <div className="px-4 py-6 text-[12px] text-slate-400">No traces yet. Run an ask or ingest a document, then Refresh.</div>
+              <div className="px-4 py-6 text-[12px] text-slate-400">{show === "all" ? "No traces yet. Run an ask or ingest a document, then Refresh." : "No recent trace matches this filter."}</div>
             )}
             {traces?.map((t) => {
               const sel = t.trace_id === selectedId;
@@ -398,6 +443,12 @@ export function ObservabilityExplorer() {
               );
             })}
           </div>
+          {tracesQ.data && (
+            <div className="border-t border-slate-100 px-4 pb-4 pt-1">
+              <Pager label="Traces" page={page} total={tracesQ.data.total} onPage={setPage} />
+              {tracesQ.data.more && <p className="mt-2 text-[11px] text-slate-500">Older traces are not listed. Open one by its id.</p>}
+            </div>
+          )}
         </aside>
 
         {/* Right: the pipeline */}
@@ -417,7 +468,7 @@ export function ObservabilityExplorer() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-display text-[15px] font-semibold text-slate-900">
-                    {pipeline?.kind === "ingest" ? "Ingestion trace" : pipeline?.kind === "retrieve" ? "Retrieve trace" : pipeline?.kind === "access" ? "Access trace" : "Ask trace"}
+                    {pipeline?.kind === "ingest" ? "Ingestion trace" : pipeline?.kind === "retrieve" ? "Retrieve trace" : pipeline?.kind === "access" ? "Access trace" : pipeline?.kind === "control" ? "Control change" : "Ask trace"}
                   </div>
                   <div className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{selectedId}</div>
                 </div>
