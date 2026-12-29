@@ -38,7 +38,10 @@ def test_inference_allows_and_routes_to_frontier(session_factory, redis_client, 
 
 def test_killswitch_halts_without_calling_model(session_factory, redis_client, settings):
     client, llm = _client(session_factory, redis_client, settings)
-    tripped = client.post("/v1/killswitch/nav-1", json={"action": "trip", "reason": "runaway"})
+    tripped = client.post(
+        "/v1/killswitch/nav-1",
+        json={"action": "trip", "actor": "ops", "reason": "runaway"},
+    )
     assert tripped.json()["tripped"] is True
 
     resp = client.post(

@@ -6,7 +6,7 @@ through **Lighthouse** (kill switch, guardrails, routing), and returns a cited a
 `/search` and Lighthouse `/v1/inference`, over typed contracts in `packages/contracts`.
 
 ## What T-007 ships
-- `POST /v1/ask` ({question, roles, agent_id}): the closed-loop RAG flow.
+- `POST /v1/ask` ({question, roles}): the closed-loop RAG flow.
 - Governance: no entitled sources means a refusal with no model call (no data, no answer); a tripped kill
   switch or a guardrail block upstream is surfaced to the caller with its `trace_id`.
 - Typed HTTP clients for Harbour and Lighthouse; the pillar boundary is enforced by a test.

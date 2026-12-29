@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import httpx
+import pytest
 from _fakes import FakeInference, FakeRetrieval
 from fastapi.testclient import TestClient
 
 from navigator_engine.api import create_app
+from navigator_engine.clients import LighthouseError
 
 ALICE = {"X-NS-User": "alice@northstar.test"}
 BOB = {"X-NS-User": "bob@northstar.test"}
@@ -66,3 +69,53 @@ def test_rename_and_delete_are_scoped(session_factory, sample_hits, ok_response)
 
     assert c.delete(f"/v1/notebooks/{nb['id']}", headers=ALICE).status_code == 200
     assert c.get(f"/v1/notebooks/{nb['id']}", headers=ALICE).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "status", "says"),
+    [
+        (LighthouseError(403, "t-1", ["no personal advice"]), 403, "blocked", "no personal advice"),
+        (LighthouseError(503, "t-1", ["agent kill switch is tripped"]), 503, "halted", "stopped"),
+        (LighthouseError(500, None, []), 502, "failed", "not answered"),
+        (httpx.ConnectError("down"), 502, "failed", "not answered"),
+    ],
+)
+def test_an_unanswered_question_is_still_saved(
+    session_factory, sample_hits, error, code, status, says
+):
+    c = TestClient(
+        create_app(
+            retrieval=FakeRetrieval(sample_hits),
+            inference=FakeInference(error=error),
+            session_factory=session_factory,
+        )
+    )
+    nb = c.post("/v1/notebooks", json={}, headers=ALICE).json()
+    r = c.post(
+        f"/v1/notebooks/{nb['id']}/ask",
+        json={"question": "Should I buy this fund?", "roles": ["Risk"]},
+        headers=ALICE,
+    )
+    assert r.status_code == code
+    assert r.json()["detail"]["saved"] is True
+    assert r.json()["detail"]["reasons"]
+
+    detail = c.get(f"/v1/notebooks/{nb['id']}", headers=ALICE).json()
+    question, reply = detail["messages"]
+    assert question["content"] == "Should I buy this fund?"
+    assert reply["status"] == status
+    assert says in reply["content"]
+    assert reply["grounded"] is False
+    assert reply["trace_id"]
+    assert detail["title"] == "Should I buy this fund?"
+
+
+def test_an_answer_is_marked_answered(session_factory, sample_hits, ok_response):
+    c = _client(session_factory, sample_hits, ok_response)
+    nb = c.post("/v1/notebooks", json={}, headers=ALICE).json()
+    r = c.post(
+        f"/v1/notebooks/{nb['id']}/ask",
+        json={"question": "Limit?", "roles": ["Risk"]},
+        headers=ALICE,
+    )
+    assert [m["status"] for m in r.json()["messages"]] == ["answered", "answered"]

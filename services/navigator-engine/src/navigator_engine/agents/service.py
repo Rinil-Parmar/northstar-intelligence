@@ -43,7 +43,6 @@ class AgentService:
         state = {
             "question": req.inputs.get("question", ""),
             "roles": req.roles,
-            "agent_id": req.agent_id,
             "inputs": dict(req.inputs),
         }
         result = self._graphs[key].invoke(state, config={"configurable": {"thread_id": thread_id}})

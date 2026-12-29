@@ -21,7 +21,6 @@ class AgentInfo(BaseModel):
 
 class AgentRunRequest(BaseModel):
     roles: list[str] = Field(default_factory=list)
-    agent_id: str = "knowledge-agent"
     inputs: dict[str, str] = Field(default_factory=dict)
 
 
@@ -59,6 +58,7 @@ class NotebookMessageOut(BaseModel):
     model_id: str | None = None
     grounded: bool = False
     citations: list[Citation] = Field(default_factory=list)
+    status: str = "answered"  # answered | blocked | halted | failed
     created_at: str | None = None
 
 
@@ -86,7 +86,6 @@ class RenameNotebookRequest(BaseModel):
 class NotebookAskRequest(BaseModel):
     question: str
     roles: list[str] = Field(default_factory=list)
-    agent_id: str = "navigator-default"
 
 
 class NotebookAskResponse(BaseModel):

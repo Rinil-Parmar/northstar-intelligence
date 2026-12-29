@@ -26,7 +26,6 @@ from .registry import AgentConfig
 class AgentState(TypedDict, total=False):
     question: str
     roles: list[str]
-    agent_id: str
     inputs: dict[str, Any]
     assessment: str
     answer: str
@@ -56,7 +55,7 @@ def build_graph(
         inputs = state.get("inputs", {})
         question = f"{state.get('question') or cfg.description} {cfg.facts(inputs)}".strip()
         roles = state.get("roles") or list(cfg.roles)
-        req = AskRequest(question=question, roles=roles, agent_id=state.get("agent_id", "knowledge-agent"))
+        req = AskRequest(question=question, roles=roles, agent_id=cfg.key)
         resp = run_ask(req, retrieval, inference, task_type=cfg.assessment_task)
         if not resp.grounded:
             # No entitled sources: refuse without ever reaching a model, same as the closed loop.

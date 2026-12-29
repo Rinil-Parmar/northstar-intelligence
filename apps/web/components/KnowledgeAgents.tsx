@@ -183,7 +183,7 @@ export function KnowledgeAgents() {
       const r = await fetch(`/api/agents/${selected}/run`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agent_id: "navigator-ui", inputs }),
+        body: JSON.stringify({ inputs }),
       });
       const data = await r.json();
       if (!r.ok) {

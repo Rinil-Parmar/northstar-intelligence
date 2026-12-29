@@ -21,6 +21,7 @@ export interface NotebookMessage {
   model_id: string | null;
   grounded: boolean;
   citations: Citation[];
+  status: "answered" | "blocked" | "halted" | "failed";
   created_at: string | null;
 }
 
@@ -185,6 +186,8 @@ export interface KillSwitchState {
   agent_id: string;
   tripped: boolean;
   reason: string | null;
+  changed_by: string | null;
+  changed_at: string | null;
 }
 
 // Harbour catalog (T-015 Slice C). Read straight back from the trusted-data tables.

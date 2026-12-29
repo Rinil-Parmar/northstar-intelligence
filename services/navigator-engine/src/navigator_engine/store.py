@@ -35,6 +35,7 @@ def _message(m: NotebookMessage) -> dict[str, Any]:
         "model_id": m.model_id,
         "grounded": m.grounded,
         "citations": m.citations or [],
+        "status": m.status,
         "created_at": m.created_at.isoformat() if m.created_at else None,
     }
 
@@ -131,6 +132,7 @@ def add_message(
     model_id: str | None = None,
     grounded: bool = False,
     citations: list[dict[str, Any]] | None = None,
+    status: str = "answered",
 ) -> dict[str, Any]:
     with sf() as s:
         next_seq = (
@@ -150,6 +152,7 @@ def add_message(
             model_id=model_id,
             grounded=grounded,
             citations=citations or [],
+            status=status,
         )
         s.add(m)
         # Bump the notebook so it sorts to the top of the list.

@@ -26,7 +26,7 @@ def session_factory(settings: Settings):
     factory = make_session_factory(engine)
     yield factory
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE lh_audit_log, model_registry, guardrail_rule"))
+        conn.execute(text("TRUNCATE lh_audit_log, model_registry, guardrail_rule, kill_switch"))
     engine.dispose()
 
 

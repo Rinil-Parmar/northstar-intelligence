@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { PAGE_SIZE, Pager } from "@/components/Pager";
 import { useToast } from "@/components/Toast";
+import { AGENTS, agentName } from "@/lib/agents";
 import type {
   AgentRegistryEntry,
   AgentRegistryResponse,
@@ -28,6 +29,7 @@ const DECISIONS: { key: string; label: string; meaning: string; badge: string; d
   { key: "block", label: "Blocked", meaning: "Refused before the model ran, e.g. a prompt-injection attempt.", badge: "bg-red-50 text-red-700", dot: "bg-red-500" },
   { key: "quarantine", label: "Quarantined", meaning: "Flagged and held back for a human to review.", badge: "bg-amber-50 text-amber-700", dot: "bg-amber-500" },
   { key: "halt", label: "Halted", meaning: "Stopped by the agent kill switch.", badge: "bg-red-50 text-red-700", dot: "bg-red-500" },
+  { key: "policy-change", label: "Changed", meaning: "A person changed a control.", badge: "bg-blue-50 text-blue-700", dot: "bg-blue-500" },
 ];
 const DECISION_BY_KEY = Object.fromEntries(DECISIONS.map((d) => [d.key, d]));
 
@@ -41,10 +43,6 @@ const STAGE_LABEL: Record<string, string> = {
   input: "Before the model",
   output: "After the model",
 };
-
-// Agents that actually route through Lighthouse today. The picker also learns any agent id seen in
-// the live audit trail, and "Other" lets an operator target one by hand.
-const KNOWN_AGENTS = ["navigator-default", "navigator-ui"];
 
 // Fallback only: the registry is normally live/seeded.
 const DEMO_MODELS: ModelInfo[] = [
@@ -132,11 +130,12 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   const [guardrails, setGuardrails] = useState<GuardrailInfo[] | null>(null);
   const [inventory, setInventory] = useState<AgentRegistryResponse | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [agentId, setAgentId] = useState("navigator-default");
-  const [customAgent, setCustomAgent] = useState(false);
-  const [ks, setKs] = useState<KillSwitchState | null>(null);
+  const [agentId, setAgentId] = useState("policy-expense");
+  const [ksLoaded, setKs] = useState<KillSwitchState | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"trip" | "reset" | null>(null);
+  const [switchReason, setSwitchReason] = useState("");
+  const [auditTick, setAuditTick] = useState(0); // bumped after a change, to reload the log
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [auditFilter, setAuditFilter] = useState<"all" | "stopped">("all");
   const [showStopHelp, setShowStopHelp] = useState(false);
@@ -258,7 +257,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
     return () => {
       alive = false;
     };
-  }, [auditPage, auditFilter]);
+  }, [auditPage, auditFilter, auditTick]);
 
   useEffect(() => {
     loadKs(agentId);
@@ -267,22 +266,25 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
   async function act(action: "trip" | "reset") {
     setBusy(true);
     setSwitchError(null);
-    setConfirming(false);
+    setConfirming(null);
     try {
       const r = await fetch("/api/killswitch", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agent_id: agentId, action, reason: "operator action from console" }),
+        body: JSON.stringify({ agent_id: agentId, action, reason: switchReason.trim() }),
       });
       if (!r.ok) {
-        setSwitchError(`Request failed (${r.status})`);
-        toast("error", `Kill switch ${action} failed (${r.status}).`);
+        const problem = r.status === 403 ? "Only Compliance can use this switch." : "The change was not saved.";
+        setSwitchError(problem);
+        toast("error", problem);
       } else if (action === "trip") {
-        toast("info", `Kill switch tripped. ${agentId} is halted.`);
+        toast("info", `${agentName(agentId)} is stopped.`);
       } else {
-        toast("success", `Kill switch reset. ${agentId} is active.`);
+        toast("success", `${agentName(agentId)} is running again.`);
       }
       await loadKs(agentId);
+      setAuditTick((t) => t + 1);
+      setInventory(await getJson<AgentRegistryResponse>("/api/agent-registry"));
     } catch {
       setSwitchError("Could not reach the Lighthouse service.");
       toast("error", "Could not reach the Lighthouse service.");
@@ -293,16 +295,12 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
 
   const registry = models && models.length > 0 ? models : DEMO_MODELS;
   const registryLive = Boolean(models && models.length > 0);
+  // Ignore a state that belongs to the agent picked before this one.
+  const ks = ksLoaded?.agent_id === agentId ? ksLoaded : null;
   const tripped = ks?.tripped ?? null;
 
-  // The picker reads from the agent inventory (registered agents first, then any unregistered ids the
-  // audit log has seen), falling back to the known defaults before the inventory loads.
-  const agentOptions = useMemo(() => {
-    const registered = inventory?.agents.map((a) => a.agent_id) ?? [];
-    const unregistered = inventory?.unregistered.map((a) => a.agent_id) ?? [];
-    const base = registered.length > 0 ? [...registered, ...unregistered] : KNOWN_AGENTS;
-    return Array.from(new Set([...base, ...(audit?.map((a) => a.agent_id) ?? [])])).filter(Boolean);
-  }, [inventory, audit]);
+  // Only real agents can be picked. The fixed list keeps the switch usable if the inventory is down.
+  const agentOptions = inventory && inventory.agents.length > 0 ? inventory.agents : AGENTS;
 
   // Honest health: derive it from which control-plane signals actually answered, not a hardcoded label.
   const health = useMemo(() => {
@@ -360,7 +358,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             </button>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {DECISIONS.map((d) => (
+            {DECISIONS.filter((d) => d.key !== "policy-change").map((d) => (
               <div key={d.key} className="flex items-center gap-1.5">
                 <span className={`h-2 w-2 flex-shrink-0 rounded-full ${d.dot}`} />
                 <span className="text-[12px] font-semibold text-slate-800">{d.label}</span>
@@ -377,8 +375,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             <div className="mb-3 flex items-center justify-between">
               <CardTitle
                 title="Emergency Stop"
-                sub="Agent Kill Switch, Redis-backed"
-                info="A circuit breaker for one AI agent. Once tripped, every new request from that agent is refused before any model runs, until an operator resets it. Use it if an agent misbehaves."
+                sub="Agent Kill Switch"
+                info="A circuit breaker for one AI agent. Once tripped, every new request from that agent is refused before any model runs, until Compliance restarts it. Use it if an agent misbehaves."
               />
               <div className="flex flex-shrink-0 items-center gap-2">
                 <button onClick={() => setShowStopHelp(true)} className="text-[11px] font-medium text-blue-600 hover:underline">
@@ -392,42 +390,29 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               Agent
             </label>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              {customAgent ? (
-                <input
-                  id="agent"
-                  value={agentId}
-                  onChange={(e) => setAgentId(e.target.value)}
-                  placeholder="agent id"
-                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                />
-              ) : (
-                <select
-                  id="agent"
-                  value={agentId}
-                  onChange={(e) => {
-                    if (e.target.value === "__other__") {
-                      setCustomAgent(true);
-                      setAgentId("");
-                    } else {
-                      setAgentId(e.target.value);
-                    }
-                  }}
-                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                >
-                  {agentOptions.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                  <option value="__other__">Other...</option>
-                </select>
-              )}
+              <select
+                id="agent"
+                value={agentId}
+                onChange={(e) => setAgentId(e.target.value)}
+                className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {agentOptions.map((a) => (
+                  <option key={a.agent_id} value={a.agent_id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className={`flex items-center justify-between rounded-md px-3 py-2.5 ${tripped ? "bg-red-50" : "bg-slate-50"}`}>
               <div className="min-w-0">
-                <div className="truncate font-mono text-[13px] font-medium text-slate-900">{agentId || "(none)"}</div>
-                <div className="text-[11px] text-slate-400">{tripped ? (ks?.reason ?? "halted") : "no halt in effect"}</div>
+                <div className="truncate text-[13px] font-medium text-slate-900">{agentName(agentId)}</div>
+                <div className="text-[11px] text-slate-500">{tripped === null ? "state unavailable" : tripped ? ks?.reason : "no stop in effect"}</div>
+                {ks?.changed_by && ks.changed_at && (
+                  <div className="text-[11px] text-slate-500">
+                    {tripped ? "Stopped" : "Restarted"} by {ks.changed_by}, {new Date(ks.changed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+                  </div>
+                )}
               </div>
               <div className="flex flex-shrink-0 items-center gap-1.5">
                 <span className={`h-1.5 w-1.5 rounded-full ${tripped === null ? "bg-slate-300" : tripped ? "bg-red-600" : "bg-emerald-600"}`} />
@@ -437,21 +422,30 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               </div>
             </div>
 
-            {/* Trip opens a confirm dialog (it is destructive). Reset re-enables, no confirm needed. */}
-            <div className="mt-3 flex gap-2">
+            {/* Both ask for a reason first: it goes on the audit log. */}
+            {!canManage && (
+              <p className="mt-3 text-[11px] text-slate-500">Only Compliance can stop or restart an agent. You can see its state here.</p>
+            )}
+            <div className={`mt-3 gap-2 ${canManage ? "flex" : "hidden"}`}>
               <button
-                onClick={() => setConfirming(true)}
-                disabled={busy || !agentId || tripped === true}
+                onClick={() => {
+                  setSwitchReason("");
+                  setConfirming("trip");
+                }}
+                disabled={busy || tripped === true}
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-40"
               >
-                Trip kill switch
+                Stop agent
               </button>
               <button
-                onClick={() => act("reset")}
-                disabled={busy || !agentId || tripped === false}
+                onClick={() => {
+                  setSwitchReason("");
+                  setConfirming("reset");
+                }}
+                disabled={busy || tripped === false}
                 className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
               >
-                Reset
+                Restart agent
               </button>
             </div>
             {switchError && <p className="mt-2 text-[11px] text-red-600">{switchError}</p>}
@@ -740,8 +734,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   {inventory.agents.map((a: AgentRegistryEntry) => (
                     <tr key={a.agent_id} className="align-top">
                       <td className="border-b border-slate-100 px-2 py-2.5">
-                        <div className="font-mono text-[12px] font-semibold text-slate-900">{a.agent_id}</div>
-                        <div className="text-[11px] text-slate-500">{a.name}</div>
+                        <div className="text-[13px] font-semibold text-slate-900">{a.name}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{a.agent_id}</div>
                       </td>
                       <td className="border-b border-slate-100 px-2 py-2.5 text-slate-600">{a.owner}</td>
                       <td className="max-w-[260px] border-b border-slate-100 px-2 py-2.5 text-[11px] leading-relaxed text-slate-500">
@@ -757,7 +751,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                             ))}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400">none</span>
+                          <span className="text-[11px] text-slate-500">Same as the user</span>
                         )}
                       </td>
                       <td className="border-b border-slate-100 px-2 py-2.5">
@@ -858,13 +852,16 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                             {a.trace_id}
                           </button>
                         </td>
-                        <td className="border-b border-slate-100 px-2 py-2 text-slate-600">{a.agent_id}</td>
+                        <td className="border-b border-slate-100 px-2 py-2 text-slate-600">{agentName(a.agent_id)}</td>
                         <td className="border-b border-slate-100 px-2 py-2 font-mono text-[11px] text-slate-400">{a.model_id ?? "-"}</td>
                         <td className="border-b border-slate-100 px-2 py-2">
                           <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium ${d?.badge ?? "bg-slate-100 text-slate-600"}`}>
                             <span className={`h-1.5 w-1.5 rounded-full ${d?.dot ?? "bg-slate-400"}`} />
                             {d?.label ?? a.policy_decision}
                           </span>
+                          {a.policy_decision === "policy-change" && a.detail && (
+                            <div className="mt-1 max-w-[320px] text-[11px] text-slate-500">{a.detail}</div>
+                          )}
                         </td>
                         <td className="border-b border-slate-100 px-2 py-2 text-right text-[11px] text-slate-400 tabular-nums">{fmtTime(a.created_at)}</td>
                       </tr>
@@ -888,38 +885,46 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
 
       {confirming && (
         <Modal
-          title={`Halt ${agentId}?`}
-          subtitle="Agent kill switch"
-          tone="danger"
-          onClose={() => setConfirming(false)}
+          title={`${confirming === "trip" ? "Stop" : "Restart"} ${agentName(agentId)}?`}
+          subtitle="Recorded on the audit log with your name"
+          tone={confirming === "trip" ? "danger" : undefined}
+          onClose={() => setConfirming(null)}
           footer={
             <>
               <button
-                onClick={() => setConfirming(false)}
-                disabled={busy}
-                className="rounded border border-slate-200 bg-white px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100"
+                onClick={() => setConfirming(null)}
+                className="rounded px-4 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
-                onClick={() => act("trip")}
-                disabled={busy}
-                className="rounded bg-red-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                onClick={() => act(confirming)}
+                disabled={busy || !switchReason.trim()}
+                className={`rounded px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-40 ${
+                  confirming === "trip" ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-800"
+                }`}
               >
-                Confirm halt
+                {confirming === "trip" ? "Stop agent" : "Restart agent"}
               </button>
             </>
           }
         >
-          <p>
-            Tripping the kill switch sets a flag in Redis for <span className="font-mono">{agentId}</span>. From then on,
-            every new request that agent sends is refused with a 503 before any model runs, and a &quot;Halted&quot; row
-            is written to the activity log.
+          <p className="mb-3">
+            {confirming === "trip"
+              ? "Every new request from this agent is refused before any AI model runs, until Compliance restarts it. An answer already being written is not interrupted."
+              : "This agent will be able to send requests to the AI again straight away."}
           </p>
-          <p className="mt-2 text-slate-500">
-            It does not interrupt a completion already in progress, and it does not kill a process. The agent stays halted
-            until someone clicks Reset.
-          </p>
+          <label htmlFor="switch-reason" className="mb-1 block text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">
+            Reason (required)
+          </label>
+          <textarea
+            id="switch-reason"
+            value={switchReason}
+            onChange={(e) => setSwitchReason(e.target.value)}
+            rows={3}
+            placeholder={confirming === "trip" ? "e.g. giving wrong answers about fees" : "e.g. cause found and fixed"}
+            className="w-full resize-y rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          />
         </Modal>
       )}
 
@@ -936,21 +941,21 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         >
           <ul className="flex flex-col gap-2.5">
             <li>
-              <span className="font-semibold text-slate-900">What an agent is.</span> Not a background process. It is an
-              identity (an agent id such as <span className="font-mono">navigator-ui</span>) that a Navigator feature uses
-              when it asks Lighthouse for inference. An agent only runs for the few seconds a request takes, so nothing
-              loops in the background.
+              <span className="font-semibold text-slate-900">What an agent is.</span> An AI worker with one job, such as
+              Policy &amp; Expense or Credit Risk. It reads the documents you are allowed to see and writes a
+              recommendation; risky cases wait for a person. The Notebook assistant only answers questions. Each one
+              has its own switch, so stopping one leaves the others running.
             </li>
             <li>
-              <span className="font-semibold text-slate-900">What tripping does.</span> It sets a flag in Redis for that
-              agent id. On the next request, Lighthouse checks the flag first and refuses with a 503 before any model
-              runs, writing a &quot;Halted&quot; row. It is a circuit breaker, not a process kill, and it does not
+              <span className="font-semibold text-slate-900">What stopping does.</span> It saves a stop for that
+              agent, which holds even if the servers restart. On the next request, Lighthouse checks it first and
+              refuses before any model runs, writing a &quot;Halted&quot; row. It is a circuit breaker, not a process kill, and it does not
               interrupt a call already in flight.
             </li>
             <li>
-              <span className="font-semibold text-slate-900">How to verify it.</span> Trip an agent here, then have that
+              <span className="font-semibold text-slate-900">How to verify it.</span> Stop an agent here, then have that
               agent send a request (run a Knowledge Agent in Navigator, for example). You get a refusal and a new
-              &quot;Halted&quot; row in the activity log below. Click Reset and the same request is allowed again.
+              &quot;Halted&quot; row in the activity log below. Restart it and the same request is allowed again.
             </li>
           </ul>
         </Modal>
