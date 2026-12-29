@@ -111,10 +111,16 @@ def test_killswitch_state_reflects_trip_and_reset(session_factory, redis_client,
     client = _client(session_factory, redis_client, settings)
     assert client.get("/v1/killswitch/nav-9").json()["tripped"] is False
 
-    client.post("/v1/killswitch/nav-9", json={"action": "trip", "reason": "runaway"})
+    client.post(
+        "/v1/killswitch/nav-9",
+        json={"action": "trip", "actor": "ops", "reason": "runaway"},
+    )
     state = client.get("/v1/killswitch/nav-9").json()
     assert state["tripped"] is True
     assert state["reason"] == "runaway"
 
-    client.post("/v1/killswitch/nav-9", json={"action": "reset"})
+    client.post(
+        "/v1/killswitch/nav-9",
+        json={"action": "reset", "actor": "ops", "reason": "done"},
+    )
     assert client.get("/v1/killswitch/nav-9").json()["tripped"] is False

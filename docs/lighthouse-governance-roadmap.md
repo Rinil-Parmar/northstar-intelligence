@@ -35,7 +35,8 @@ controls are themselves tested and change-controlled. I am designing to that, no
   output guardrails, immutable-by-convention audit.
 - Guardrails are deterministic regex: prompt-injection patterns, data-poisoning markers, and a PII
   output filter (SIN and credit card only). Fast and explainable, but shallow.
-- The kill switch is a real Redis circuit breaker, per agent id, manual trip and reset.
+- The kill switch is a real circuit breaker, per agent id. Compliance trips and resets it with a reason,
+  Postgres keeps the record and Redis a fast copy, and every change is audited.
 - Token accounting is now real (T-026): tokens, cost, budget and remaining on the audit log and the
   console. Budgets are shown, not yet enforced.
 - The E-23 registry holds models with an owner and risk tier. There is no equivalent for agents.

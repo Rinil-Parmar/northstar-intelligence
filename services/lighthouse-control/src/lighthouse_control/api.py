@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from .agent_inventory import list_registered, seed_agents
@@ -34,8 +37,9 @@ class InferenceRequest(BaseModel):
 
 
 class KillSwitchRequest(BaseModel):
-    action: str  # trip | reset
-    reason: str = "tripped"
+    action: Literal["trip", "reset"]
+    actor: str = ""  # who is making the change; required so the audit log is never anonymous
+    reason: str = ""
 
 
 class GuardrailTestRequest(BaseModel):
@@ -72,7 +76,7 @@ def create_app(
     if litellm is None:
         litellm = LiteLLMClient(settings.litellm_base_url, settings.litellm_api_key)
 
-    killswitch = KillSwitch(redis_client)
+    killswitch = KillSwitch(redis_client, session_factory)
     seed_defaults(session_factory)
     seed_agents(session_factory)
     seed_guardrails(session_factory)
@@ -89,13 +93,17 @@ def create_app(
         trace_id = current_trace_id() or str(uuid.uuid4())
 
         if killswitch.is_tripped(req.agent_id):
-            record_audit(
-                session_factory,
-                trace_id=trace_id,
-                agent_id=req.agent_id,
-                policy_decision="halt",
-                detail=killswitch.reason(req.agent_id),
-            )
+            try:
+                record_audit(
+                    session_factory,
+                    trace_id=trace_id,
+                    agent_id=req.agent_id,
+                    policy_decision="halt",
+                    detail=killswitch.state(req.agent_id)["reason"],
+                )
+            except SQLAlchemyError:
+                # The database is what failed: refuse the request anyway and leave it in the log stream.
+                logger.exception("halted %s but could not write the audit row", req.agent_id)
             raise HTTPException(
                 status_code=503,
                 detail={"trace_id": trace_id, "reason": "agent kill switch is tripped"},
@@ -162,13 +170,19 @@ def create_app(
 
     @app.post("/v1/killswitch/{agent_id}")
     def killswitch_ctl(agent_id: str, req: KillSwitchRequest) -> dict:
-        if req.action == "trip":
-            killswitch.trip(agent_id, req.reason)
-        elif req.action == "reset":
-            killswitch.reset(agent_id)
-        else:
-            raise HTTPException(status_code=400, detail="action must be 'trip' or 'reset'")
-        return {"agent_id": agent_id, "tripped": killswitch.is_tripped(agent_id)}
+        # The web BFF gates this to the Compliance role; here I require a name and a reason.
+        actor, reason = req.actor.strip(), req.reason.strip()
+        if not actor or not reason:
+            raise HTTPException(status_code=400, detail="an actor and a reason are required")
+        change = killswitch.trip if req.action == "trip" else killswitch.reset
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        try:
+            change(agent_id, actor=actor, reason=reason, trace_id=trace_id)
+        except (SQLAlchemyError, RedisError) as e:
+            logger.exception("kill switch %s failed for %s", req.action, agent_id)
+            raise HTTPException(status_code=503, detail="the change could not be saved") from e
+        logger.info("kill switch %s: agent=%s by %s", req.action, agent_id, actor)
+        return killswitch.state(agent_id)
 
     @app.get("/v1/registry")
     def registry() -> dict:
@@ -255,10 +269,6 @@ def create_app(
 
     @app.get("/v1/killswitch/{agent_id}")
     def killswitch_state(agent_id: str) -> dict:
-        return {
-            "agent_id": agent_id,
-            "tripped": killswitch.is_tripped(agent_id),
-            "reason": killswitch.reason(agent_id),
-        }
+        return killswitch.state(agent_id)
 
     return app

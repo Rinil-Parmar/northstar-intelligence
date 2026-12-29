@@ -115,7 +115,8 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    risk) pauses with the agent's assessment and an Approve / Reject / Override card; resolving it returns
    the final cited result and the trace. The same flow is on the API: `GET /v1/agents`,
    `POST /v1/agents/{key}/run`, `POST /v1/agents/{key}/resume`.
-4. **Pull the kill switch.** In **Lighthouse**, trip the switch for an agent id and watch inference halt.
+4. **Pull the kill switch.** In **Lighthouse**, sign in as Compliance, stop an agent with a reason and watch
+   inference halt. Restart Redis or Lighthouse and it stays stopped until Compliance restarts it.
 
 ## 6. Run the tests
 

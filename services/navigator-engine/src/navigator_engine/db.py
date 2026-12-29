@@ -20,6 +20,7 @@ from sqlalchemy import (
     Text,
     create_engine,
     func,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -63,6 +64,8 @@ class NotebookMessage(Base):
     model_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     grounded: Mapped[bool] = mapped_column(Boolean, default=False)
     citations: Mapped[list] = mapped_column(JSON, default=list)
+    # answered | blocked (a guardrail) | halted (the kill switch) | failed (a service did not respond)
+    status: Mapped[str] = mapped_column(String(16), default="answered", server_default="answered")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -110,3 +113,11 @@ def make_session_factory(engine: Engine) -> sessionmaker:
 
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
+    # create_all does not add columns to an existing table, so add this one by hand until Alembic (T-019).
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "ALTER TABLE nav_notebook_message ADD COLUMN IF NOT EXISTS "
+                "status VARCHAR(16) NOT NULL DEFAULT 'answered'"
+            )
+        )

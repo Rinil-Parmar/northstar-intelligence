@@ -59,6 +59,7 @@ class NotebookMessageOut(BaseModel):
     model_id: str | None = None
     grounded: bool = False
     citations: list[Citation] = Field(default_factory=list)
+    status: str = "answered"  # answered | blocked | halted | failed
     created_at: str | None = None
 
 

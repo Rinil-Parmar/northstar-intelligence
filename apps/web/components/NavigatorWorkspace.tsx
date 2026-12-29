@@ -31,6 +31,13 @@ async function getJson<T>(url: string): Promise<T | null> {
   }
 }
 
+// Why a saved question has no answer.
+const UNANSWERED: Record<string, string> = {
+  blocked: "Blocked by a safety rule",
+  halted: "Assistant stopped",
+  failed: "Not answered",
+};
+
 type Pending = { question: string; error: string | null };
 
 export function NavigatorWorkspace() {
@@ -114,7 +121,7 @@ export function NavigatorWorkspace() {
         body: JSON.stringify({ question }),
       });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) {
+      if (!r.ok && !data?.detail?.saved) {
         const reasons = data?.detail?.reasons as string[] | undefined;
         setPending({ question, error: reasons?.join("; ") || `Request failed (${r.status})` });
       } else {
@@ -170,6 +177,7 @@ export function NavigatorWorkspace() {
     () => [...messages].reverse().find((m) => m.role === "assistant") ?? null,
     [messages],
   );
+  const answered = lastAnswer && !UNANSWERED[lastAnswer.status] ? lastAnswer : null;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -299,7 +307,9 @@ export function NavigatorWorkspace() {
                     <div className="flex min-w-0 flex-col gap-3">
                       <div className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm leading-relaxed text-slate-800">
                         <div className="mb-2 flex items-center gap-2">
-                          {m.grounded ? (
+                          {UNANSWERED[m.status] ? (
+                            <span className="rounded bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">{UNANSWERED[m.status]}</span>
+                          ) : m.grounded ? (
                             <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">Grounded</span>
                           ) : (
                             <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600">Not grounded in sources</span>
@@ -420,10 +430,10 @@ export function NavigatorWorkspace() {
           <div className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">Grounding</div>
           <div className="flex items-center gap-2">
             <div className="h-1 flex-1 overflow-hidden rounded bg-slate-200">
-              <div className={`h-full rounded ${lastAnswer ? (lastAnswer.grounded ? "w-full bg-emerald-600" : "w-1/4 bg-amber-600") : "w-0"}`} />
+              <div className={`h-full rounded ${answered ? (answered.grounded ? "w-full bg-emerald-600" : "w-1/4 bg-amber-600") : "w-0"}`} />
             </div>
-            <span className={`text-xs font-semibold ${lastAnswer ? (lastAnswer.grounded ? "text-emerald-600" : "text-amber-600") : "text-slate-400"}`}>
-              {lastAnswer ? (lastAnswer.grounded ? "Grounded" : "Ungrounded") : "-"}
+            <span className={`text-xs font-semibold ${answered ? (answered.grounded ? "text-emerald-600" : "text-amber-600") : "text-slate-400"}`}>
+              {answered ? (answered.grounded ? "Grounded" : "Ungrounded") : "-"}
             </span>
           </div>
         </div>
@@ -437,7 +447,7 @@ export function NavigatorWorkspace() {
         <div className="border-b border-slate-100 px-4 py-3.5">
           <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">Controls</div>
           <p className="text-[11px] leading-relaxed text-slate-400">
-            Every answer passed Lighthouse guardrails and your Harbour RBAC entitlements before it was saved. Open the trace to see each step.
+            Every question goes through the Lighthouse guardrails and your Harbour entitlements. One that is refused is kept here with the reason.
           </p>
         </div>
 

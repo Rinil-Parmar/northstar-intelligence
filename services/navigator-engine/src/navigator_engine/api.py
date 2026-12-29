@@ -7,7 +7,9 @@ Build with create_app(). Run as a server with:
 from __future__ import annotations
 
 import logging
+import uuid
 
+import httpx
 from fastapi import FastAPI, Header, HTTPException
 from northstar_contracts import AskRequest, AskResponse
 from sqlalchemy.orm import sessionmaker
@@ -32,9 +34,18 @@ from .models import (
     RenameNotebookRequest,
 )
 from .pipeline import run_ask
-from .telemetry import setup_telemetry
+from .telemetry import current_trace_id, setup_telemetry
 
 logger = logging.getLogger("navigator.api")
+
+
+def _unanswered(e: LighthouseError | httpx.HTTPError) -> tuple[int, str, str]:
+    """Why a question got no answer, as (HTTP status, message status, what the user reads)."""
+    if isinstance(e, LighthouseError) and e.reasons:
+        if e.status_code == 503:
+            return 503, "halted", "This assistant is stopped, so your question was not sent to the AI."
+        return e.status_code, "blocked", "; ".join(e.reasons)
+    return 502, "failed", "Your question was not answered because a service did not respond. Try again."
 
 
 def create_app(
@@ -172,19 +183,35 @@ def create_app(
         nb = store.get_notebook(session_factory, x_ns_user, nb_id)
         if nb is None:
             raise HTTPException(status_code=404, detail={"reasons": ["notebook not found"]})
+        # Save the question first, so it is kept whatever happens to the answer.
+        user_msg = store.add_message(session_factory, nb_id, role="user", content=req.question)
+        # Self-title a fresh notebook from its first question.
+        if nb["message_count"] == 0 and nb["title"] == "Untitled notebook":
+            store.rename_notebook(
+                session_factory, x_ns_user, nb_id, req.question.strip()[:60] or "Untitled notebook"
+            )
         try:
             answer = run_ask(
                 AskRequest(question=req.question, roles=req.roles, agent_id=req.agent_id),
                 retrieval,
                 inference,
             )
-        except LighthouseError as e:
+        except (LighthouseError, httpx.HTTPError) as e:
+            code, status, message = _unanswered(e)
+            trace_id = getattr(e, "trace_id", None) or current_trace_id() or str(uuid.uuid4())
+            store.add_message(
+                session_factory,
+                nb_id,
+                role="assistant",
+                content=message,
+                trace_id=trace_id,
+                status=status,
+            )
+            logger.warning("notebook ask not answered: nb=%s status=%s error=%r", nb_id, status, e)
             raise HTTPException(
-                status_code=e.status_code, detail={"trace_id": e.trace_id, "reasons": e.reasons}
+                status_code=code,
+                detail={"trace_id": trace_id, "reasons": [message], "saved": True},
             ) from e
-        user_msg = store.add_message(
-            session_factory, nb_id, role="user", content=req.question
-        )
         assistant_msg = store.add_message(
             session_factory,
             nb_id,
@@ -195,11 +222,6 @@ def create_app(
             grounded=answer.grounded,
             citations=[c.model_dump() for c in answer.citations],
         )
-        # Self-title a fresh notebook from its first question.
-        if nb["message_count"] == 0 and nb["title"] == "Untitled notebook":
-            store.rename_notebook(
-                session_factory, x_ns_user, nb_id, req.question.strip()[:60] or "Untitled notebook"
-            )
         logger.info("notebook ask: nb=%s grounded=%s model=%s", nb_id, answer.grounded, answer.model_id)
         return {"messages": [user_msg, assistant_msg]}
 

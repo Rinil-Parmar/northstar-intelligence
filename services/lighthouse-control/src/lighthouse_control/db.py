@@ -58,6 +58,19 @@ class AgentRegistry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class KillSwitchState(Base):
+    """The lasting record of which agents are stopped, by whom and why. Redis only holds a fast copy, so
+    losing it never brings a stopped agent back."""
+
+    __tablename__ = "kill_switch"
+
+    agent_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    tripped: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str] = mapped_column(Text)
+    changed_by: Mapped[str] = mapped_column(String(120))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class GuardrailRule(Base):
     """A CISO guardrail as data, not code. Seeded from the code defaults, then owned by Compliance: each
     rule can be enabled or disabled without a deploy, and every change bumps the version and records who

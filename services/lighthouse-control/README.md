@@ -6,7 +6,9 @@ the LiteLLM proxy, so no pillar ever calls a provider SDK directly. Built with F
 (Postgres), and redis. Managed with uv.
 
 ## What T-004 ships
-- Redis agent kill switch: trip, reset, and a sub-millisecond check before any inference.
+- Agent kill switch: checked before any inference. Postgres holds the record and Redis a fast copy, so
+  a stop survives a Redis restart. Unreadable state counts as stopped. Every change needs a name and a
+  reason and is written to the audit log.
 - Rule-based CISO guardrails: prompt-injection block, data-poisoning quarantine, PII counting.
 - Token Economics router: cheap model for extraction, frontier model for analysis, with a cost estimate.
 - OSFI E-23 model registry (owner, risk tier, purpose) and an append-only audit log.

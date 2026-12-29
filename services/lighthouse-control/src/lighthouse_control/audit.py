@@ -36,12 +36,16 @@ def record_audit(
         s.commit()
 
 
+# A person changing a control. It belongs on the log, but it is not a request and was not stopped.
+_CHANGE = "policy-change"
+
+
 def _narrow(stmt: Select, trace_id: str | None, stopped: bool) -> Select:
     """Shared by the page and its count, so the two can never disagree about what matches."""
     if trace_id:
         stmt = stmt.where(LhAuditLog.trace_id == trace_id)
     if stopped:
-        stmt = stmt.where(LhAuditLog.policy_decision != "allow")
+        stmt = stmt.where(LhAuditLog.policy_decision.not_in(["allow", _CHANGE]))
     return stmt
 
 
@@ -95,7 +99,9 @@ def agent_ids_seen(session_factory: sessionmaker) -> list[str]:
 def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
     """Aggregates the audit log: totals, decision mix, and per-model routing share."""
     with session_factory() as s:
-        total = s.scalar(select(func.count()).select_from(LhAuditLog)) or 0
+        total = (
+            s.scalar(select(func.count(LhAuditLog.id)).where(LhAuditLog.policy_decision != _CHANGE)) or 0
+        )
         by_decision = dict(
             s.execute(
                 select(LhAuditLog.policy_decision, func.count()).group_by(LhAuditLog.policy_decision)

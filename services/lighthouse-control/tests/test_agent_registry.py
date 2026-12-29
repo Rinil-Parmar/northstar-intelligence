@@ -51,7 +51,10 @@ def test_unregistered_agent_id_is_flagged(session_factory, redis_client, setting
 
 def test_inventory_reflects_live_kill_switch_state(session_factory, redis_client, settings):
     client = _client(session_factory, redis_client, settings)
-    client.post("/v1/killswitch/navigator-ui", json={"action": "trip", "reason": "drill"})
+    client.post(
+        "/v1/killswitch/navigator-ui",
+        json={"action": "trip", "actor": "ops", "reason": "drill"},
+    )
 
     agents = {a["agent_id"]: a for a in client.get("/v1/agents").json()["agents"]}
     assert agents["navigator-ui"]["tripped"] is True
