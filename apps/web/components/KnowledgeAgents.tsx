@@ -17,7 +17,7 @@ type Field = {
 // Per-agent input forms. Unknown agents fall back to a single question field.
 const FORMS: Record<string, Field[]> = {
   "policy-expense": [
-    { label: "Question", name: "question", type: "text", placeholder: "Can I expense a client dinner?" },
+    { label: "Question", name: "question", type: "text", placeholder: "Can I expense a client dinner for 4 people?" },
     { label: "Amount (CAD)", name: "amount", type: "number", placeholder: "1500" },
   ],
   "credit-risk": [
@@ -424,14 +424,20 @@ export function KnowledgeAgents() {
                 </svg>
                 <span className="text-sm font-semibold text-amber-800">Human review required</span>
               </div>
+              {typeof result.review?.reason === "string" && (
+                <p className="mt-2 text-[13px] text-amber-800">
+                  <span className="font-semibold">Why it stopped:</span> {result.review.reason}
+                </p>
+              )}
               <p className="mt-2 text-[13px] text-amber-800">
-                {(result.review?.prompt as string) ?? "Approve, reject, or override before this is acted on."}
+                {(result.review?.prompt as string) ?? "Do you accept this recommendation?"} Your decision applies to
+                this request only and is saved with your name.
               </p>
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-5">
               <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">
-                Agent assessment
+                AI recommendation
               </div>
               <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-800">{result.assessment}</p>
               <div className="mt-3">
@@ -474,6 +480,11 @@ export function KnowledgeAgents() {
                   Override
                 </button>
               </div>
+              <ul className="mt-3 flex flex-col gap-0.5 text-[11px] text-slate-500">
+                <li>Approve: you agree with the AI, even when its answer is no.</li>
+                <li>Reject: you do not accept its answer.</li>
+                <li>Override: you allow the request on your own judgement, whatever the AI says.</li>
+              </ul>
             </div>
             <TraceChip traceId={result.trace_id} />
           </div>

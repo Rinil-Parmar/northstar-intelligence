@@ -29,9 +29,11 @@ class FakeInference:
     def __init__(self, content: str = "Assessment: the expense is within policy. [1]") -> None:
         self.content = content
         self.calls = 0
+        self.last_prompt = ""
 
     def infer(self, req) -> InferenceResponse:
         self.calls += 1
+        self.last_prompt = req.prompt
         return InferenceResponse(
             trace_id="trace-xyz", model_id="gpt-4o", content=self.content, decision="allow", cost_estimate=0.0
         )
@@ -90,6 +92,36 @@ def test_over_limit_expense_pauses_for_human_then_approves():
     assert done.status == "completed"
     assert done.decision and done.decision.action == "approve"
     assert "Reviewer note" in (done.answer or "")
+
+
+def test_review_says_why_a_person_is_needed():
+    svc = _service(_POLICY_HIT, FakeInference())
+    paused = svc.start("policy-expense", AgentRunRequest(roles=["Compliance"], inputs={"amount": "5000"}))
+    assert paused.review["reason"] == "The amount is $5,000, over the $1,000 limit."
+
+    paused = svc.start("credit-risk", AgentRunRequest(roles=["Risk"], inputs={"risk_tier": "high"}))
+    assert paused.review["reason"] == "The risk tier is high."
+
+
+@pytest.mark.parametrize("amount", ["five thousand", "nan", "$5k"])
+def test_an_unreadable_amount_goes_to_a_person(amount):
+    svc = _service(_POLICY_HIT, FakeInference())
+    resp = svc.start("policy-expense", AgentRunRequest(roles=["Compliance"], inputs={"amount": amount}))
+    assert resp.status == "awaiting_human"
+
+
+def test_a_formatted_amount_is_read():
+    svc = _service(_POLICY_HIT, FakeInference())
+    resp = svc.start("policy-expense", AgentRunRequest(roles=["Compliance"], inputs={"amount": "$5,000"}))
+    assert resp.review["reason"] == "The amount is $5,000, over the $1,000 limit."
+
+
+def test_the_model_sees_the_form_inputs():
+    inf = FakeInference()
+    svc = _service(_POLICY_HIT, inf)
+    question = "Can I expense a client dinner?"
+    svc.start("policy-expense", AgentRunRequest(roles=["Compliance"], inputs={"question": question, "amount": "40"}))
+    assert f"{question} The amount is 40 CAD." in inf.last_prompt
 
 
 def test_over_limit_expense_can_be_rejected():

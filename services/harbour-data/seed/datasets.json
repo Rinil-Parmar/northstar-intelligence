@@ -34,5 +34,11 @@
     "source": "market-data",
     "entitlements": ["Risk", "Wealth"],
     "content": "FX desk commentary for the Canadian dollar. The pair traded in a narrow band ahead of the central bank decision, with implied volatility falling to the low end of the quarterly range. Corporate hedging flow was two-way, with exporters selling US dollars into strength and importers buying on dips. The desk expects range-bound trading until the employment print, with risk skewed to a stronger loonie if the data surprises to the upside. Derivatives book delta is near flat and the overnight gamma position is small."
+  },
+  {
+    "id": "employee_expense_policy",
+    "source": "finance-policy",
+    "entitlements": ["Compliance", "Wealth"],
+    "content": "Employee travel and expense policy. A client dinner or other client meal can be expensed when it has a clear business purpose and the claim names the client and everyone who attended. Client meals are limited to 150 dollars per person. An itemized receipt is required for any expense over 25 dollars. Any single expense over 1000 dollars needs approval from a reviewer before it is reimbursed. Personal purchases, cash gifts and fines cannot be expensed. Claims must be submitted within 30 days of the expense."
   }
 ]
