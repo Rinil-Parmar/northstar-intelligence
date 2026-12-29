@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from .db import AgentRegistry
 
 # (agent_id, name, owner, purpose, risk_tier, entitlements). These ids match the names Navigator sends:
-# an agent's key, or notebook-assistant for questions.
+# an agent's key, credit-review for credit reviews, or notebook-assistant for questions.
 _DEFAULTS = [
     (
         "policy-expense",
@@ -35,6 +35,15 @@ _DEFAULTS = [
         "Assesses a lending case against risk policy. A person signs off when the risk is elevated.",
         1,
         "Risk",
+    ),
+    (
+        "credit-review",
+        "Credit Review",
+        "Navigator Platform",
+        "Copies a business borrower's figures and loan limits out of its documents. Code checks them and does "
+        "the maths, a person confirms them, and it never approves or declines a loan.",
+        1,
+        "Commercial Lending, Risk",
     ),
     (
         "notebook-assistant",

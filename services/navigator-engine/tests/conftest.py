@@ -8,6 +8,7 @@ from northstar_contracts import InferenceResponse, SearchHit, identity
 from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
+from navigator_engine import checkpoints
 from navigator_engine.config import Settings
 from navigator_engine.db import init_db, make_engine, make_session_factory
 
@@ -29,6 +30,22 @@ def signed_in(monkeypatch):
     monkeypatch.setattr(TestClient, "__init__", init)
 
 
+@pytest.fixture(autouse=True)
+def close_pools(monkeypatch):
+    """Every create_app opens a pool for paused agent runs. Left open, a full run uses up Postgres."""
+    opened = []
+
+    class Pool(checkpoints.ConnectionPool):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            opened.append(self)
+
+    monkeypatch.setattr(checkpoints, "ConnectionPool", Pool)
+    yield
+    for pool in opened:
+        pool.close()
+
+
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     return Settings(
@@ -48,7 +65,7 @@ def session_factory(settings: Settings):
         conn.execute(
             text(
                 "TRUNCATE nav_notebook, nav_notebook_message, nav_agent_run, nav_page, nav_page_version, "
-                "nav_page_log, nav_page_log_head"
+                "nav_page_log, nav_page_log_head, nav_credit_review, nav_credit_log, nav_credit_log_head"
             )
         )
         for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):

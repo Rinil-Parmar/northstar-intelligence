@@ -7,7 +7,7 @@ auditable `trace_id` running end to end.
 ```
           +-------------------------------------------------------------+
           |                      NAVIGATOR (apps/web)                   |
-          |   Notebooks . Create . Pages . Knowledge Agents  (HITL)     |
+          | Notebooks . Pages . Credit Review . Knowledge Agents (HITL) |
           +---------------^---------------------------+-----------------+
                           | cited answers + trace_id  | every request
                           |                           v
@@ -29,7 +29,7 @@ auditable `trace_id` running end to end.
 |---|---|---|
 | Harbour | `services/harbour-data/` | Ingestion, quality gates, PII vault (Canadian SIN), RBAC, hybrid BM25 + vector catalog, lineage |
 | Lighthouse | `services/lighthouse-control/` | CISO guardrails, Redis agent kill switch, Token Economics router, OSFI E-23 registry, traces |
-| Navigator | `services/navigator-engine/` + `apps/web/` | Notebooks, Create (decks), Pages (TipTap HITL), Knowledge Agents |
+| Navigator | `services/navigator-engine/` + `apps/web/` | Notebooks, Pages (TipTap HITL), Credit Review, Knowledge Agents, later Create (decks) |
 
 ## Two hard rules (what makes it governed)
 1. Navigator never calls an LLM SDK directly. All inference goes through Lighthouse.
@@ -65,6 +65,7 @@ docs/adr/                     Architecture Decision Records
 ```
 
 ## Status
-Scaffold and coordination layer are in place, and the tech stack is LOCKED (see `.agents/STACK.md`):
-OpenAI via LiteLLM, pnpm, uv, pnpm workspaces. Next up is T-002, local infra (Docker Compose) and CI
-security gates.
+All three pillars work end to end on a local machine: governed ingestion, cited answers in notebooks, pages with
+a second approver, credit reviews, Knowledge Agents, and a control plane with stop switches and sealed audit logs.
+It is not deployed yet (T-019) and must only hold made-up data until it is. What comes next is in
+[docs/ROADMAP.md](docs/ROADMAP.md).

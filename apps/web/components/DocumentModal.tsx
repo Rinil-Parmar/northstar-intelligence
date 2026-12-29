@@ -24,11 +24,13 @@ function entityLabel(kind: string): string {
 export function DocumentModal({
   docId,
   passage,
+  mark = "used in the answer",
   askable = false,
   onClose,
 }: {
   docId: string;
   passage?: number; // open at this passage and mark it
+  mark?: string; // what the marked passage is
   askable?: boolean; // offer to start a notebook on this document
   onClose: () => void;
 }) {
@@ -219,7 +221,7 @@ export function DocumentModal({
                     >
                       <div className="mb-1 text-[11px] text-slate-500">
                         Passage {c.chunk_index + 1}
-                        {c.chunk_index === passage && <span className="font-semibold text-blue-700"> · used in the answer</span>}
+                        {c.chunk_index === passage && <span className="font-semibold text-blue-700"> · {mark}</span>}
                       </div>
                       <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-slate-700">{c.content}</p>
                     </div>

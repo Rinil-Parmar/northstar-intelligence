@@ -122,11 +122,13 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    inference halt. Restart Redis or Lighthouse and it stays stopped until Compliance restarts it.
 5. **Write a page.** In **Navigator -> Pages**, start one, add a source document and send it for review. Sign in
    as someone else who can read that document (Avni can read all of them) to approve it.
+6. **Review a borrower.** Sign in as Risk, open **Navigator -> Credit Review** and start one with
+   `northern_pine_statements_2025` as the statements and `northern_pine_credit_agreement` as the agreement. One
+   limit is breached and two are close. Open a number to see its passage, then confirm the figures.
 
 ## 6. Run the tests
 
-Python services (from the repo root). The Harbour and Lighthouse suites use Postgres, so have `make up`
-running first; Navigator's unit tests need nothing extra.
+Python services (from the repo root). The three suites use Postgres, so have `make up` running first.
 ```
 cd services/harbour-data     && uv run pytest -q
 cd services/lighthouse-control && uv run pytest -q
@@ -138,7 +140,7 @@ with no key or network; the judged faithfulness metrics are skipped unless a key
 are present.
 ```
 cd evals
-uv run pytest -q                      # deterministic gate: 74 passed, 3 skipped
+uv run pytest -q                      # deterministic gate, what CI runs
 uv run --group judged pytest -q       # add the DeepEval faithfulness metrics (needs OPENAI_API_KEY + proxy)
 ```
 

@@ -16,7 +16,7 @@ class SearchRequest(BaseModel):
     # Also return this many passages on each side of a match, because an answer often runs over the edge.
     neighbours: int = Field(default=0, ge=0, le=3)
     # When the chosen documents hold no more than this many passages together, return all of them in order.
-    whole_up_to: int = Field(default=0, ge=0, le=60)
+    whole_up_to: int = Field(default=0, ge=0, le=200)
 
 
 class SearchHit(BaseModel):

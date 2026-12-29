@@ -4,12 +4,13 @@ import { useState } from "react";
 
 import type { AuditCheckResult } from "@/lib/types";
 
-type Log = "lighthouse" | "harbour" | "navigator";
+type Log = "lighthouse" | "harbour" | "navigator" | "credit";
 
 const LOGS: { key: Log; name: string }[] = [
   { key: "lighthouse", name: "Activity log" },
   { key: "harbour", name: "Data access log" },
   { key: "navigator", name: "Page approvals" },
+  { key: "credit", name: "Credit reviews" },
 ];
 
 type Results = Record<Log, AuditCheckResult | null>;

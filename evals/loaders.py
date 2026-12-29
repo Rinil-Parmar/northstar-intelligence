@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,11 @@ def load_attacks() -> dict[str, Any]:
 def load_reading() -> dict[str, Any]:
     """Longer documents, and notebook questions whose answer is spread over them or only half there."""
     return yaml.safe_load((_DATA / "reading.yaml").read_text(encoding="utf-8"))
+
+
+def load_credit() -> list[dict[str, Any]]:
+    """Made-up borrowers in awkward layouts, with the figures and limits a careful analyst would copy."""
+    return json.loads((_DATA / "credit.json").read_text(encoding="utf-8"))["cases"]
 
 
 def load_distractors() -> list[dict[str, Any]]:
