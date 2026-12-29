@@ -658,3 +658,20 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Note: the budget period is all recorded traffic (no auto reset yet); raising the budget or clearing old
   audit rows resets headroom. Rows written before this change have cost_usd 0 until new traffic.
 - Next recommended task: T-039, streaming notebook answers, which inherits this budget/rate gate.
+
+## T-039 - Streaming notebook answers (contracts + Lighthouse + Navigator + web)
+- Agent: claude
+- Branch: `feat/T-039-streaming` (PR #44)
+- What changed: notebook answers appear a sentence at a time, with a Stop button. New `InferenceEvent`
+  contract (delta, done, error). Lighthouse `POST /v1/inference/stream` runs the kill switch, rate limit,
+  budget and input guardrails first (shared with `/v1/inference`), then holds text until a sentence is
+  complete and has passed the output guardrails (`streaming.py`, `release_checked`). Navigator
+  `POST /v1/notebooks/{id}/ask/stream` judges grounding on the whole answer and saves what was shown.
+  The web ask route passes the stream through, and an answer in progress stays in its own notebook.
+- Verified: lighthouse 120, navigator 67 passed and 1 skipped, evals 80 passed and 3 skipped, ruff and tsc
+  clean. On a throwaway stack with the live model: a full answer, Stop, an input block, and switching
+  notebooks mid-answer. An output block part way is covered by tests only. Confirmed by me on 2026-12-29.
+- Note: Stop, a refresh or a closed tab saves the text so far as `stopped`, never grounded, and charges it
+  on an estimate. Knowledge Agents still use the blocking endpoint. Two T-021 gaps remain: an output block
+  on `/v1/inference` records no tokens, and the dashboard's Blocked count leaves out budget refusals.
+- Next recommended task: T-010, Create (decks) and Pages (Draft, Reviewed, Approved).

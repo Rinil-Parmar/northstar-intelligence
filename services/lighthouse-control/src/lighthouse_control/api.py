@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Generator, Iterator
 from typing import Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from redis.exceptions import RedisError
@@ -21,11 +23,13 @@ from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, recor
 from .config import Settings, get_settings
 from .db import init_db, make_engine, make_session_factory
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
+from .guardrails import GuardrailResult
 from .killswitch import KillSwitch
-from .litellm_client import InferenceClient, LiteLLMClient
+from .litellm_client import InferenceClient, LiteLLMClient, ModelStreamError
 from .ratelimit import within_rate
 from .registry import list_models, seed_defaults
 from .router import COST_RATES, TASK_ROUTES, choose_model, price
+from .streaming import EventStream, OutputBlocked, release_checked, sse
 from .telemetry import current_trace_id, setup_telemetry
 
 logger = logging.getLogger("lighthouse.api")
@@ -89,10 +93,8 @@ def create_app(
     def health() -> dict:
         return {"status": "ok"}
 
-    @app.post("/v1/inference")
-    def inference(req: InferenceRequest) -> dict:
-        trace_id = current_trace_id() or str(uuid.uuid4())
-
+    def admit(req: InferenceRequest, trace_id: str) -> GuardrailResult:
+        """Every check that runs before a model is called, whichever way the answer is delivered."""
         if killswitch.is_tripped(req.agent_id):
             try:
                 record_audit(
@@ -154,17 +156,21 @@ def create_app(
             )
             status = 403 if gin.decision == "block" else 422
             raise HTTPException(status_code=status, detail={"trace_id": trace_id, "reasons": gin.reasons})
+        return gin
 
+    def call_metadata(req: InferenceRequest, trace_id: str) -> dict:
+        return {
+            "trace_id": trace_id,
+            "generation_name": "lighthouse-inference",
+            "tags": ["lighthouse", req.task_type],
+        }
+
+    @app.post("/v1/inference")
+    def inference(req: InferenceRequest) -> dict:
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        gin = admit(req, trace_id)
         model = choose_model(req.task_type)
-        result = litellm.complete(
-            model,
-            req.prompt,
-            metadata={
-                "trace_id": trace_id,
-                "generation_name": "lighthouse-inference",
-                "tags": ["lighthouse", req.task_type],
-            },
-        )
+        result = litellm.complete(model, req.prompt, metadata=call_metadata(req, trace_id))
 
         gout = guard.scan_output(result["content"])
         if gout.decision == "block":
@@ -204,6 +210,78 @@ def create_app(
             "tokens": tokens,
             "cost_estimate": cost,
         }
+
+    @app.post("/v1/inference/stream")
+    def inference_stream(req: InferenceRequest) -> EventStream:
+        # Refusals happen here, before the stream opens, so they keep their normal HTTP status.
+        trace_id = current_trace_id() or str(uuid.uuid4())
+        gin = admit(req, trace_id)
+        model = choose_model(req.task_type)
+
+        def events() -> Generator[str]:
+            written: list[str] = []
+            usage: dict = {}
+
+            def pieces() -> Iterator[str]:
+                for chunk in litellm.stream(model, req.prompt, metadata=call_metadata(req, trace_id)):
+                    if "content" in chunk:
+                        written.append(chunk["content"])
+                        yield chunk["content"]
+                    else:
+                        usage.update(chunk)
+
+            def record(decision: str, detail: str) -> float:
+                # The usage only arrives at the end, so an answer cut short is charged on an estimate.
+                tokens = int(usage.get("tokens", 0)) or _estimate_tokens(req.prompt, *written)
+                cost = price(
+                    model, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)), tokens
+                )
+                record_audit(
+                    session_factory,
+                    trace_id=trace_id,
+                    agent_id=req.agent_id,
+                    model_id=model,
+                    policy_decision=decision,
+                    pii_redacted_count=gin.pii_count,
+                    detail=detail,
+                    tokens=tokens,
+                    cost_usd=cost,
+                )
+                logger.info("stream %s: agent=%s model=%s usage=%s", decision, req.agent_id, model, tokens)
+                return cost
+
+            def failed(reasons: list[str]) -> str:
+                return sse({"type": "error", "status_code": 502, "trace_id": trace_id, "reasons": reasons})
+
+            task = f"task={req.task_type}"
+            try:
+                for text in release_checked(pieces(), guard.scan_output):
+                    yield sse({"type": "delta", "text": text})
+            except OutputBlocked as e:
+                record("block", "output: " + "; ".join(e.reasons))
+                yield failed(e.reasons)
+                return
+            except (httpx.HTTPError, ModelStreamError, ValueError):
+                logger.exception("the model stream failed: agent=%s model=%s", req.agent_id, model)
+                if written:
+                    record("allow", f"{task}; the model failed part way, usage estimated")
+                yield failed([])
+                return
+            except GeneratorExit:
+                record("allow", f"{task}; stopped by the reader, usage estimated")
+                raise
+            cost = record("allow", task)
+            yield sse(
+                {
+                    "type": "done",
+                    "trace_id": trace_id,
+                    "model_id": model,
+                    "decision": "allow",
+                    "cost_estimate": cost,
+                }
+            )
+
+        return EventStream(events())
 
     @app.post("/v1/killswitch/{agent_id}")
     def killswitch_ctl(agent_id: str, req: KillSwitchRequest) -> dict:

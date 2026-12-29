@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
+import { readAskEvents } from "@/lib/ask-stream";
 import type { NotebookDetail, NotebookMessage, NotebookSummary } from "@/lib/types";
 
 function fmtWhen(iso: string | null): string {
@@ -39,7 +40,8 @@ const UNANSWERED: Record<string, string> = {
   failed: "Not answered",
 };
 
-type Pending = { question: string; error: string | null };
+// The answer being written now. It belongs to one notebook, which may not be the one on screen.
+type Pending = { nbId: string; question: string; text: string; error: string | null };
 
 export function NavigatorWorkspace() {
   const { toast } = useToast();
@@ -55,6 +57,13 @@ export function NavigatorWorkspace() {
   const [titleDraft, setTitleDraft] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [openDoc, setOpenDoc] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const shownId = useRef<string | null>(null);
+  shownId.current = activeId;
+  // Follow the answer down as it grows, until the reader scrolls up to re-read something.
+  const thread = useRef<HTMLDivElement | null>(null);
+  const follow = useRef(false);
 
   const loadList = useCallback(async () => {
     const list = await getJson<NotebookSummary[]>("/api/notebooks");
@@ -65,6 +74,7 @@ export function NavigatorWorkspace() {
   const loadDetail = useCallback(async (id: string) => {
     setLoadingDetail(true);
     const d = await getJson<NotebookDetail>(`/api/notebooks/${id}`);
+    if (shownId.current !== id) return;
     setDetail(d);
     setLoadingDetail(false);
   }, []);
@@ -83,9 +93,14 @@ export function NavigatorWorkspace() {
   }, [loadList]);
 
   useEffect(() => {
+    follow.current = false;
     if (activeId) loadDetail(activeId);
     else setDetail(null);
   }, [activeId, loadDetail]);
+
+  useEffect(() => {
+    if (follow.current && thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [pending, detail]);
 
   async function createNotebook(): Promise<string | null> {
     const r = await fetch("/api/notebooks", {
@@ -100,8 +115,25 @@ export function NavigatorWorkspace() {
     const nb = (await r.json()) as NotebookSummary;
     await loadList();
     setActiveId(nb.id);
-    setPending(null);
     return nb.id;
+  }
+
+  // Swap the in-flight turn for the saved one in a single render, so nothing flickers or doubles up.
+  async function showSaved(nbId: string) {
+    const d = await getJson<NotebookDetail>(`/api/notebooks/${nbId}`);
+    if (d && shownId.current === nbId) setDetail(d);
+    setPending(null);
+    await loadList();
+  }
+
+  // After Stop, Navigator saves the text so far once the sentence in progress ends. Wait for that.
+  async function showStopped(nbId: string) {
+    for (let i = 0; i < 40; i++) {
+      const d = await getJson<NotebookDetail>(`/api/notebooks/${nbId}`);
+      if (d?.messages.at(-1)?.role === "assistant") return showSaved(nbId);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    setPending((p) => p && { ...p, error: "Stopped before an answer was saved." });
   }
 
   async function send() {
@@ -117,27 +149,46 @@ export function NavigatorWorkspace() {
         return;
       }
     }
-    setPending({ question, error: null });
+    setPending({ nbId, question, text: "", error: null });
+    follow.current = true;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
     try {
       const r = await fetch(`/api/notebooks/${nbId}/ask`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ question }),
+        signal: ctrl.signal,
       });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok && !data?.detail?.saved) {
+      if (!r.ok || !r.body) {
+        const data = await r.json().catch(() => ({}));
         const reasons = data?.detail?.reasons as string[] | undefined;
-        setPending({ question, error: reasons?.join("; ") || `Request failed (${r.status})` });
-      } else {
-        setPending(null);
-        await loadDetail(nbId);
-        await loadList();
+        setPending((p) => p && { ...p, error: reasons?.join("; ") || `Request failed (${r.status})` });
+        return;
       }
+      let saved = false;
+      for await (const e of readAskEvents(r.body)) {
+        if (e.type === "delta") setPending((p) => p && { ...p, text: p.text + e.text });
+        else saved = true;
+      }
+      if (saved) await showSaved(nbId);
+      else setPending((p) => p && { ...p, error: "The connection dropped before the answer was finished." });
     } catch {
-      setPending({ question, error: "Could not reach the Navigator service. Is the local stack running?" });
+      if (ctrl.signal.aborted) await showStopped(nbId);
+      else
+        setPending(
+          (p) => p && { ...p, error: "Could not reach the Navigator service. Is the local stack running?" },
+        );
     } finally {
+      abort.current = null;
+      setStopping(false);
       setSending(false);
     }
+  }
+
+  function stop() {
+    setStopping(true);
+    abort.current?.abort();
   }
 
   async function saveTitle() {
@@ -181,7 +232,11 @@ export function NavigatorWorkspace() {
     () => [...messages].reverse().find((m) => m.role === "assistant") ?? null,
     [messages],
   );
-  const answered = lastAnswer && !UNANSWERED[lastAnswer.status] ? lastAnswer : null;
+  const answered = lastAnswer?.status === "answered" ? lastAnswer : null;
+  const live = pending?.nbId === activeId ? pending : null;
+  // The question is saved before the answer starts, so a reload part way may already show it.
+  const last = messages.at(-1);
+  const questionShown = last?.role === "user" && last.content === live?.question;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -287,8 +342,15 @@ export function NavigatorWorkspace() {
               </button>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
-              {messages.length === 0 && !pending && !loadingDetail && (
+            <div
+              ref={thread}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              }}
+              className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6"
+            >
+              {messages.length === 0 && !live && !loadingDetail && (
                 <div className="m-auto max-w-sm text-center">
                   <p className="text-sm text-slate-500">
                     Ask Navigator to begin. Answers are grounded in the Harbour sources your role is entitled to, routed through Lighthouse, and saved to this notebook with their trace.
@@ -313,13 +375,15 @@ export function NavigatorWorkspace() {
                         <div className="mb-2 flex items-center gap-2">
                           {UNANSWERED[m.status] ? (
                             <span className="rounded bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">{UNANSWERED[m.status]}</span>
+                          ) : m.status === "stopped" ? (
+                            <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">Stopped early, not checked against sources</span>
                           ) : m.grounded ? (
                             <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">Grounded</span>
                           ) : (
                             <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600">Not grounded in sources</span>
                           )}
                         </div>
-                        {m.content}
+                        <div className="whitespace-pre-wrap">{m.content}</div>
                       </div>
                       {m.citations.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -341,21 +405,30 @@ export function NavigatorWorkspace() {
               )}
 
               {/* In-flight turn */}
-              {pending && (
+              {live && (
                 <div className="flex flex-col gap-6">
-                  <div className="flex max-w-[680px] gap-3 self-end">
-                    <div className="rounded-xl rounded-br-sm bg-slate-900 px-4 py-3.5 text-sm leading-relaxed text-white">{pending.question}</div>
-                  </div>
+                  {!questionShown && (
+                    <div className="flex max-w-[680px] gap-3 self-end">
+                      <div className="rounded-xl rounded-br-sm bg-slate-900 px-4 py-3.5 text-sm leading-relaxed text-white">{live.question}</div>
+                    </div>
+                  )}
                   <div className="flex max-w-[720px] gap-3">
                     <div className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-blue-50">
                       <svg width="16" height="16" viewBox="0 0 28 28" fill="none" aria-hidden="true">
                         <path d="M14 1L16.2 11.8 27 14 16.2 16.2 14 27 11.8 16.2 1 14 11.8 11.8z" fill="#2563EB" />
                       </svg>
                     </div>
-                    {pending.error ? (
-                      <div className="rounded-xl rounded-tl-sm border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">{pending.error}</div>
+                    {live.error ? (
+                      <div role="alert" className="rounded-xl rounded-tl-sm border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">{live.error}</div>
+                    ) : live.text ? (
+                      <div className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm leading-relaxed text-slate-800">
+                        <div className="mb-2">
+                          <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">{stopping ? "Stopping..." : "Writing..."}</span>
+                        </div>
+                        <div aria-live="polite" className="whitespace-pre-wrap">{live.text}</div>
+                      </div>
                     ) : (
-                      <div className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-500">Thinking...</div>
+                      <div role="status" className="rounded-xl rounded-tl-sm border border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-500">{stopping ? "Stopping..." : "Thinking..."}</div>
                     )}
                   </div>
                 </div>
@@ -381,16 +454,30 @@ export function NavigatorWorkspace() {
                     className="w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   />
                 </div>
-                <button
-                  onClick={send}
-                  disabled={sending || !input.trim()}
-                  aria-label="Send message"
-                  className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-600 hover:bg-blue-800 disabled:opacity-40"
-                >
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M14 2L7 9M14 2l-5 12-2-5-5-2 12-5z" />
-                  </svg>
-                </button>
+                {live && sending ? (
+                  <button
+                    onClick={stop}
+                    disabled={stopping}
+                    aria-label="Stop answering"
+                    title="Stop answering"
+                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-slate-900 hover:bg-slate-700 disabled:opacity-40"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                      <rect width="12" height="12" rx="2" fill="#FFFFFF" />
+                    </svg>
+                  </button>
+                ) : (
+                  <button
+                    onClick={send}
+                    disabled={sending || !input.trim()}
+                    aria-label="Send message"
+                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-600 hover:bg-blue-800 disabled:opacity-40"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M14 2L7 9M14 2l-5 12-2-5-5-2 12-5z" />
+                    </svg>
+                  </button>
+                )}
               </div>
             </div>
           </>

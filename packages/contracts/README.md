@@ -6,7 +6,8 @@ a uv path dependency.
 
 ## Schemas (T-007)
 - `harbour`: `SearchRequest`, `SearchHit`, `SearchResponse` (Harbour `POST /search`).
-- `lighthouse`: `InferenceRequest`, `InferenceResponse` (Lighthouse `POST /v1/inference`).
+- `lighthouse`: `InferenceRequest`, `InferenceResponse` (Lighthouse `POST /v1/inference`), and `InferenceEvent`
+  (`InferenceDelta`, `InferenceDone`, `InferenceStreamError`) for `POST /v1/inference/stream`.
 - `navigator`: `AskRequest`, `Citation`, `AskResponse` (Navigator `POST /v1/ask`, the closed loop).
 
 This is a **shared root** path: per `AGENTS.md` section 4 it may not be edited while another task is

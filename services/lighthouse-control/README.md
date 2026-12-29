@@ -12,7 +12,9 @@ the LiteLLM proxy, so no pillar ever calls a provider SDK directly. Built with F
 - Rule-based CISO guardrails: prompt-injection block, data-poisoning quarantine, PII counting.
 - Token Economics router: cheap model for extraction, frontier model for analysis, with a cost estimate.
 - OSFI E-23 model registry (owner, risk tier, purpose) and an append-only audit log.
-- FastAPI: `/v1/inference`, `/v1/killswitch/{agent_id}`, `/v1/registry`, `/health`.
+- FastAPI: `/v1/inference`, `/v1/inference/stream`, `/v1/killswitch/{agent_id}`, `/v1/registry`, `/health`.
+- `/v1/inference/stream` runs the same checks first, then sends the answer a sentence at a time. Each
+  sentence passes the output guardrails before it is sent. An answer cut short is charged on an estimate.
 
 ## Run the tests
 Needs Postgres; Redis and the model are faked, so no Redis or OpenAI key is required.
