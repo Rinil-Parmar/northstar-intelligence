@@ -1,0 +1,112 @@
+import { keepPreviousData, QueryCache, QueryClient, queryOptions } from "@tanstack/react-query";
+
+import { PAGE_SIZE } from "@/components/Pager";
+import type {
+  AgentInfo,
+  AgentRegistryResponse,
+  AgentRunHistory,
+  AuditEntry,
+  CatalogResponse,
+  ControlChangeList,
+  GuardrailsResponse,
+  KillSwitchState,
+  MetricsResponse,
+  ModelInfo,
+  NotebookDetail,
+  NotebookSummary,
+  TraceDetailResponse,
+  TraceSummary,
+} from "@/lib/types";
+
+// Everything the screens read from the server, in one place. A screen shows the copy in memory at once and
+// always checks for a newer one, so going back to a page is instant and never stays out of date. The copy
+// lives in this tab's memory only: signing in or out reloads the page, which empties it.
+
+export class ApiError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed (${status})`);
+  }
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new ApiError(r.status);
+  return (await r.json()) as T;
+}
+
+export function makeQueryClient(): QueryClient {
+  return new QueryClient({
+    queryCache: new QueryCache({
+      // The session ended. A full page load also empties everything held in memory.
+      onError: (e) => {
+        if (e instanceof ApiError && e.status === 401) window.location.assign("/login");
+      },
+    }),
+    defaultOptions: {
+      queries: {
+        staleTime: 5_000, // two screens asking within 5 seconds share one request
+        retry: (count, e) => count < 1 && !(e instanceof ApiError && e.status < 500),
+        networkMode: "always", // the services can be on this machine, which works without the internet
+      },
+    },
+  });
+}
+
+// Revealed private data and opened documents are not in this file, because each view is audited.
+const get = <T>(url: string) => () => getJson<T>(url);
+const pageOf = (page: number) => ({ limit: String(PAGE_SIZE), offset: String((page - 1) * PAGE_SIZE) });
+
+export const queries = {
+  health: () => queryOptions({ queryKey: ["health"], queryFn: get<Record<"harbour" | "lighthouse" | "navigator", boolean>>("/api/health") }),
+
+  notebooks: () => queryOptions({ queryKey: ["notebooks"], queryFn: get<NotebookSummary[]>("/api/notebooks") }),
+  notebook: (id: string) =>
+    queryOptions({ queryKey: ["notebook", id], queryFn: get<NotebookDetail>(`/api/notebooks/${encodeURIComponent(id)}`) }),
+
+  agents: () => queryOptions({ queryKey: ["agents"], queryFn: get<AgentInfo[]>("/api/agents") }),
+  agentRuns: (page: number) =>
+    queryOptions({
+      queryKey: ["agent-runs", page],
+      queryFn: get<AgentRunHistory>(`/api/agents/runs?${new URLSearchParams(pageOf(page))}`),
+      placeholderData: keepPreviousData,
+    }),
+
+  catalog: () => queryOptions({ queryKey: ["catalog", "all"], queryFn: get<CatalogResponse>("/api/catalog") }),
+  catalogPage: (page: number, tag: string | null) =>
+    queryOptions({
+      queryKey: ["catalog", page, tag],
+      queryFn: get<CatalogResponse>(`/api/catalog?${new URLSearchParams({ ...pageOf(page), ...(tag ? { tag } : {}) })}`),
+      placeholderData: keepPreviousData,
+    }),
+
+  registry: () => queryOptions({ queryKey: ["registry"], queryFn: get<{ models: ModelInfo[] }>("/api/registry") }),
+  metrics: () => queryOptions({ queryKey: ["metrics"], queryFn: get<MetricsResponse>("/api/metrics") }),
+  audit: (page: number, stopped: boolean) =>
+    queryOptions({
+      queryKey: ["audit", page, stopped],
+      queryFn: get<{ entries: AuditEntry[]; total: number }>(
+        `/api/audit?${new URLSearchParams({ ...pageOf(page), stopped: String(stopped) })}`,
+      ),
+      placeholderData: keepPreviousData,
+    }),
+  traces: () => queryOptions({ queryKey: ["traces"], queryFn: get<{ traces: TraceSummary[] }>("/api/traces") }),
+  trace: (id: string) =>
+    queryOptions({ queryKey: ["trace", id], queryFn: get<TraceDetailResponse>(`/api/traces/${encodeURIComponent(id)}`) }),
+
+  // Approvals and stop switches: read these with useLive, which never shows an old copy.
+  guardrails: () => queryOptions({ queryKey: ["controls", "guardrails"], queryFn: get<GuardrailsResponse>("/api/guardrails") }),
+  agentRegistry: () =>
+    queryOptions({ queryKey: ["controls", "agents"], queryFn: get<AgentRegistryResponse>("/api/agent-registry") }),
+  killSwitch: (agentId: string) =>
+    queryOptions({
+      queryKey: ["controls", "switch", agentId],
+      queryFn: get<KillSwitchState>(`/api/killswitch/${encodeURIComponent(agentId)}`),
+    }),
+  changes: () => queryOptions({ queryKey: ["approvals", "changes"], queryFn: get<ControlChangeList>("/api/changes") }),
+  reviews: () => queryOptions({ queryKey: ["approvals", "runs"], queryFn: get<AgentRunHistory>("/api/agents/reviews") }),
+};
+
+// After a control was changed, or a change was asked for or decided.
+export function refreshControls(qc: QueryClient) {
+  return Promise.all(["controls", "approvals", "audit"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+}

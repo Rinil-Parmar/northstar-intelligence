@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import OrderedDict
+from threading import Lock
 from typing import Protocol
 
 import httpx
+from northstar_contracts.http import service_client
 
 _EMBEDDING_DIM = 1536
+_REMEMBERED = 256  # recent questions, about 12 MB
 
 
 class EmbeddingClient(Protocol):
@@ -53,16 +57,33 @@ class LiteLLMEmbeddingClient:
         api_key: str = "",
         model: str = "text-embedding-3-small",
         timeout: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._base = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._model = model
-        self._timeout = timeout
+        self._http = service_client(timeout, transport)
+        self._recent: OrderedDict[str, list[float]] = OrderedDict()
+        self._lock = Lock()
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        """The same text always gives the same numbers, so recent single texts, mostly questions, are kept."""
+        if len(texts) != 1:
+            return self._fetch(texts)
+        key = hashlib.sha256(texts[0].encode()).hexdigest()  # so the question itself is not held in memory
+        with self._lock:
+            if key in self._recent:
+                self._recent.move_to_end(key)
+                return [self._recent[key]]
+        vectors = self._fetch(texts)
+        with self._lock:
+            self._recent[key] = vectors[0]
+            while len(self._recent) > _REMEMBERED:
+                self._recent.popitem(last=False)
+        return vectors
+
+    def _fetch(self, texts: list[str]) -> list[list[float]]:
         payload = {"model": self._model, "input": texts}
-        with httpx.Client(timeout=self._timeout) as client:
-            resp = client.post(f"{self._base}/embeddings", json=payload, headers=self._headers)
-            resp.raise_for_status()
-            data = resp.json()
-        return [row["embedding"] for row in data["data"]]
+        resp = self._http.post(f"{self._base}/embeddings", json=payload, headers=self._headers)
+        resp.raise_for_status()
+        return [row["embedding"] for row in resp.json()["data"]]

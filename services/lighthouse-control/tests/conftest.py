@@ -5,11 +5,15 @@ import os
 import fakeredis
 import pytest
 from fastapi.testclient import TestClient
+from northstar_contracts import identity
 from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
 from lighthouse_control.config import Settings
 from lighthouse_control.db import init_db, make_engine, make_session_factory
+
+# Some tests sign their users once, when they are imported. A slow full run must not outlast that signature.
+identity.TTL_SECONDS = 3600
 
 
 @pytest.fixture(autouse=True)

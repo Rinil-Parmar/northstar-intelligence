@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from northstar_contracts import (
     AskRequest,
@@ -100,14 +101,21 @@ def run_ask(
     )
 
 
+@dataclass
+class Reading:
+    """The search is done and the model is about to read this many passages."""
+
+    passages: int
+
+
 def stream_ask(
     req: AskRequest,
     retrieval: RetrievalClient,
     inference: InferenceGateway,
     *,
     task_type: str = "analysis",
-) -> Iterator[str | AskResponse]:
-    """run_ask, but yielding the answer's text as Lighthouse releases it and then the whole AskResponse.
+) -> Iterator[Reading | str | AskResponse]:
+    """run_ask, but yielding how far it is, the answer's text as Lighthouse releases it, then the AskResponse.
 
     Grounding needs the full answer, so it is only judged at the end.
     """
@@ -115,6 +123,7 @@ def stream_ask(
     if not search.hits:
         yield _refuse()
         return
+    yield Reading(len(search.hits))
 
     prompt = _build_prompt(req.question, search.hits)
     answer = ""

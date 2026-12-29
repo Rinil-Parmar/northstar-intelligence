@@ -5,9 +5,9 @@ import { b64urlEncode, sign } from "@/lib/session";
 // Service base URLs, read server-side only. The browser never sees these and never
 // calls a pillar directly: every call goes through a route handler under app/api.
 export const PILLARS = {
-  navigator: process.env.NAVIGATOR_URL ?? "http://localhost:8003",
-  harbour: process.env.HARBOUR_URL ?? "http://localhost:8001",
-  lighthouse: process.env.LIGHTHOUSE_URL ?? "http://localhost:8002",
+  navigator: process.env.NAVIGATOR_URL ?? "http://127.0.0.1:8003",
+  harbour: process.env.HARBOUR_URL ?? "http://127.0.0.1:8001",
+  lighthouse: process.env.LIGHTHOUSE_URL ?? "http://127.0.0.1:8002",
 };
 
 const IDENTITY_SECONDS = 300;

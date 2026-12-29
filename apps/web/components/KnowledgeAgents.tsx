@@ -1,10 +1,15 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { create } from "zustand";
 
-import { PAGE_SIZE, Pager } from "@/components/Pager";
+import { Pager } from "@/components/Pager";
+import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
-import type { AgentInfo, AgentRunHistory, AgentRunResponse, StoredRun } from "@/lib/types";
+import { queries } from "@/lib/queries";
+import type { AgentRunResponse, StoredRun } from "@/lib/types";
+import { useLive } from "@/lib/use-live";
 
 type Field = {
   label: string;
@@ -38,6 +43,17 @@ function initInputs(key: string): Record<string, string> {
 }
 
 type RunError = { reasons?: string[]; trace_id?: string };
+
+// Kept outside the screen, so a run carries on, and its result is still there, after a visit to another page.
+interface Desk {
+  selected: string;
+  inputs: Record<string, string>;
+  result: AgentRunResponse | null;
+  runError: RunError | null;
+  running: boolean;
+}
+const useDesk = create<Desk>(() => ({ selected: "", inputs: {}, result: null, runError: null, running: false }));
+const setDesk = useDesk.setState;
 
 function TraceChip({ traceId }: { traceId: string }) {
   if (!traceId) return null;
@@ -92,111 +108,52 @@ function Citations({ result }: { result: AgentRunResponse }) {
 
 export function KnowledgeAgents() {
   const { toast } = useToast();
-  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [selected, setSelected] = useState("");
-  const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<AgentRunResponse | null>(null);
-  const [runError, setRunError] = useState<RunError | null>(null);
-  const [running, setRunning] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  const { selected, inputs, result: kept, runError, running } = useDesk();
+  const [deciding, setDeciding] = useState(false);
+  const busy = running || deciding;
   const [note, setNote] = useState("");
-  const [runs, setRuns] = useState<StoredRun[]>([]);
-  const [runsTotal, setRunsTotal] = useState(0);
   const [runsPage, setRunsPage] = useState(1);
-  const [runsRefresh, setRunsRefresh] = useState(0);
-  const [reviews, setReviews] = useState<StoredRun[]>([]);
+  const agentsQ = useQuery(queries.agents());
+  const agents = agentsQ.data;
+  const runsQ = useQuery(queries.agentRuns(runsPage));
+  const runs = runsQ.data?.runs ?? [];
+  const runsTotal = runsQ.data?.total ?? 0;
+  const reviewsQ = useLive(queries.reviews());
+  const reviews = reviewsQ.data?.runs ?? []; // other people's runs this user can sign off
+  // Someone may have decided this user's run since it was opened, so prefer the copy in the history.
+  const result = runs.find((r) => r.thread_id === kept?.thread_id) ?? kept;
 
-  // Other people's runs this user can sign off.
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/agents/reviews", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<AgentRunHistory>) : null))
-      .then((data) => {
-        if (alive) setReviews(data?.runs ?? []);
-      })
-      .catch(() => {
-        /* best-effort, like the history below */
-      });
-    return () => {
-      alive = false;
-    };
-  }, [runsRefresh]);
+  const refreshRuns = () =>
+    Promise.all([["agent-runs"], ["approvals", "runs"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const offset = (runsPage - 1) * PAGE_SIZE;
-        const r = await fetch(`/api/agents/runs?limit=${PAGE_SIZE}&offset=${offset}`, { cache: "no-store" });
-        if (!r.ok) return;
-        const data = (await r.json()) as AgentRunHistory;
-        if (!alive) return;
-        setRuns(data.runs ?? []);
-        setRunsTotal(data.total ?? 0);
-      } catch {
-        /* history is best-effort; a live run still works without it */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [runsPage, runsRefresh]);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const r = await fetch("/api/agents", { cache: "no-store" });
-        const data = await r.json();
-        if (!alive) return;
-        if (!r.ok || !Array.isArray(data)) {
-          setLoadError("Could not load agents. Is the Navigator service running?");
-          setAgents([]);
-          return;
-        }
-        setAgents(data as AgentInfo[]);
-        if (data.length > 0) {
-          setSelected(data[0].key);
-          setInputs(initInputs(data[0].key));
-        }
-      } catch {
-        if (alive) {
-          setLoadError("Could not reach the Navigator service. Is the local stack running?");
-          setAgents([]);
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
+    if (agents?.length && !agents.some((a) => a.key === selected)) pick(agents[0].key);
+  }, [agents, selected]);
 
   function pick(key: string) {
-    setSelected(key);
-    setInputs(initInputs(key));
-    setResult(null);
-    setRunError(null);
+    setDesk({ selected: key, inputs: initInputs(key), runError: null, ...(running ? {} : { result: null }) });
     setNote("");
   }
 
   // Reopen a persisted run in the result pane. A StoredRun is an AgentRunResponse plus audit fields,
   // so a still-pending run can be resumed straight from history.
   function openRun(rn: StoredRun) {
-    setResult(rn);
-    setRunError(null);
-    setRunning(false);
+    setDesk({ result: rn, runError: null });
     setNote("");
   }
 
-  // Open a specific run named in ?run= (from the dashboard's "approvals waiting"), so a reviewer lands
-  // straight on the run to decide. Navigator returns only runs this user started or may sign off.
+  // A run opened from a list is not kept between visits: what it was waiting for may have been decided.
+  // ?run= names one to open (from the dashboard's "approvals waiting"), so a reviewer lands straight on it.
+  // Navigator returns only runs this user started or may sign off.
   useEffect(() => {
+    const opened = useDesk.getState().result;
+    if (opened && "id" in opened) setDesk({ result: null });
     const id = new URLSearchParams(window.location.search).get("run");
     if (!id) return;
     (async () => {
       try {
-        const r = await fetch(`/api/agents/runs/${id}`, { cache: "no-store" });
+        const r = await fetch(`/api/agents/runs/${encodeURIComponent(id)}`, { cache: "no-store" });
         if (r.ok) openRun((await r.json()) as StoredRun);
       } catch {
         /* a missing run just leaves the picker as-is */
@@ -207,10 +164,7 @@ export function KnowledgeAgents() {
 
   async function run() {
     if (!selected || busy) return;
-    setBusy(true);
-    setRunning(true);
-    setResult(null);
-    setRunError(null);
+    setDesk({ running: true, result: null, runError: null });
     setNote("");
     try {
       const r = await fetch(`/api/agents/${selected}/run`, {
@@ -221,28 +175,27 @@ export function KnowledgeAgents() {
       const data = await r.json();
       if (!r.ok) {
         const err = (data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] };
-        setRunError(err);
+        setDesk({ runError: err });
         toast("error", err.reasons?.[0] ?? "Agent run failed.");
       } else {
         const res = data as AgentRunResponse;
-        setResult(res);
+        setDesk({ result: res });
         setRunsPage(1); // the new run sorts first
-        setRunsRefresh((n) => n + 1);
+        void refreshRuns();
         if (res.status === "awaiting_human") toast("info", "Paused. Someone else has to sign this off.");
         else toast("success", "Agent run complete.");
       }
     } catch {
-      setRunError({ reasons: ["Could not reach the Navigator service. Is the local stack running?"] });
+      setDesk({ runError: { reasons: ["Could not reach the Navigator service. Is the local stack running?"] } });
       toast("error", "Could not reach the Navigator service.");
     } finally {
-      setBusy(false);
-      setRunning(false);
+      setDesk({ running: false });
     }
   }
 
   async function decide(action: "approve" | "reject" | "override") {
     if (!result || busy) return;
-    setBusy(true);
+    setDeciding(true);
     try {
       const r = await fetch(`/api/agents/${result.agent_key}/resume`, {
         method: "POST",
@@ -252,21 +205,22 @@ export function KnowledgeAgents() {
       const data = await r.json();
       if (!r.ok) {
         const err = (data?.detail as RunError) ?? { reasons: [`Request failed (${r.status})`] };
-        setRunError(err);
+        setDesk({ runError: err });
         toast("error", err.reasons?.[0] ?? "Could not submit the decision.");
       } else {
-        setResult(data as AgentRunResponse);
-        setRunsRefresh((n) => n + 1);
+        setDesk({ result: data as AgentRunResponse, runError: null });
+        void refreshRuns();
         toast("success", `Decision submitted: ${action}.`);
       }
     } catch {
-      setRunError({ reasons: ["Could not reach the Navigator service."] });
+      setDesk({ runError: { reasons: ["Could not reach the Navigator service."] } });
       toast("error", "Could not reach the Navigator service.");
     } finally {
-      setBusy(false);
+      setDeciding(false);
     }
   }
 
+  const loadError = agentsQ.isError ? "Could not load agents. Is the Navigator service running?" : null;
   // A run just started here is this user's own, so only a stored run can be theirs to decide.
   const canDecide = Boolean(result && "can_decide" in result && (result as StoredRun).can_decide);
   const selectedAgent = agents?.find((a) => a.key === selected) ?? null;
@@ -282,7 +236,7 @@ export function KnowledgeAgents() {
           </p>
         </div>
 
-        {agents === null && <div className="h-20 animate-pulse rounded-md bg-slate-100" />}
+        {agentsQ.isPending && <SkeletonLines rows={2} className="h-20" label="Loading the agents" />}
 
         {agents && agents.length > 0 && (
           <div className="flex flex-col gap-2">
@@ -312,7 +266,7 @@ export function KnowledgeAgents() {
           </div>
         )}
 
-        {agents && agents.length === 0 && (
+        {!agentsQ.isPending && !agents?.length && (
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-800">
             {loadError ?? "No agents available."}
           </p>
@@ -335,7 +289,7 @@ export function KnowledgeAgents() {
                   <select
                     id={`f-${f.name}`}
                     value={inputs[f.name] ?? ""}
-                    onChange={(e) => setInputs((v) => ({ ...v, [f.name]: e.target.value }))}
+                    onChange={(e) => setDesk({ inputs: { ...inputs, [f.name]: e.target.value } })}
                     className="rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     {f.options?.map((o) => (
@@ -351,7 +305,7 @@ export function KnowledgeAgents() {
                     inputMode={f.type === "number" ? "decimal" : undefined}
                     value={inputs[f.name] ?? ""}
                     placeholder={f.placeholder}
-                    onChange={(e) => setInputs((v) => ({ ...v, [f.name]: e.target.value }))}
+                    onChange={(e) => setDesk({ inputs: { ...inputs, [f.name]: e.target.value } })}
                     className="rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   />
                 )}
@@ -366,6 +320,12 @@ export function KnowledgeAgents() {
             </button>
             <p className="text-[11px] text-slate-400">Runs with your signed-in entitlements, enforced on the server, which set what Harbour will return.</p>
           </form>
+        )}
+
+        {reviewsQ.isError && (
+          <p role="alert" className="border-t border-slate-200 pt-4 text-[11px] text-red-600">
+            Could not check what is waiting for your review.
+          </p>
         )}
 
         {reviews.length > 0 && (
@@ -444,8 +404,10 @@ export function KnowledgeAgents() {
 
         {running && (
           <div className="flex flex-col gap-3">
-            <div className="h-5 w-40 animate-pulse rounded bg-slate-100" />
-            <div className="h-24 animate-pulse rounded-lg bg-slate-100" />
+            <p className="text-[13px] text-slate-500">
+              Reading your documents and writing a recommendation. You can visit other pages while it works.
+            </p>
+            <SkeletonLines rows={2} className="h-24" label="The agent is working" />
           </div>
         )}
 

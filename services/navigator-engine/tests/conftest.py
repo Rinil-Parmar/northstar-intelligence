@@ -4,12 +4,15 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
-from northstar_contracts import InferenceResponse, SearchHit
+from northstar_contracts import InferenceResponse, SearchHit, identity
 from northstar_contracts.identity import HEADER, sign
 from sqlalchemy import text
 
 from navigator_engine.config import Settings
 from navigator_engine.db import init_db, make_engine, make_session_factory
+
+# Some tests sign their users once, when they are imported. A slow full run must not outlast that signature.
+identity.TTL_SECONDS = 3600
 
 ROLES = ["Compliance", "Risk", "Wealth"]
 

@@ -7,7 +7,6 @@ import pytest
 from fastapi.testclient import TestClient
 from northstar_contracts.identity import HEADER, sign, verify
 
-from navigator_engine import clients
 from navigator_engine.api import create_app
 from navigator_engine.clients import HarbourClient, LighthouseClient
 
@@ -22,7 +21,7 @@ STREAM = (
 
 
 @pytest.fixture()
-def wire(session_factory, settings, monkeypatch):
+def wire(session_factory, settings):
     """Navigator with its real clients, and a record of who each outgoing call says the user is."""
     sent: list[tuple[str, str]] = []
 
@@ -36,15 +35,12 @@ def wire(session_factory, settings, monkeypatch):
         return httpx.Response(200, json=ANSWER)
 
     transport = httpx.MockTransport(answer)
-    real = httpx.Client
-    monkeypatch.setattr(clients.httpx, "Client", lambda **kw: real(**{**kw, "transport": transport}))
     app = create_app(
-        retrieval=HarbourClient("http://harbour"),
-        inference=LighthouseClient("http://lighthouse"),
+        retrieval=HarbourClient("http://harbour", transport=transport),
+        inference=LighthouseClient("http://lighthouse", transport=transport),
         session_factory=session_factory,
         settings=settings,
     )
-    monkeypatch.setattr(clients.httpx, "Client", lambda **kw: real(**{**kw, "transport": transport}))
     return app, sent
 
 

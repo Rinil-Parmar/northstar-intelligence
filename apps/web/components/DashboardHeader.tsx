@@ -1,10 +1,13 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useToast } from "@/components/Toast";
+import { useWorkspace } from "@/lib/answer";
+import { queries } from "@/lib/queries";
 import type { Approval, Dataset, ModelInfo, NotebookSummary } from "@/lib/types";
 
 function initials(name: string): string {
@@ -50,14 +53,17 @@ export function DashboardHeader({
   datasets,
   models,
   pending,
+  noneWaiting,
 }: {
   user: { name: string; email: string };
   notebooks: NotebookSummary[];
   datasets: Dataset[];
   models: ModelInfo[];
   pending: Approval[];
+  noneWaiting: string; // what to say when the list is empty, which is not always "nothing is waiting"
 }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const { toast } = useToast();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -111,6 +117,8 @@ export function DashboardHeader({
         return;
       }
       const nb = (await r.json()) as NotebookSummary;
+      await qc.invalidateQueries({ queryKey: queries.notebooks().queryKey });
+      useWorkspace.setState({ activeId: nb.id });
       router.push(`/navigator?nb=${nb.id}`);
     } catch {
       toast("error", "Could not reach the Navigator service.");
@@ -171,7 +179,7 @@ export function DashboardHeader({
       {/* Approvals bell */}
       <div ref={bellRef} className="relative">
         <button
-          aria-label={pending.length > 0 ? `${pending.length} approvals waiting` : "No approvals waiting"}
+          aria-label={pending.length > 0 ? `${pending.length} approvals waiting` : `Approvals. ${noneWaiting}`}
           onClick={() => setBellOpen((o) => !o)}
           className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50"
         >
@@ -191,7 +199,7 @@ export function DashboardHeader({
               Approvals waiting for you
             </div>
             {pending.length === 0 ? (
-              <div className="px-4 py-3 text-[13px] text-slate-400">You are all caught up.</div>
+              <div className="px-4 py-3 text-[13px] text-slate-500">{noneWaiting}</div>
             ) : (
               pending.slice(0, 5).map((r) => (
                 <button

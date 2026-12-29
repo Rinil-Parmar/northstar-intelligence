@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 
 import "./globals.css";
+import { Providers } from "@/components/Providers";
 import { Sidebar } from "@/components/Sidebar";
-import { ToastProvider } from "@/components/Toast";
 import { getSession } from "@/lib/auth";
 
 // The fonts live in this repo so a build never depends on Google Fonts. They are the Latin files Google
@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={`${inter.variable} ${grotesk.variable} ${jetbrains.variable}`}>
       <body>
-        <ToastProvider>
+        <Providers>
           {session ? (
             <div className="flex min-h-screen bg-slate-50">
               <Sidebar user={{ name: session.name, email: session.email, roles: session.roles }} />
@@ -47,7 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           ) : (
             children
           )}
-        </ToastProvider>
+        </Providers>
       </body>
     </html>
   );

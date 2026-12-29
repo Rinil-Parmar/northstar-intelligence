@@ -62,7 +62,9 @@ def test_an_answer_streams_and_is_saved_as_shown(session_factory, sample_hits):
     nb = _notebook(c)
     r = _ask(c, nb)
     assert r.headers["content-type"].startswith("text/event-stream")
-    *deltas, done = _events(r)
+    searching, reading, *deltas, done = _events(r)
+    assert searching == {"type": "step", "step": "searching"}
+    assert reading == {"type": "step", "step": "reading", "passages": len(sample_hits)}
     assert [d["type"] for d in deltas] == ["delta", "delta"]
     assert inference.agent_id == "notebook-assistant"
 
@@ -79,7 +81,8 @@ def test_an_answer_streams_and_is_saved_as_shown(session_factory, sample_hits):
 def test_no_entitled_sources_refuses_without_a_model(session_factory):
     inference = FakeStreaming(["never"])
     c = TestClient(_app(session_factory, [], inference))
-    (done,) = _events(_ask(c, _notebook(c)))
+    searching, done = _events(_ask(c, _notebook(c)))
+    assert searching["step"] == "searching"
     assert done["message"]["grounded"] is False
     assert "entitled" in done["message"]["content"]
     assert inference.calls == 0

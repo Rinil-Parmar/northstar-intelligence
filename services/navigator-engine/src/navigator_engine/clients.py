@@ -21,6 +21,7 @@ from northstar_contracts import (
     SearchResponse,
     inference_event,
 )
+from northstar_contracts.http import service_client
 from northstar_contracts.identity import outbound_headers
 
 
@@ -54,17 +55,16 @@ def _refusal(resp: httpx.Response) -> LighthouseError:
 
 
 class HarbourClient:
-    def __init__(self, base_url: str, timeout: float = 30.0) -> None:
+    def __init__(
+        self, base_url: str, timeout: float = 30.0, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self._base = base_url.rstrip("/")
-        self._timeout = timeout
+        self._http = service_client(timeout, transport)
 
     def search(self, req: SearchRequest) -> SearchResponse:
-        with httpx.Client(timeout=self._timeout) as client:
-            resp = client.post(
-                f"{self._base}/search", json=req.model_dump(), headers=outbound_headers()
-            )
-            resp.raise_for_status()
-            return SearchResponse(**resp.json())
+        resp = self._http.post(f"{self._base}/search", json=req.model_dump(), headers=outbound_headers())
+        resp.raise_for_status()
+        return SearchResponse(**resp.json())
 
 
 class LighthouseClient:
@@ -72,29 +72,18 @@ class LighthouseClient:
         self, base_url: str, timeout: float = 60.0, transport: httpx.BaseTransport | None = None
     ) -> None:
         self._base = base_url.rstrip("/")
-        self._timeout = timeout
-        self._transport = transport
+        self._http = service_client(timeout, transport)
 
     def infer(self, req: InferenceRequest) -> InferenceResponse:
-        with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
-            resp = client.post(
-                f"{self._base}/v1/inference", json=req.model_dump(), headers=outbound_headers()
-            )
+        resp = self._http.post(f"{self._base}/v1/inference", json=req.model_dump(), headers=outbound_headers())
         if resp.status_code != 200:
             raise _refusal(resp)
         return InferenceResponse(**resp.json())
 
     def stream(self, req: InferenceRequest) -> Iterator[InferenceDelta | InferenceDone]:
         """Yield the checked text as Lighthouse releases it, ending with done. Anything else raises."""
-        with (
-            httpx.Client(timeout=self._timeout, transport=self._transport) as client,
-            client.stream(
-                "POST",
-                f"{self._base}/v1/inference/stream",
-                json=req.model_dump(),
-                headers=outbound_headers(),
-            ) as resp,
-        ):
+        url = f"{self._base}/v1/inference/stream"
+        with self._http.stream("POST", url, json=req.model_dump(), headers=outbound_headers()) as resp:
             if resp.status_code != 200:
                 resp.read()
                 raise _refusal(resp)

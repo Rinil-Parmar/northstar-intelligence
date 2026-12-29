@@ -53,9 +53,10 @@ def list_notebooks(sf: sessionmaker, owner: str) -> list[dict[str, Any]]:
     with sf() as s:
         counts = dict(
             s.execute(
-                select(NotebookMessage.notebook_id, func.count()).group_by(
-                    NotebookMessage.notebook_id
-                )
+                select(NotebookMessage.notebook_id, func.count())
+                .join(Notebook, Notebook.id == NotebookMessage.notebook_id)
+                .where(Notebook.owner == owner)
+                .group_by(NotebookMessage.notebook_id)
             ).all()
         )
         rows = (
