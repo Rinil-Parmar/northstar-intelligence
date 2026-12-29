@@ -32,6 +32,14 @@ class AgentService:
     def __contains__(self, key: str) -> bool:
         return key in self._graphs
 
+    def approver_role(self, key: str) -> str:
+        return self._configs[key].approver_role
+
+    def signed_off_by(self, roles: Iterable[str]) -> list[str]:
+        """The agents whose paused runs someone with these roles may decide."""
+        held = set(roles)
+        return [c.key for c in self._configs.values() if c.approver_role in held]
+
     def list_agents(self) -> list[AgentInfo]:
         return [
             AgentInfo(key=c.key, name=c.name, description=c.description, roles=list(c.roles))
@@ -66,14 +74,14 @@ class AgentService:
             raise RunNotPending("this run has no saved state to resume; start it again")
         return self._to_response(key, thread_id, result)
 
-    @staticmethod
-    def _to_response(key: str, thread_id: str, result: dict) -> AgentRunResponse:
+    def _to_response(self, key: str, thread_id: str, result: dict) -> AgentRunResponse:
         trace_id = result.get("trace_id", "")
         citations = [Citation(**c) for c in result.get("citations", [])]
         interrupts = result.get("__interrupt__")
         if interrupts:
             return AgentRunResponse(
                 agent_key=key,
+                approver_role=self.approver_role(key),
                 thread_id=thread_id,
                 trace_id=trace_id,
                 status="awaiting_human",
@@ -87,6 +95,7 @@ class AgentService:
         decision_raw = result.get("decision")
         return AgentRunResponse(
             agent_key=key,
+            approver_role=self.approver_role(key),
             thread_id=thread_id,
             trace_id=trace_id,
             status=result.get("status", "completed"),

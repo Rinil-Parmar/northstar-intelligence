@@ -11,11 +11,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from redis.exceptions import RedisError
+from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from .db import KillSwitchState, LhAuditLog
+from .audit import add_audit
+from .db import ControlChange, KillSwitchState
 
 logger = logging.getLogger("lighthouse.killswitch")
 
@@ -48,18 +50,26 @@ class KillSwitch:
             .on_conflict_do_update(index_elements=["agent_id"], set_=values)
         )
         verb = "stopped" if tripped else "restarted"
-        s.add(
-            LhAuditLog(
-                trace_id=trace_id,
-                agent_id="control-plane",
-                policy_decision="policy-change",
-                detail=f"agent '{agent_id}' {verb} by {actor}: {reason}",
-            )
+        add_audit(
+            s,
+            trace_id=trace_id,
+            agent_id="control-plane",
+            policy_decision="policy-change",
+            detail=f"agent '{agent_id}' {verb} by {actor}: {reason}",
         )
-        s.flush()
 
     def trip(self, agent_id: str, *, actor: str, reason: str, trace_id: str) -> None:
+        """Stop an agent now. A restart someone asked for earlier no longer counts: it was for the old stop."""
         with self._sf() as s:
+            s.execute(
+                update(ControlChange)
+                .where(
+                    ControlChange.kind == "agent",
+                    ControlChange.target == agent_id,
+                    ControlChange.status == "pending",
+                )
+                .values(status="rejected", decided_by=actor, decided_at=datetime.now(UTC))
+            )
             self._save(s, agent_id, True, actor, reason, trace_id)
             try:
                 self._r.set(self._key(agent_id), reason)
@@ -68,12 +78,11 @@ class KillSwitch:
                 logger.warning("redis unavailable while stopping %s", agent_id)
             s.commit()
 
-    def reset(self, agent_id: str, *, actor: str, reason: str, trace_id: str) -> None:
-        with self._sf() as s:
-            self._save(s, agent_id, False, actor, reason, trace_id)
-            # If this fails the change rolls back, so the agent stays stopped and the log says so.
-            self._r.delete(self._key(agent_id))
-            s.commit()
+    def restart(self, s: Session, agent_id: str, *, actor: str, reason: str, trace_id: str) -> None:
+        """Let a stopped agent run again. The caller commits. Only an approved change gets here (changes.py)."""
+        self._save(s, agent_id, False, actor, reason, trace_id)
+        # If this fails the change rolls back, so the agent stays stopped and the log says so.
+        self._r.delete(self._key(agent_id))
 
     def is_tripped(self, agent_id: str) -> bool:
         try:

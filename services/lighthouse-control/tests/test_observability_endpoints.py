@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _people import approve
 from fastapi.testclient import TestClient
 
 from lighthouse_control.api import create_app
@@ -119,8 +120,5 @@ def test_killswitch_state_reflects_trip_and_reset(session_factory, redis_client,
     assert state["tripped"] is True
     assert state["reason"] == "runaway"
 
-    client.post(
-        "/v1/killswitch/nav-9",
-        json={"action": "reset", "actor": "ops", "reason": "done"},
-    )
+    approve(client, client.post("/v1/killswitch/nav-9", json={"action": "reset", "reason": "done"}))
     assert client.get("/v1/killswitch/nav-9").json()["tripped"] is False

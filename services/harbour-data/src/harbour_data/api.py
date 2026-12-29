@@ -22,7 +22,7 @@ from .audit import count_audit, list_audit, record_audit
 from .catalog import NotEntitled, document_detail
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
-from .db import DocRegistry, VaultSource, init_db, make_engine, make_session_factory
+from .db import AUDIT_CHAIN, DocRegistry, VaultSource, init_db, make_engine, make_session_factory
 from .document_scan import DocumentScanner, LighthouseScanner
 from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
 from .index import SEARCH_MODES, index_document, search
@@ -283,6 +283,13 @@ def create_app(
             "limit": limit,
             "offset": offset,
         }
+
+    @app.get("/audit/verify")
+    def verify_audit() -> dict:
+        # Reads the whole log, so it is for Compliance and not something a page calls on its own.
+        if "Compliance" not in current_identity().roles:
+            raise HTTPException(status_code=403, detail={"reasons": ["Only Compliance can check the audit log."]})
+        return AUDIT_CHAIN.verify(session_factory)
 
     @app.post("/search")
     def search_endpoint(req: SearchRequest) -> dict:

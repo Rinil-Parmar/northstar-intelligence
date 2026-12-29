@@ -34,8 +34,9 @@ export function LoginForm({ demos }: { demos: Demo[] }) {
         flash("success", `Signed in as ${data?.user?.name ?? email}.`);
         window.location.href = "/";
       } else {
-        setError("Invalid email or password.");
-        toast("error", "Sign in failed. Check your email and password.");
+        const limited = r.status === 429 ? (await r.json().catch(() => ({})))?.error : null;
+        setError(limited ?? "Invalid email or password.");
+        toast("error", limited ?? "Sign in failed. Check your email and password.");
         setBusy(false);
       }
     } catch {

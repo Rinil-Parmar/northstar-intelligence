@@ -74,5 +74,5 @@ def session_factory(settings: Settings):
     factory = make_session_factory(engine)
     yield factory
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE pii_vault, vault_source, audit_log, doc_registry, chunks"))
+        conn.execute(text("TRUNCATE pii_vault, vault_source, audit_log, audit_head, doc_registry, chunks"))
     engine.dispose()

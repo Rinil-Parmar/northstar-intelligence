@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
-from .db import AuditLog
+from .db import AUDIT_CHAIN, AuditLog
 
 
 def record_audit(
@@ -20,14 +20,15 @@ def record_audit(
     detail: str | None = None,
 ) -> None:
     with session_factory() as s:
-        s.add(
+        AUDIT_CHAIN.append(
+            s,
             AuditLog(
                 trace_id=trace_id,
                 model_id=model_id,
                 pii_redacted_count=pii_redacted_count,
                 policy_decision=policy_decision,
                 detail=detail,
-            )
+            ),
         )
         s.commit()
 

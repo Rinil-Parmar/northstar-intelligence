@@ -13,7 +13,7 @@ from collections.abc import Generator
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from northstar_contracts import AskRequest, AskResponse
-from northstar_contracts.identity import current_user, protect
+from northstar_contracts.identity import current_identity, current_user, protect
 from northstar_contracts.pii import mask_pii
 from sqlalchemy.orm import sessionmaker
 
@@ -100,8 +100,15 @@ def create_app(
     def list_agents() -> list[AgentInfo]:
         return agents.list_agents()
 
-    # Agent runs persist to nav_agent_run (T-033), owner-scoped by the signed identity,
-    # so each run and its HITL decision is an auditable record.
+    def with_access(run: dict) -> dict:
+        """Add who has to sign the run off, and whether that can be the person asking."""
+        me, key = current_identity(), run["agent_key"]
+        role = agents.approver_role(key) if key in agents else None
+        can = run["status"] == "awaiting_human" and role in me.roles and run["owner"] != me.email
+        return run | {"approver_role": role, "can_decide": can}
+
+    # Agent runs persist to nav_agent_run (T-033) with the person who started each one and the person who
+    # decided it, both from the signed identity. They are never the same person.
     @app.post("/v1/agents/{key}/run", response_model=AgentRunResponse)
     def run_agent(key: str, req: AgentRunRequest, owner: str = Depends(current_user)) -> AgentRunResponse:
         if key not in agents:
@@ -119,23 +126,25 @@ def create_app(
             ) from e
 
     @app.post("/v1/agents/{key}/resume", response_model=AgentRunResponse)
-    def resume_agent(
-        key: str, req: AgentResumeRequest, owner: str = Depends(current_user)
-    ) -> AgentRunResponse:
+    def resume_agent(key: str, req: AgentResumeRequest) -> AgentRunResponse:
+        me = current_identity()
         if key not in agents:
             raise HTTPException(status_code=404, detail={"reasons": [f"unknown agent '{key}'"]})
         try:
             resp = agent_store.decide(
                 session_factory,
-                owner,
+                me.email,
+                agents.approver_role(key) in me.roles,
                 key,
                 req.thread_id,
                 lambda: agents.resume(key, req.thread_id, req.decision),
             )
-            logger.info("agent resume: key=%s status=%s action=%s", key, resp.status, req.decision.action)
+            logger.info("agent resume: key=%s action=%s by=%s", key, req.decision.action, me.email)
             return resp
         except agent_store.RunNotFound as e:
             raise HTTPException(status_code=404, detail={"reasons": [str(e)]}) from e
+        except agent_store.OwnRun as e:
+            raise HTTPException(status_code=403, detail={"reasons": [str(e)]}) from e
         except agent_store.RunNotPending as e:
             raise HTTPException(status_code=409, detail={"reasons": [str(e)]}) from e
         except LighthouseError as e:
@@ -146,16 +155,24 @@ def create_app(
     @app.get("/v1/agents/runs")
     def list_agent_runs(owner: str = Depends(current_user), limit: int = 50, offset: int = 0) -> dict:
         return {
-            "runs": agent_store.list_runs(session_factory, owner, limit, offset),
+            "runs": [with_access(r) for r in agent_store.list_runs(session_factory, owner, limit, offset)],
             "total": agent_store.count_runs(session_factory, owner),
         }
 
+    @app.get("/v1/agents/reviews")
+    def list_reviews(limit: int = 50) -> dict:
+        # Runs other people started that this person can sign off.
+        me = current_identity()
+        found = agent_store.list_reviews(session_factory, me.email, agents.signed_off_by(me.roles), limit)
+        return {**found, "runs": [with_access(r) for r in found["runs"]]}
+
     @app.get("/v1/agents/runs/{run_id}")
-    def get_agent_run(run_id: str, owner: str = Depends(current_user)) -> dict:
-        run = agent_store.get_run(session_factory, owner, run_id)
+    def get_agent_run(run_id: str) -> dict:
+        me = current_identity()
+        run = agent_store.get_run(session_factory, me.email, agents.signed_off_by(me.roles), run_id)
         if run is None:
             raise HTTPException(status_code=404, detail={"reasons": ["run not found"]})
-        return run
+        return with_access(run)
 
     # --- Notebooks (T-022): saved, user-scoped conversations. The owner is the user in
     # the signed identity.

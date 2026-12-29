@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, create_engine, func, text
+from northstar_contracts.audit_chain import AuditChain
+from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text, create_engine, func, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -30,6 +32,27 @@ class LhAuditLog(Base):
     # USD cost of this request, priced from input and output tokens (0 for requests that never ran).
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Ties this record to the one before it, so tampering shows. See northstar_contracts.audit_chain.
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class LhAuditHead(Base):
+    """The seal on the audit log: how many records it has, and the last one's hash. One row."""
+
+    __tablename__ = "lh_audit_head"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rows: Mapped[int] = mapped_column(Integer)
+    last_hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(64))
+
+
+AUDIT_CHAIN = AuditChain(
+    LhAuditLog,
+    LhAuditHead,
+    ("id", "trace_id", "agent_id", "model_id", "pii_redacted_count", "policy_decision", "detail", "tokens",
+     "cost_usd", "created_at"),
+)
 
 
 class ModelRegistry(Base):
@@ -95,8 +118,32 @@ class GuardrailRule(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ControlChange(Base):
+    """A change to a control that one Compliance officer asked for and another has to approve."""
+
+    __tablename__ = "control_change"
+    __table_args__ = (
+        Index(
+            "control_change_one_open", "kind", "target", unique=True, postgresql_where=text("status = 'pending'")
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    kind: Mapped[str] = mapped_column(String(20))  # guardrail | agent
+    target: Mapped[str] = mapped_column(String(80))
+    turn_on: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str] = mapped_column(Text)
+    proposed_by: Mapped[str] = mapped_column(String(120))
+    proposed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | rejected
+    decided_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 def make_engine(url: str) -> Engine:
-    return create_engine(url, future=True)
+    # Every request passes through here. The default keeps 5 connections and opens the rest again and again
+    # when it is busy, which is slow (about 2 seconds each for `localhost` on Windows).
+    return create_engine(url, future=True, pool_size=15, max_overflow=5)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker:
@@ -112,3 +159,15 @@ def init_db(engine: Engine) -> None:
         conn.execute(
             text("ALTER TABLE lh_audit_log ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0")
         )
+    AUDIT_CHAIN.install(
+        engine,
+        lambda rows: LhAuditLog(
+            trace_id="audit-seal",
+            agent_id="control-plane",
+            policy_decision="policy-change",
+            pii_redacted_count=0,
+            tokens=0,
+            cost_usd=0.0,
+            detail=f"tamper checks started; {rows} earlier records were sealed as they stood",
+        ),
+    )

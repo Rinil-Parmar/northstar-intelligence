@@ -51,6 +51,13 @@ uv run python report.py
 uv run python ablation.py
 ```
 
+Load test for the control plane. No model runs, so it is free, but it writes audit records that cannot be
+removed: point it at a throwaway Lighthouse and database.
+```bash
+LIGHTHOUSE_URL=http://127.0.0.1:8102 uv run python load_test.py --users 20 --seconds 20
+```
+Run it twice: the first run after a start also pays for opening the database connections.
+
 Run `report.py` before and after a retrieval change (a new embedding model, a chunking tweak, a reranker)
 to see the effect as numbers. The corpus is ingested idempotently under an `eval-` doc-id prefix.
 
