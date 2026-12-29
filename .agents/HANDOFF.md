@@ -616,3 +616,26 @@ entries. Each agent reads the latest 2 entries at session startup.
   deployed (T-019). An existing database picks up the new table and column on startup.
 - Next recommended task: T-038, the real dashboard. Separation of duties still needs my decision on which
   roles can approve which agents.
+
+## T-038 - Real dashboard and the brand logo (web)
+- Agent: claude
+- Branch: `feat/T-038-real-dashboard` (PR #42)
+- What changed: the home screen's decorative controls now work and the fake data is gone. A new
+  `DashboardHeader` holds a live search (filters the user's notebooks, catalog datasets and registered
+  models and jumps to each), a bell that counts runs awaiting the user's approval and links to them, the
+  real signed-in initials, and a New Notebook button that creates and opens one. The page pings each
+  pillar's `/health` for a true green/Offline status, lists "Approvals waiting for you" (the user's runs
+  at the human-review gate), makes recent notebooks clickable, and drops the fake `trace_id` line and the
+  fixed timestamp for the real render time and a personalized greeting. Deep links: Navigator opens
+  `?nb=<id>`, Knowledge Agents opens `?run=<id>`, via a new owner-scoped `/api/agents/runs/[id]` route.
+  The browser tab now shows the NorthStar star: `app/icon.svg` and `apple-icon.svg`, served by Next as
+  the favicon and app icon.
+- Verified: tsc clean. On a throwaway stack as the Lead user: star favicon in the tab; search filtered
+  real datasets; the bell and Approvals card showed one pending run, scoped to the owner (another user
+  saw none); opening it landed on the run with Approve/Reject/Override; a recent notebook opened to its
+  saved answer; New Notebook created and opened one; stopping Harbour flipped only its card to red
+  Offline. Confirmed by me on 2026-12-28.
+- Note: the dashboard reads up to 50 recent runs to find the ones awaiting review; if a user ever has
+  more than 50 in flight, paging would be needed. No contract or service change.
+- Next recommended task: T-039, streaming notebook answers (T-022 Phase 2). Separation of duties still
+  needs my decision on which roles can approve which agents.
