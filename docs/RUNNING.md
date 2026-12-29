@@ -120,6 +120,8 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    `POST /v1/agents/{key}/run`, `POST /v1/agents/{key}/resume`.
 4. **Pull the kill switch.** In **Lighthouse**, sign in as Compliance, stop an agent with a reason and watch
    inference halt. Restart Redis or Lighthouse and it stays stopped until Compliance restarts it.
+5. **Write a page.** In **Navigator -> Pages**, start one, add a source document and send it for review. Sign in
+   as someone else who can read that document (Avni can read all of them) to approve it.
 
 ## 6. Run the tests
 

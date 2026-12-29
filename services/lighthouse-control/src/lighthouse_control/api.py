@@ -461,6 +461,11 @@ def create_app(
             logger.exception("change %s could not be saved", change_id)
             raise HTTPException(status_code=503, detail="the change could not be saved") from e
 
+    @app.get("/v1/audit/traces")
+    def audit_traces(limit: int = 500) -> dict:
+        """The newest requests, one entry each, for the trace list in Observability."""
+        return {"traces": AUDIT_CHAIN.traces(session_factory, min(max(limit, 1), 500))}
+
     @app.get("/v1/audit/verify")
     def verify_audit() -> dict:
         # Reads the whole log, so it is for Compliance and not something a page calls on its own.

@@ -1,6 +1,7 @@
 import { keepPreviousData, QueryCache, QueryClient, queryOptions } from "@tanstack/react-query";
 
 import { PAGE_SIZE } from "@/components/Pager";
+import { saving } from "@/lib/page-save";
 import type {
   AgentInfo,
   AgentRegistryResponse,
@@ -14,9 +15,12 @@ import type {
   ModelInfo,
   NotebookDetail,
   NotebookSummary,
+  PageDetail,
+  PageList,
+  PageListView,
   ReadableDocument,
   TraceDetailResponse,
-  TraceSummary,
+  TracesResponse,
 } from "@/lib/types";
 
 // Everything the screens read from the server, in one place. A screen shows the copy in memory at once and
@@ -24,14 +28,22 @@ import type {
 // lives in this tab's memory only: signing in or out reloads the page, which empties it.
 
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly reason?: string, // what the service said, in words for the user
+  ) {
     super(`Request failed (${status})`);
   }
 }
 
+export async function reasonOf(r: Response): Promise<string | undefined> {
+  const data = await r.json().catch(() => null);
+  return data?.detail?.reasons?.[0];
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url, { cache: "no-store" });
-  if (!r.ok) throw new ApiError(r.status);
+  if (!r.ok) throw new ApiError(r.status, await reasonOf(r));
   return (await r.json()) as T;
 }
 
@@ -71,6 +83,24 @@ export const queries = {
       placeholderData: keepPreviousData,
     }),
 
+  pages: (view: PageListView, page: number, search: string) =>
+    queryOptions({
+      queryKey: ["pages", view, page, search],
+      queryFn: get<PageList>(`/api/pages?${new URLSearchParams({ ...pageOf(page), view, q: search })}`),
+      placeholderData: keepPreviousData,
+    }),
+  // Read with useLive: a page opened for editing must never start from an old copy.
+  page: (id: string, version: number | null) =>
+    queryOptions({
+      queryKey: ["page", id, version],
+      queryFn: async () => {
+        await saving(id); // a save from a moment ago may still be on its way
+        return getJson<PageDetail>(`/api/pages/${encodeURIComponent(id)}${version ? `?version=${version}` : ""}`);
+      },
+      refetchOnWindowFocus: false, // it would pull the page away from someone who is writing
+      refetchOnReconnect: false,
+    }),
+
   agents: () => queryOptions({ queryKey: ["agents"], queryFn: get<AgentInfo[]>("/api/agents") }),
   agentRuns: (page: number) =>
     queryOptions({
@@ -97,7 +127,12 @@ export const queries = {
       ),
       placeholderData: keepPreviousData,
     }),
-  traces: () => queryOptions({ queryKey: ["traces"], queryFn: get<{ traces: TraceSummary[] }>("/api/traces") }),
+  traces: (page: number, show: string) =>
+    queryOptions({
+      queryKey: ["traces", page, show],
+      queryFn: get<TracesResponse>(`/api/traces?${new URLSearchParams({ ...pageOf(page), show })}`),
+      placeholderData: keepPreviousData,
+    }),
   trace: (id: string) =>
     queryOptions({ queryKey: ["trace", id], queryFn: get<TraceDetailResponse>(`/api/traces/${encodeURIComponent(id)}`) }),
 
@@ -111,8 +146,15 @@ export const queries = {
       queryFn: get<KillSwitchState>(`/api/killswitch/${encodeURIComponent(agentId)}`),
     }),
   changes: () => queryOptions({ queryKey: ["approvals", "changes"], queryFn: get<ControlChangeList>("/api/changes") }),
+  pageReviews: () =>
+    queryOptions({ queryKey: ["approvals", "pages"], queryFn: get<PageList>("/api/pages?view=review&limit=50") }),
   reviews: () => queryOptions({ queryKey: ["approvals", "runs"], queryFn: get<AgentRunHistory>("/api/agents/reviews") }),
 };
+
+// After a page moved: saved, sent for review, decided or deleted.
+export function refreshPages(qc: QueryClient) {
+  return Promise.all([["pages"], ["approvals", "pages"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
 
 // After a control was changed, or a change was asked for or decided.
 export function refreshControls(qc: QueryClient) {

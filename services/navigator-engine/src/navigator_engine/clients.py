@@ -12,6 +12,8 @@ from typing import Protocol
 
 import httpx
 from northstar_contracts import (
+    DocumentAccess,
+    DocumentAccessRequest,
     InferenceDelta,
     InferenceDone,
     InferenceRequest,
@@ -27,6 +29,8 @@ from northstar_contracts.identity import outbound_headers
 
 class RetrievalClient(Protocol):
     def search(self, req: SearchRequest) -> SearchResponse: ...
+
+    def readable(self, doc_ids: list[str]) -> set[str]: ...
 
 
 class InferenceGateway(Protocol):
@@ -65,6 +69,17 @@ class HarbourClient:
         resp = self._http.post(f"{self._base}/search", json=req.model_dump(), headers=outbound_headers())
         resp.raise_for_status()
         return SearchResponse(**resp.json())
+
+    def readable(self, doc_ids: list[str]) -> set[str]:
+        """Which of these documents the signed-in user can read. Harbour decides, from their identity."""
+        found: set[str] = set()
+        for i in range(0, len(doc_ids), 1000):
+            req = DocumentAccessRequest(doc_ids=doc_ids[i : i + 1000])
+            url = f"{self._base}/documents/readable"
+            resp = self._http.post(url, json=req.model_dump(), headers=outbound_headers())
+            resp.raise_for_status()
+            found.update(DocumentAccess(**resp.json()).readable)
+        return found
 
 
 class LighthouseClient:

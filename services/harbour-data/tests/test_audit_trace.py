@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 
 from harbour_data.api import create_app
+from harbour_data.audit import record_audit
 
 
 def _client(session_factory, settings, embed) -> TestClient:
@@ -59,3 +60,15 @@ def test_audit_lists_recent_and_filters_by_trace(session_factory, settings, fake
     assert entries[0]["pillar"] == "harbour"
     # An unknown trace returns nothing, not an error.
     assert client.get("/audit?trace_id=does-not-exist").json()["entries"] == []
+
+
+def test_the_trace_list_has_one_entry_per_request_newest_first(session_factory, settings, fake_embed):
+    for trace_id, decision in [("a", "retrieve"), ("b", "allow"), ("a", "denied")]:
+        record_audit(session_factory, trace_id=trace_id, policy_decision=decision)
+    client = _client(session_factory, settings, fake_embed)
+    traces = client.get("/audit/traces").json()["traces"]
+    assert [(t["trace_id"], t["steps"], t["decisions"]) for t in traces[:2]] == [
+        ("a", 2, ["retrieve", "denied"]),
+        ("b", 1, ["allow"]),
+    ]
+    assert len(client.get("/audit/traces?limit=1").json()["traces"]) == 1

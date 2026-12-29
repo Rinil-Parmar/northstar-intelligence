@@ -273,6 +273,57 @@ export interface CatalogResponse {
   pagination?: { limit: number; offset: number; total: number };
 }
 
+// Pages (T-010): written by one person, signed off by another.
+export type PageStatus = "draft" | "in_review" | "approved";
+export type PageListView = "mine" | "review" | "approved";
+
+export interface PageSummary {
+  id: string;
+  title: string;
+  owner: string;
+  mine: boolean;
+  version: number;
+  status: PageStatus;
+  returned: boolean; // a reviewer sent it back
+  doc_ids: string[];
+  decided_by: string | null;
+  at: string;
+}
+
+export interface PageList {
+  pages: PageSummary[];
+  total: number;
+}
+
+export interface PageEvent {
+  version: number;
+  event: "created" | "submitted" | "withdrawn" | "returned" | "approved" | "discarded";
+  actor: string;
+  note: string | null;
+  at: string;
+}
+
+export interface PageDetail {
+  id: string;
+  owner: string;
+  mine: boolean;
+  title: string;
+  body: Record<string, unknown>; // the editor's document
+  doc_ids: string[];
+  team: string[]; // who can read it when it has no source documents
+  version: number;
+  status: PageStatus;
+  revision: number;
+  note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  updated_at: string;
+  can_decide: boolean;
+  private: string[]; // kinds of private data found in it
+  versions: { number: number; status: PageStatus }[];
+  history: PageEvent[];
+}
+
 // Observability Trace Explorer (T-017). Audit rows merged across pillars by trace_id.
 export interface TraceStepRow {
   pillar: "harbour" | "lighthouse";
@@ -287,7 +338,7 @@ export interface TraceStepRow {
 
 export interface TraceSummary {
   trace_id: string;
-  kind: "ask" | "retrieve" | "ingest" | "access";
+  kind: "ask" | "retrieve" | "ingest" | "access" | "control";
   pillars: string[];
   decisions: string[];
   final_decision: string;
@@ -296,7 +347,10 @@ export interface TraceSummary {
 }
 
 export interface TracesResponse {
-  traces: TraceSummary[];
+  traces: TraceSummary[]; // one page of them
+  total: number; // how many match, among the newest requests each service returns
+  more: boolean; // older requests exist that are not listed
+  missing: string[]; // services that did not answer
 }
 
 export interface TraceDetailResponse {

@@ -99,3 +99,84 @@ body {
     animation: none;
   }
 }
+
+/* The text of a page (T-010), the same while it is written and once it is approved. */
+.ns-page {
+  color: #1e293b;
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.ns-page .ProseMirror {
+  outline: none;
+}
+.ns-page-edit .ProseMirror {
+  min-height: 45vh;
+  padding: 1.5rem 2.5rem 4rem;
+}
+.ns-page :is(p, ul, ol, blockquote, table, hr) {
+  margin: 0 0 0.85em;
+}
+.ns-page :is(h1, h2, h3) {
+  color: #0f172a;
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 1.4em 0 0.5em;
+}
+.ns-page .ProseMirror > :first-child {
+  margin-top: 0;
+}
+.ns-page h1 {
+  font-size: 1.5rem;
+}
+.ns-page h2 {
+  font-size: 1.22rem;
+}
+.ns-page h3 {
+  font-size: 1.05rem;
+}
+.ns-page ul {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+.ns-page ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.ns-page li > p {
+  margin-bottom: 0.25em;
+}
+.ns-page blockquote {
+  border-left: 3px solid #cbd5e1;
+  color: #475569;
+  padding-left: 1em;
+}
+.ns-page a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ns-page .tableWrapper {
+  overflow-x: auto;
+}
+.ns-page table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.ns-page :is(th, td) {
+  border: 1px solid #cbd5e1;
+  min-width: 5rem;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+.ns-page th {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.ns-page :is(th, td) > p {
+  margin: 0;
+}
+.ns-page .selectedCell {
+  background: #dbeafe;
+}

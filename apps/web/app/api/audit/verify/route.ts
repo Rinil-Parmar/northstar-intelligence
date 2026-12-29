@@ -15,15 +15,16 @@ async function check(url: string): Promise<AuditCheckResult | null> {
   }
 }
 
-// Re-checks both audit logs against their seals. Compliance only; each service enforces that itself.
+// Re-checks every audit log against its seal. Compliance only; each service enforces that itself.
 export async function GET() {
   const session = await getSession();
   if (!session?.roles.includes("Compliance")) {
     return NextResponse.json({ error: "Only Compliance can check the audit logs" }, { status: 403 });
   }
-  const [lighthouse, harbour] = await Promise.all([
+  const [lighthouse, harbour, navigator] = await Promise.all([
     check(`${PILLARS.lighthouse}/v1/audit/verify`),
     check(`${PILLARS.harbour}/audit/verify`),
+    check(`${PILLARS.navigator}/v1/pages/log/verify`),
   ]);
-  return NextResponse.json({ lighthouse, harbour });
+  return NextResponse.json({ lighthouse, harbour, navigator });
 }

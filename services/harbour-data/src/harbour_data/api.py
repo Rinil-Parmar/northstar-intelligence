@@ -13,6 +13,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from northstar_contracts import DocumentAccess, DocumentAccessRequest
 from northstar_contracts import SearchRequest as SearchContract
 from northstar_contracts.identity import current_identity, protect
 from northstar_contracts.pii import mask_pii, strip_invisible
@@ -20,7 +21,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
 from .audit import count_audit, list_audit, record_audit
-from .catalog import NotEntitled, document_detail, readable_documents
+from .catalog import NotEntitled, document_detail, readable_among, readable_documents
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
 from .db import AUDIT_CHAIN, DocRegistry, VaultSource, init_db, make_engine, make_session_factory
@@ -243,6 +244,13 @@ def create_app(
         logger.info("documents listed: shown=%s total=%s", len(found["documents"]), found["total"])
         return found
 
+    @app.post("/documents/readable", response_model=DocumentAccess)
+    def readable(req: DocumentAccessRequest) -> DocumentAccess:
+        """Navigator asks this before it shows a page that was written from these documents."""
+        found = readable_among(session_factory, current_identity().roles, req.doc_ids)
+        logger.info("document access checked: asked=%s readable=%s", len(set(req.doc_ids)), len(found))
+        return DocumentAccess(readable=found)
+
     @app.get("/document/{doc_id}")
     def document(doc_id: str) -> dict:
         try:
@@ -289,6 +297,11 @@ def create_app(
             "limit": limit,
             "offset": offset,
         }
+
+    @app.get("/audit/traces")
+    def audit_traces(limit: int = 500) -> dict:
+        """The newest requests, one entry each, for the trace list in Observability."""
+        return {"traces": AUDIT_CHAIN.traces(session_factory, min(max(limit, 1), 500))}
 
     @app.get("/audit/verify")
     def verify_audit() -> dict:

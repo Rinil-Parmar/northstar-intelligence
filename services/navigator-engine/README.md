@@ -9,6 +9,8 @@ through **Lighthouse** (kill switch, guardrails, routing), and returns a cited a
 - `POST /v1/ask` ({question, roles}): the closed-loop RAG flow.
 - `POST /v1/notebooks/{id}/ask/stream`: the same flow in a notebook, streamed. If the reader stops it, the
   text so far is saved as `stopped` and is never marked grounded.
+- `/v1/pages`: documents people write here. A colleague who can read the same sources approves an exact
+  version, and every step is on a sealed log (`docs/adr/ADR-004-pages-and-approval.md`).
 - Governance: no entitled sources means a refusal with no model call (no data, no answer); a tripped kill
   switch or a guardrail block upstream is surfaced to the caller with its `trace_id`.
 - Typed HTTP clients for Harbour and Lighthouse; the pillar boundary is enforced by a test.

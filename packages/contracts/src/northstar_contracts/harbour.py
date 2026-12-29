@@ -39,3 +39,14 @@ class SearchResponse(BaseModel):
     documents: list[DocumentRead] = []
     # Chosen documents that were removed, or that the caller's roles do not cover. Harbour does not say which.
     unavailable: list[str] = []
+
+
+class DocumentAccessRequest(BaseModel):
+    """POST /documents/readable: which of these documents may the signed-in user read?"""
+
+    doc_ids: list[str] = Field(max_length=1000)
+
+
+class DocumentAccess(BaseModel):
+    # One that is missing here was removed or is not covered by the user's roles. Harbour does not say which.
+    readable: list[str]

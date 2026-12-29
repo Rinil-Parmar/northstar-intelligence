@@ -95,6 +95,13 @@ def catalog_stats(session_factory: sessionmaker) -> dict[str, Any]:
     }
 
 
+def readable_among(session_factory: sessionmaker, roles: Collection[str], doc_ids: list[str]) -> list[str]:
+    """Which of these documents exist and are covered by these roles."""
+    where = [Chunk.doc_id.in_(doc_ids), visible_to(list(roles), Chunk.entitlements)]
+    with session_factory() as s:
+        return sorted(s.scalars(select(Chunk.doc_id).where(*where).distinct()))
+
+
 def readable_documents(
     session_factory: sessionmaker, roles: Collection[str], name: str, limit: int
 ) -> dict[str, Any]:

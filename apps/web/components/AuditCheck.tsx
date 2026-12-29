@@ -4,14 +4,17 @@ import { useState } from "react";
 
 import type { AuditCheckResult } from "@/lib/types";
 
-const LOGS: { key: "lighthouse" | "harbour"; name: string }[] = [
+type Log = "lighthouse" | "harbour" | "navigator";
+
+const LOGS: { key: Log; name: string }[] = [
   { key: "lighthouse", name: "Activity log" },
   { key: "harbour", name: "Data access log" },
+  { key: "navigator", name: "Page approvals" },
 ];
 
-type Results = Record<"lighthouse" | "harbour", AuditCheckResult | null>;
+type Results = Record<Log, AuditCheckResult | null>;
 
-// Asks both services to re-check every audit record against its seal. It reads the whole log, so it runs
+// Asks each service to re-check every audit record against its seal. It reads the whole log, so it runs
 // when someone asks and never on page load.
 export function AuditCheck() {
   const [checking, setChecking] = useState(false);

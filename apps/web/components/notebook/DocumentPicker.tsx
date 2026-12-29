@@ -14,13 +14,17 @@ export function scopeLabel(docIds: string[] | null): string {
   return docIds.length === 1 ? docIds[0] : `${docIds.length} documents`;
 }
 
-/** Choose which documents a notebook answers from. Saves null for all of them. */
+/** Choose documents by name. The button on the left saves null: every document for a notebook, none for a page. */
 export function DocumentPicker({
   chosen,
+  subtitle = "This notebook will answer only from the ones you pick",
+  nullLabel = "Use all my documents",
   onSave,
   onClose,
 }: {
   chosen: string[] | null;
+  subtitle?: string;
+  nullLabel?: string;
   onSave: (docIds: string[] | null) => void;
   onClose: () => void;
 }) {
@@ -33,7 +37,7 @@ export function DocumentPicker({
   return (
     <Modal
       title="Choose documents"
-      subtitle="This notebook will answer only from the ones you pick"
+      subtitle={subtitle}
       onClose={onClose}
       footer={
         <>
@@ -41,7 +45,7 @@ export function DocumentPicker({
             onClick={() => onSave(null)}
             className="mr-auto rounded-md px-3 py-2 text-[13px] font-medium text-blue-700 hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            Use all my documents
+            {nullLabel}
           </button>
           <button onClick={onClose} className="rounded-md border border-slate-200 bg-white px-4 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
             Cancel
@@ -125,7 +129,7 @@ export function DocumentPicker({
       </div>
       <p aria-live="polite" className="mt-2 text-[12px] text-slate-500">
         {full
-          ? `${MOST} is the most a notebook can use. Remove one to add another.`
+          ? `${MOST} is the most you can choose. Remove one to add another.`
           : data && data.total > data.documents.length
             ? `Showing the newest ${data.documents.length} of ${data.total}. Search to find the others.`
             : "Only documents your roles can read are listed."}

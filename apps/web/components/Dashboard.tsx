@@ -138,6 +138,7 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
   const registryQ = useQuery(queries.registry());
   const notebooksQ = useQuery(queries.notebooks());
   const reviewsQ = useLive(queries.reviews());
+  const pagesQ = useLive(queries.pageReviews());
   const changesQ = useLive({ ...queries.changes(), enabled: isCompliance });
 
   // A failed check means our own web server did not answer, so nothing behind it can be reached.
@@ -176,9 +177,15 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
       note: `${agentName(r.agent_key)} run started by ${r.owner}`,
       href: `/navigator/agents?run=${r.id}`,
     })),
+    ...(pagesQ.data?.pages ?? []).map((p) => ({
+      id: p.id,
+      title: p.title,
+      note: `Page written by ${p.owner}`,
+      href: `/navigator/pages/${p.id}?version=${p.version}`,
+    })),
   ];
-  const approvalsLoading = reviewsQ.isPending || (isCompliance && changesQ.isPending);
-  const approvalsFailed = reviewsQ.isError || changesQ.isError;
+  const approvalsLoading = reviewsQ.isPending || pagesQ.isPending || (isCompliance && changesQ.isPending);
+  const approvalsFailed = reviewsQ.isError || pagesQ.isError || changesQ.isError;
 
   const firstName = user.name.split(/\s+/)[0];
   const updatedAt = Math.max(catalogQ.dataUpdatedAt, metricsQ.dataUpdatedAt);
