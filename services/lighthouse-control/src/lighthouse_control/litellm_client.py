@@ -49,8 +49,8 @@ class LiteLLMClient:
     ) -> None:
         self._base = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        self._timeout = timeout
-        self._transport = transport
+        # Kept for the life of the service: setting one up takes about a second, which every call used to pay.
+        self._http = httpx.Client(timeout=timeout, transport=transport)
 
     def _payload(self, model: str, prompt: str, metadata: dict | None) -> dict:
         payload: dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}
@@ -62,10 +62,9 @@ class LiteLLMClient:
 
     def complete(self, model: str, prompt: str, metadata: dict | None = None) -> dict:
         payload = self._payload(model, prompt, metadata)
-        with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
-            resp = client.post(f"{self._base}/chat/completions", json=payload, headers=self._headers)
-            resp.raise_for_status()
-            data = resp.json()
+        resp = self._http.post(f"{self._base}/chat/completions", json=payload, headers=self._headers)
+        resp.raise_for_status()
+        data = resp.json()
         return {
             "content": data["choices"][0]["message"]["content"],
             "model": data.get("model", model),
@@ -76,12 +75,8 @@ class LiteLLMClient:
         """Yield {"content": text} as the model writes, then its token usage once at the end."""
         payload = self._payload(model, prompt, metadata)
         payload |= {"stream": True, "stream_options": {"include_usage": True}}
-        with (
-            httpx.Client(timeout=self._timeout, transport=self._transport) as client,
-            client.stream(
-                "POST", f"{self._base}/chat/completions", json=payload, headers=self._headers
-            ) as resp,
-        ):
+        url = f"{self._base}/chat/completions"
+        with self._http.stream("POST", url, json=payload, headers=self._headers) as resp:
             resp.raise_for_status()
             for line in _lines(resp.iter_text()):
                 if not line.startswith("data:"):

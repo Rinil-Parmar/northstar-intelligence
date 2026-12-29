@@ -701,3 +701,22 @@ entries. Each agent reads the latest 2 entries at session startup.
   could sign as anyone until company login replaces it in T-019.
 - Next recommended task: T-041 Part B, safer AI: mask private data before the model, catch disguised and
   reworded attacks, attack tests in CI (claude builds, codex audits).
+
+## [T-041] Security Part B: safer AI
+- Agent: claude
+- Branch: `feat/T-041b-safer-ai` (PR #47)
+- What changed: private data is masked before the model, before embedding, and in what Navigator stores
+  (`packages/contracts/src/northstar_contracts/pii.py`, shared by all three services). Lighthouse undoes
+  disguises before its rules run (`disguise.py`) and covers French. Harbour asks Lighthouse to scan every
+  upload for hidden instructions and stores nothing if the scan cannot run. A small AI check for reworded
+  attacks (`ai_check.py`) is built and off by default. Rule changes now reach an existing database on start,
+  and leave the on or off switch alone.
+- How to test: `uv run pytest -q` in each service and in `evals/`. `uv run python attack_report.py` in `evals/`
+  scores the rules, and `--ai` measures the AI check. The PR has the steps to try it in the app.
+- Verified: 2026-12-29 yes
+- Note: the rules catch none of the 10 reworded attacks, the AI check catches all 10. We wrote the attack set
+  ourselves, so real attacks will score lower. Lighthouse must be running before uploads or seeding. On
+  Windows, `localhost` in a service address adds about 2 seconds to each new connection; use `127.0.0.1`.
+- Open decision for me: whether to turn the AI check on in Lighthouse (about 0.8s and $0.00003 a question).
+- Next recommended task: T-041 Part C, control and proof: a second approver, tamper-evident audit, login
+  limits, load tests, SBOM (claude builds, codex audits).

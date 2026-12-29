@@ -24,6 +24,8 @@ class Settings(BaseSettings):
         default="", validation_alias=AliasChoices("LITELLM_API_KEY", "LITELLM_MASTER_KEY")
     )
     embedding_model: str = "text-embedding-3-small"
+    # Lighthouse checks every document for hidden instructions before it is stored.
+    lighthouse_base_url: str = "http://127.0.0.1:8002"
 
 
 @lru_cache

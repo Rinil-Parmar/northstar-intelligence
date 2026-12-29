@@ -33,7 +33,8 @@ def test_only_compliance_can_change_a_control(client):
     assert client.post("/v1/killswitch/agent-1", json=STOP, headers=risk).status_code == 403
     assert client.patch("/v1/guardrails/injection", json={"enabled": False}, headers=risk).status_code == 403
     assert client.get("/v1/killswitch/agent-1").json()["tripped"] is False
-    assert all(g["enabled"] for g in client.get("/v1/guardrails").json()["guardrails"])
+    guards = {g["key"]: g["enabled"] for g in client.get("/v1/guardrails").json()["guardrails"]}
+    assert guards["injection"] is True
 
 
 def test_the_audit_names_the_signed_user_not_the_claimed_one(client):

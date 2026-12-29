@@ -11,8 +11,10 @@ import os
 import uuid
 from typing import Annotated
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from northstar_contracts.identity import current_identity, protect
+from northstar_contracts.pii import mask_pii, strip_invisible
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
@@ -21,6 +23,7 @@ from .catalog import NotEntitled, document_detail
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
 from .db import DocRegistry, VaultSource, init_db, make_engine, make_session_factory
+from .document_scan import DocumentScanner, LighthouseScanner
 from .embeddings import DeterministicEmbeddingClient, EmbeddingClient, LiteLLMEmbeddingClient
 from .index import SEARCH_MODES, index_document, search
 from .loaders import LoaderError, extract
@@ -58,8 +61,10 @@ def create_app(
     session_factory: sessionmaker | None = None,
     settings: Settings | None = None,
     embed_client: EmbeddingClient | None = None,
+    scanner: DocumentScanner | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    scanner = scanner or LighthouseScanner(settings.lighthouse_base_url)
     if session_factory is None:
         engine = make_engine(settings.database_url)
         init_db(engine)
@@ -128,7 +133,24 @@ def create_app(
             reason = f"You can only publish to roles you hold. You do not hold: {', '.join(not_mine)}."
             raise HTTPException(status_code=403, detail={"trace_id": trace_id, "reasons": [reason]})
 
-        spans = detect(doc.content)
+        try:
+            scan = scanner.scan(doc.content)
+        except httpx.HTTPError as e:
+            # Not stored unchecked: one bad document would reach every question that retrieves it.
+            logger.exception("the document scan failed: doc=%s", doc.id)
+            reason = "The safety scan is not available, so the document was not stored. Try again."
+            raise HTTPException(status_code=502, detail={"trace_id": trace_id, "reasons": [reason]}) from e
+        if scan.decision != "allow":
+            record_audit(
+                session_factory,
+                trace_id=trace_id,
+                policy_decision="quarantine",
+                detail=f"{me.email} tried to publish '{doc.id}': {'; '.join(scan.reasons)}",
+            )
+            raise HTTPException(status_code=422, detail={"trace_id": trace_id, "reasons": scan.reasons})
+
+        content = strip_invisible(doc.content)
+        spans = detect(content)
         issued: set[str] = set()
 
         def tokenize(entity_type: str, value: str) -> str:
@@ -136,7 +158,7 @@ def create_app(
             issued.add(token)
             return token
 
-        masked = mask(doc.content, spans, tokenize)
+        masked = mask(content, spans, tokenize)
 
         with session_factory() as s:
             s.add(
@@ -268,10 +290,12 @@ def create_app(
             raise HTTPException(status_code=422, detail=f"mode must be one of {list(SEARCH_MODES)}")
         trace_id = current_trace_id() or str(uuid.uuid4())
         roles = current_identity().narrow(req.roles)
+        # The query is sent out for embedding, so private data in it is masked first.
+        query, _ = mask_pii(req.query)
         hits = search(
             session_factory,
             embed_client,
-            query=req.query,
+            query=query,
             roles=roles,
             top_k=req.top_k,
             mode=req.mode,

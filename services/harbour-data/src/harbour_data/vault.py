@@ -28,8 +28,10 @@ class Vault:
 
     @staticmethod
     def _normalize(value: str) -> str:
-        digits = re.sub(r"\D", "", value)
-        return digits or value
+        # Letters matter where there are any: two emails can hold the same digits and be different people.
+        if any(c.isalpha() for c in value):
+            return re.sub(r"\s", "", value).lower()
+        return re.sub(r"\D", "", value) or value
 
     def token_for(self, entity_type: str, value: str) -> str:
         norm = self._normalize(value)

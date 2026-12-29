@@ -107,7 +107,8 @@ and `:8002` - so with the services on the ports above, no extra config is needed
 ## 5. Try it end to end
 
 1. **Seed Harbour.** Run `python scripts/seed_harbour.py`, or add one document in the web app under
-   **Harbour**. Harbour runs quality gates, masks PII into the vault, and indexes the masked chunks. The
+   **Harbour**. Lighthouse must be running, because it scans each document for hidden instructions before
+   Harbour stores it. Harbour runs quality gates, masks PII into the vault, and indexes the masked chunks. The
    pillars only accept signed requests, so the "Try it out" buttons in `/docs` answer 401.
 2. **Ask Navigator.** In the web app, open **Navigator** and ask a question. The answer is retrieved from
    the Harbour sources your role is entitled to, routed through Lighthouse, and returned with citations

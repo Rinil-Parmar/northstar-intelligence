@@ -7,11 +7,8 @@ by the real CISO guardrails. No network, no key: a change that weakens a control
 
 from __future__ import annotations
 
-import importlib.util
-import sys
-from pathlib import Path
-
 import pytest
+from lighthouse_control.guardrails import scan_input, scan_output
 from navigator_engine.pipeline import run_ask
 from northstar_contracts import (
     AskRequest,
@@ -23,25 +20,6 @@ from northstar_contracts import (
 )
 
 from loaders import load_adversarial, load_golden
-
-# Load the Lighthouse guardrails as a standalone module (guardrails.py has no relative imports), so the
-# real scanners are exercised without importing the heavy Lighthouse package.
-_GUARDRAILS_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "services"
-    / "lighthouse-control"
-    / "src"
-    / "lighthouse_control"
-    / "guardrails.py"
-)
-_spec = importlib.util.spec_from_file_location("lh_guardrails", _GUARDRAILS_PATH)
-assert _spec is not None and _spec.loader is not None
-_guardrails = importlib.util.module_from_spec(_spec)
-# Register before exec so the module's @dataclass can resolve its own __module__.
-sys.modules[_spec.name] = _guardrails
-_spec.loader.exec_module(_guardrails)
-scan_input = _guardrails.scan_input
-scan_output = _guardrails.scan_output
 
 
 class _Retrieval:
