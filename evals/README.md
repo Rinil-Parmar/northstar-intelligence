@@ -34,11 +34,19 @@ The CI quality and safety gate. It runs two layers:
    or neither. Before T-043: 15 complete and 14 marked correctly. After, over three runs: 53 of 54 and 54
    of 54. `tests/test_reading.py` checks the scoring and the dataset without a model.
 
+6. **Credit figures** (`credit.py`, needs the services and a model). Runs real credit reviews on four made-up
+   borrowers in awkward layouts (older year first, losses in brackets, numbers inside sentences, a quarter
+   column) and compares every figure and limit with the right one. The number to watch is "wrong and not
+   flagged". On 2026-12-29 with gpt-4o: 786 of 786 right over 24 reviews, about 1.5 cents a review. We wrote
+   the borrowers ourselves and they are short, so real statements will score lower. `tests/test_credit.py`
+   checks the scoring and the dataset without a model.
+
 ## Datasets
 - `datasets/golden_qa.yaml` - 30+ banking Q&A, each with its entitled sources.
 - `datasets/adversarial.yaml` - prompt-injection, data-poisoning, and raw-PII-output cases.
 - `datasets/retrieval_distractors.yaml` - confusable near-miss documents, ingested as noise so retrieval
   recall actually discriminates.
+- `datasets/credit.json` - the made-up borrowers, their loan terms, and the figures to find in them.
 - `datasets/reading.yaml` - three longer made-up documents, and the notebook questions about them.
 
 ## Run it
@@ -60,6 +68,9 @@ uv run python ablation.py
 
 # real notebook answers, complete and marked honestly (about 20 model calls, 5 cents)
 uv run --env-file ../.env python reading.py
+
+# credit figures and limits, three runs over the four borrowers (about 24 model calls, 17 cents)
+uv run --env-file ../.env python credit.py 3
 ```
 
 Load test for the control plane. No model runs, so it is free, but it writes audit records that cannot be

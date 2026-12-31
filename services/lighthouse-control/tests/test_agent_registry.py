@@ -28,6 +28,7 @@ def test_inventory_lists_seeded_agents_with_governance_fields(session_factory, r
 
     assert {i: a["name"] for i, a in agents.items()} == {
         "policy-expense": "Policy & Expense",
+        "credit-review": "Credit Review",
         "credit-risk": "Credit Risk",
         "notebook-assistant": "Notebook assistant",
     }
@@ -49,7 +50,9 @@ def test_the_old_shared_names_are_retired(session_factory, redis_client, setting
     )
 
     body = client.get("/v1/agents").json()
-    assert [a["name"] for a in body["agents"]] == ["Credit Risk", "Notebook assistant", "Policy & Expense"]
+    assert [a["name"] for a in body["agents"]] == [
+        "Credit Review", "Credit Risk", "Notebook assistant", "Policy & Expense"
+    ]
     assert body["unregistered"] == []
 
 

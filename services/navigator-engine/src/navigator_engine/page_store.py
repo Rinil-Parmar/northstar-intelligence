@@ -14,39 +14,22 @@ The rules, all kept here and not in the routes so they cannot be forgotten:
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
+from .access import Reader, Refused
 from .db import PAGE_LOG, Page, PageEvent, PageVersion
 from .page_content import EMPTY, content_hash, plain_text, private_data
 
 UNTITLED = "Untitled page"
 
 
-class PageError(Exception):
-    def __init__(self, status_code: int, reason: str) -> None:
-        super().__init__(reason)
-        self.status_code = status_code
-        self.reason = reason
-
-
-@dataclass(frozen=True)
-class Reader:
-    """The signed-in person, and how to ask Harbour which documents they can read."""
-
-    email: str
-    roles: list[str]
-    readable: Callable[[list[str]], set[str]]
-
-
-def _not_found() -> PageError:
+def _not_found() -> Refused:
     # Also the answer for a page they may not see, so its existence stays private.
-    return PageError(404, "This page does not exist, or you do not have access to it.")
+    return Refused(404, "This page does not exist, or you do not have access to it.")
 
 
 def _hash(v: PageVersion) -> str:
@@ -99,7 +82,7 @@ def _lock_mine(s: Session, page_id: str, me: Reader) -> PageVersion:
 
 def _same_text(v: PageVersion, revision: int) -> None:
     if v.revision != revision:
-        raise PageError(409, "This page was changed somewhere else since you opened it. Reload it first.")
+        raise Refused(409, "This page was changed somewhere else since you opened it. Reload it first.")
 
 
 # --- Reading ---
@@ -170,7 +153,7 @@ def get_page(sf: sessionmaker, me: Reader, page_id: str, number: int | None = No
         seen = _openable(page.owner, _versions(s, page_id), me)
         if not seen:
             if mine:
-                raise PageError(403, "You no longer have access to every document this page was written from.")
+                raise Refused(403, "You no longer have access to every document this page was written from.")
             raise _not_found()
         if number is not None:
             v = next((x for x in seen if x.number == number), None)
@@ -189,7 +172,7 @@ def get_page(sf: sessionmaker, me: Reader, page_id: str, number: int | None = No
         if v.status == "approved":
             signed = [e.content_hash for e in events if e.event == "approved" and e.version == v.number]
             if signed != [_hash(v)]:
-                raise PageError(409, "This page does not match the text that was approved, so it is not shown.")
+                raise Refused(409, "This page does not match the text that was approved, so it is not shown.")
         return {
             "id": page.id,
             "owner": page.owner,
@@ -249,19 +232,19 @@ def save_draft(
     team: list[str],
 ) -> dict[str, Any]:
     if not set(team) <= set(me.roles):
-        raise PageError(422, "You can only share a page with your own teams.")
+        raise Refused(422, "You can only share a page with your own teams.")
     with sf() as s:
         v = _lock_mine(s, page_id, me)
         if v.status != "draft":
-            raise PageError(409, "This version can no longer be edited.")
+            raise Refused(409, "This version can no longer be edited.")
         title = title or UNTITLED
         if v.revision == revision + 1 and (v.title, v.body, v.doc_ids, v.team) == (title, body, doc_ids, team):
             # The same save again: it worked the first time, but the answer got lost on the way back.
             return {"revision": v.revision, "private": private_data(v.title, v.body)}
         _same_text(v, revision)
         added = sorted(set(doc_ids) - set(v.doc_ids))
-        if added and not me.readable(added).issuperset(added):
-            raise PageError(422, "One of these documents is not available to you.")
+        if added and not me.can_read_all(added):
+            raise Refused(422, "One of these documents is not available to you.")
         v.title, v.body, v.doc_ids, v.team = title, body, doc_ids, team
         v.revision += 1
         v.updated_at = datetime.now(UTC)
@@ -273,18 +256,18 @@ def submit(sf: sessionmaker, me: Reader, page_id: str, revision: int, trace_id: 
     with sf() as s:
         v = _lock_mine(s, page_id, me)
         if v.status != "draft":
-            raise PageError(409, "This version is already submitted.")
+            raise Refused(409, "This version is already submitted.")
         _same_text(v, revision)
         if v.title == UNTITLED:
-            raise PageError(422, "Give the page a title first.")
+            raise Refused(422, "Give the page a title first.")
         if not plain_text(v.body).strip():
-            raise PageError(422, "The page is empty.")
+            raise Refused(422, "The page is empty.")
         if not v.doc_ids and not v.team:
-            raise PageError(422, "Add the documents this page is based on, or choose which teams can read it.")
+            raise Refused(422, "Add the documents this page is based on, or choose which teams can read it.")
         if found := private_data(v.title, v.body):
-            raise PageError(422, f"This page contains {' and '.join(found)}. Remove it, then submit again.")
-        if v.doc_ids and not me.readable(v.doc_ids).issuperset(v.doc_ids):
-            raise PageError(403, "You no longer have access to every document this page was written from.")
+            raise Refused(422, f"This page contains {' and '.join(found)}. Remove it, then submit again.")
+        if v.doc_ids and not me.can_read_all(v.doc_ids):
+            raise Refused(403, "You no longer have access to every document this page was written from.")
         v.status, v.submitted_at = "in_review", datetime.now(UTC)
         v.note = v.decided_by = v.decided_at = None
         _log(s, v, "submitted", me.email, trace_id)
@@ -295,7 +278,7 @@ def withdraw(sf: sessionmaker, me: Reader, page_id: str, trace_id: str) -> None:
     with sf() as s:
         v = _lock_mine(s, page_id, me)
         if v.status != "in_review":
-            raise PageError(409, "This page is not waiting for review.")
+            raise Refused(409, "This page is not waiting for review.")
         v.status, v.submitted_at = "draft", None
         _log(s, v, "withdrawn", me.email, trace_id)
         s.commit()
@@ -306,15 +289,15 @@ def decide(
 ) -> None:
     """Sign off, or send back, exactly the text this person was shown."""
     if not approve and not note:
-        raise PageError(422, "Say what needs to change, so the author knows what to do.")
+        raise Refused(422, "Say what needs to change, so the author knows what to do.")
     with sf() as s:
         page, v = _lock(s, page_id)
         if not _openable(page.owner, [v], me):
             raise _not_found()
         if page.owner == me.email:
-            raise PageError(403, "You wrote this page, so someone else has to approve it.")
+            raise Refused(403, "You wrote this page, so someone else has to approve it.")
         if v.number != version or v.status != "in_review":
-            raise PageError(409, "This version is no longer waiting for review.")
+            raise Refused(409, "This version is no longer waiting for review.")
         _same_text(v, revision)
         v.status = "approved" if approve else "draft"
         v.note = note or None
@@ -330,9 +313,9 @@ def new_version(sf: sessionmaker, me: Reader, page_id: str, trace_id: str) -> No
     with sf() as s:
         old = _lock_mine(s, page_id, me)
         if old.status != "approved":
-            raise PageError(409, "There is already a newer version of this page.")
+            raise Refused(409, "There is already a newer version of this page.")
         if not _openable(me.email, [old], me):
-            raise PageError(403, "You no longer have access to every document this page was written from.")
+            raise Refused(403, "You no longer have access to every document this page was written from.")
         v = PageVersion(
             page_id=page_id,
             number=old.number + 1,
@@ -352,7 +335,7 @@ def discard_draft(sf: sessionmaker, me: Reader, page_id: str, trace_id: str) -> 
     with sf() as s:
         v = _lock_mine(s, page_id, me)
         if v.status != "draft":
-            raise PageError(409, "Only a draft can be deleted.")
+            raise Refused(409, "Only a draft can be deleted.")
         _log(s, v, "discarded", me.email, trace_id)
         s.delete(v)
         if gone := v.number == 1:

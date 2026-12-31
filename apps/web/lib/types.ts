@@ -324,6 +324,86 @@ export interface PageDetail {
   history: PageEvent[];
 }
 
+// Credit reviews (T-044): the AI copies figures, a person confirms them, code works out the ratios.
+export type CreditStatus = "new" | "checking" | "confirmed";
+export type CreditOutcome = "pass" | "close" | "breach" | "unknown" | "by_hand" | "unsettled";
+
+export interface CreditReviewList {
+  reviews: {
+    id: string;
+    borrower: string;
+    owner: string;
+    mine: boolean;
+    status: CreditStatus;
+    year: number | null;
+    limits: Partial<Record<CreditOutcome, number>>;
+    updated_at: string;
+  }[];
+  total: number;
+}
+
+interface CreditEntry {
+  printed: string | null; // as the document shows it, null when a person typed it
+  doc_id: string | null;
+  passage: number | null;
+  state: "found" | "unsure" | "accepted" | "entered";
+  why: string | null; // why it is unsure
+}
+
+export interface CreditFigure extends CreditEntry {
+  key: string;
+  year: number;
+  value: string; // in dollars
+  unit: string | null;
+}
+
+export interface CreditLimit extends CreditEntry {
+  id: number;
+  metric: string;
+  name: string;
+  kind: "min" | "max";
+  value: string | null;
+  condition: string | null;
+}
+
+export interface CreditEvent {
+  event: "started" | "read" | "changed" | "confirmed" | "reopened" | "deleted";
+  actor: string;
+  note: string | null;
+  at: string;
+}
+
+export interface CreditReview {
+  id: string;
+  borrower: string;
+  owner: string;
+  mine: boolean;
+  status: CreditStatus;
+  revision: number;
+  statement_docs: string[];
+  terms_docs: string[];
+  documents: { doc_id: string; read: number; total: number }[];
+  years: number[]; // newest first
+  figures: CreditFigure[];
+  limits: CreditLimit[];
+  results: {
+    years: {
+      year: number;
+      ebitda: string | null;
+      ebitda_why: string | null;
+      ratios: Record<string, { value: string | null; why: string | null }>;
+      checks: { ok: boolean; text: string }[];
+    }[];
+    limits: { id: number; outcome: CreditOutcome; actual: string | null; why: string | null }[];
+  };
+  concerns: string[];
+  open: number; // how many entries still need a person
+  names: Record<string, string>;
+  metrics: Record<string, { label: string; formula: string }>;
+  ebitda_formula: string;
+  history: CreditEvent[];
+}
+
 // Observability Trace Explorer (T-017). Audit rows merged across pillars by trace_id.
 export interface TraceStepRow {
   pillar: "harbour" | "lighthouse";

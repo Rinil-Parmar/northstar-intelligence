@@ -2,43 +2,78 @@
   {
     "id": "comm_lending_memo_q4",
     "source": "commercial-lending",
-    "entitlements": ["Risk"],
+    "entitlements": [
+      "Risk"
+    ],
     "content": "Commercial lending credit memo for Maple Ridge Logistics Inc. The borrower requested a 4.5 million dollar revolving facility to fund fleet expansion. Primary contact Daniel Okafor, SIN 046 454 286, operating account 100-928-4471 at the Toronto main branch. Debt service coverage ratio is 1.8 and the facility is secured against receivables and two commercial properties. Recommendation: approve at prime plus 150 basis points with quarterly covenant review. Risk rating BBB, internal grade 4, with a watchlist flag removed in November after the refinancing of the subordinated note."
   },
   {
     "id": "retail_mortgage_summary",
     "source": "retail-mortgages",
-    "entitlements": ["Wealth"],
+    "entitlements": [
+      "Wealth"
+    ],
     "content": "Residential mortgage renewal summary for a primary residence in Oakville. Borrower Priya Nair, SIN 123 456 782, holds a five year fixed mortgage with an outstanding balance of 612000 dollars at 4.79 percent. Linked payment card 4111 1111 1111 1111 is used for the monthly draw. Loan to value is 68 percent after the latest appraisal. The client qualifies for the wealth banking tier and was offered a blended rate renewal to avoid a discharge. No arrears in the trailing 24 months and the stress test passes at the qualifying rate."
   },
   {
     "id": "aml_screening_note",
     "source": "financial-crime",
-    "entitlements": ["Compliance", "Risk"],
+    "entitlements": [
+      "Compliance",
+      "Risk"
+    ],
     "content": "AML transaction screening note. A series of structured cash deposits into account 200-553-9981 triggered rule TM-14 for potential smurfing. Aggregate value 48500 dollars across nine deposits in eleven days, each below the 10000 dollar reporting threshold. The counterparty account 200-553-0147 is linked to a money services business under enhanced due diligence. A suspicious transaction report is being prepared for FINTRAC. Recommend a temporary hold and escalation to the financial crime unit for interview. No prior STR on file for this client, onboarded in 2024."
   },
   {
     "id": "credit_bureau_extract",
     "source": "credit-bureau",
-    "entitlements": ["Risk"],
+    "entitlements": [
+      "Risk"
+    ],
     "content": "Credit bureau extract for an unsecured lending decision. Applicant Grace Thompson, SIN 046 454 287, bureau score 742, three active tradelines with a total limit of 55000 dollars and 31 percent utilization. One historical late payment 38 months ago, no collections, no bankruptcies. Hard inquiries in the last six months total two. The adjudication model recommends approval for a 20000 dollar line at a 12.9 percent annual rate. Thin-file indicators are absent and the income verification passed through the payroll connector."
   },
   {
     "id": "osfi_e23_model_note",
     "source": "model-risk",
-    "entitlements": ["Compliance"],
+    "entitlements": [
+      "Compliance"
+    ],
     "content": "OSFI E-23 model inventory note for the commercial credit scoring model version 3.2. The model is tier 1 under the model risk management framework and is owned by Risk Analytics with annual independent validation. Last validation concluded in September with no high findings and two medium findings on data drift monitoring, both remediated. The model registry records the training window, feature lineage, challenger results, and the approval of the senior model risk committee. A kill switch and an immutable audit trail are in place for every scoring request routed through the control plane."
   },
   {
     "id": "fx_desk_commentary",
     "source": "market-data",
-    "entitlements": ["Risk", "Wealth"],
+    "entitlements": [
+      "Risk",
+      "Wealth"
+    ],
     "content": "FX desk commentary for the Canadian dollar. The pair traded in a narrow band ahead of the central bank decision, with implied volatility falling to the low end of the quarterly range. Corporate hedging flow was two-way, with exporters selling US dollars into strength and importers buying on dips. The desk expects range-bound trading until the employment print, with risk skewed to a stronger loonie if the data surprises to the upside. Derivatives book delta is near flat and the overnight gamma position is small."
   },
   {
     "id": "employee_expense_policy",
     "source": "finance-policy",
-    "entitlements": ["Compliance", "Wealth"],
+    "entitlements": [
+      "Compliance",
+      "Wealth"
+    ],
     "content": "Employee travel and expense policy. A client dinner or other client meal can be expensed when it has a clear business purpose and the claim names the client and everyone who attended. Client meals are limited to 150 dollars per person. An itemized receipt is required for any expense over 25 dollars. Any single expense over 1000 dollars needs approval from a reviewer before it is reimbursed. Personal purchases, cash gifts and fines cannot be expensed. Claims must be submitted within 30 days of the expense."
+  },
+  {
+    "id": "northern_pine_statements_2025",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Northern Pine Millwork Ltd.\nAudited financial statements for the years ended December 31, 2025 and 2024. All amounts are in thousands of Canadian dollars.\n\nStatement of income\n                                   2025      2024\nRevenue                          48,210    44,905\nCost of sales                    36,640    33,980\nGross profit                     11,570    10,925\nSelling and administrative        6,070     5,735\nDepreciation and amortization     1,500     1,450\nInterest expense                    900       870\nIncome before income taxes        3,100     2,870\nIncome tax expense                  820       760\nNet income                        2,280     2,110\n\nBalance sheet as at December 31\n                                   2025      2024\nCash                              1,120       980\nAccounts receivable               7,480     7,010\nInventory                         5,400     5,130\nTotal current assets             14,000    13,120\nProperty and equipment           19,000    17,900\nTotal assets                     33,000    31,020\nBank indebtedness                 2,000     2,300\nAccounts payable                  6,400     6,050\nCurrent portion of long-term debt 1,600     1,500\nTotal current liabilities        10,000     9,850\nLong-term debt                    9,000    10,050\nDeferred taxes                    1,000       400\nTotal liabilities                20,000    20,300\nShare capital                     1,000     1,000\nRetained earnings                12,000     9,720\nTotal shareholders' equity       13,000    10,720\n\nStatement of cash flows\n                                   2025      2024\nCash from operating activities    3,410     3,120\nPurchase of equipment            (2,600)   (1,900)\nRepayment of long-term debt      (1,600)   (1,500)\n"
+  },
+  {
+    "id": "northern_pine_credit_agreement",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Credit agreement between NorthStar Bank and Northern Pine Millwork Ltd., dated March 14, 2023.\nFacility: a term loan of $12,000,000 and an operating line of $4,000,000. Interest is prime plus 1.25% a year.\n\nArticle 7. Financial covenants\n7.1 The Borrower shall maintain at all times a Debt Service Coverage Ratio of not less than 1.25 to 1.00, tested each year on the audited financial statements.\n7.2 The Borrower shall not permit the ratio of Funded Debt to EBITDA to exceed 2.50 to 1.00.\n7.3 The Borrower shall maintain a Current Ratio of at least 1.35 to 1.00.\n7.4 The ratio of Total Liabilities to Shareholders' Equity shall not exceed 1.50 to 1.00.\n7.5 Capital expenditures in any fiscal year shall not exceed $3,000,000 without the written consent of the Bank.\n\nArticle 8. Reporting\nThe Borrower shall deliver audited financial statements within 120 days after the end of each fiscal year.\n"
   }
 ]

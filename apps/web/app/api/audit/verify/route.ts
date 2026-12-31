@@ -21,10 +21,11 @@ export async function GET() {
   if (!session?.roles.includes("Compliance")) {
     return NextResponse.json({ error: "Only Compliance can check the audit logs" }, { status: 403 });
   }
-  const [lighthouse, harbour, navigator] = await Promise.all([
+  const [lighthouse, harbour, navigator, credit] = await Promise.all([
     check(`${PILLARS.lighthouse}/v1/audit/verify`),
     check(`${PILLARS.harbour}/audit/verify`),
     check(`${PILLARS.navigator}/v1/pages/log/verify`),
+    check(`${PILLARS.navigator}/v1/credit-reviews/log/verify`),
   ]);
-  return NextResponse.json({ lighthouse, harbour, navigator });
+  return NextResponse.json({ lighthouse, harbour, navigator, credit });
 }

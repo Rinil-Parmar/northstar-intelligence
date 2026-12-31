@@ -1,8 +1,8 @@
-"""Navigator persistence: notebooks and their messages, agent runs, and pages.
+"""Navigator persistence: notebooks and their messages, agent runs, pages, and credit reviews.
 
 Navigator owns its own data, so these tables live in the engine, not in Harbour or Lighthouse. Every
 notebook is scoped to an owner (the signed-in user), which is also an RBAC boundary: you only see your
-own notebooks. Who can see a page is decided in page_store.
+own notebooks. Who can see a page or a credit review is decided in page_store and credit_store.
 """
 
 from __future__ import annotations
@@ -179,6 +179,63 @@ PAGE_LOG = AuditChain(
 )
 
 
+class CreditReview(Base):
+    """One review of a business borrower. What the AI found, what a person made of it, and the results."""
+
+    __tablename__ = "nav_credit_review"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    owner: Mapped[str] = mapped_column(String(160), index=True)
+    borrower: Mapped[str] = mapped_column(String(160))
+    statement_docs: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    terms_docs: Mapped[list[str]] = mapped_column(ARRAY(Text))  # the loan agreement and lending policy
+    # new (nothing read yet) | checking (a person is checking the figures) | confirmed (locked)
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)
+    years: Mapped[list] = mapped_column(JSON, default=list)
+    figures: Mapped[list] = mapped_column(JSON, default=list)  # see credit_reading.Figure
+    limits: Mapped[list] = mapped_column(JSON, default=list)  # see credit_reading.Limit
+    documents: Mapped[list] = mapped_column(JSON, default=list)  # how much of each one was read
+    # The worked-out ratios as they were confirmed, so a later change to the maths cannot change an old review.
+    results: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)  # goes up with every change
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CreditEvent(Base):
+    """The sealed record of a review: what the AI read, every correction, and who confirmed what."""
+
+    __tablename__ = "nav_credit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    review_id: Mapped[str] = mapped_column(String(36), index=True)
+    event: Mapped[str] = mapped_column(String(16))  # started | read | changed | confirmed | reopened | deleted
+    actor: Mapped[str] = mapped_column(String(160))
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    trace_id: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class CreditLogHead(Base):
+    """The seal on the credit log. One row."""
+
+    __tablename__ = "nav_credit_log_head"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rows: Mapped[int] = mapped_column(Integer)
+    last_hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(64))
+
+
+CREDIT_LOG = AuditChain(
+    CreditEvent,
+    CreditLogHead,
+    ("id", "review_id", "event", "actor", "note", "content_hash", "trace_id", "created_at"),
+)
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, future=True)
 
@@ -210,5 +267,16 @@ def init_db(engine: Engine) -> None:
             note=f"tamper checks started; {rows} earlier records were sealed as they stood",
             content_hash="",
             trace_id="page-log-seal",
+        ),
+    )
+    CREDIT_LOG.install(
+        engine,
+        lambda rows: CreditEvent(
+            review_id="credit-log-seal",
+            event="sealed",
+            actor="navigator-engine",
+            note=f"tamper checks started; {rows} earlier records were sealed as they stood",
+            content_hash="",
+            trace_id="credit-log-seal",
         ),
     )

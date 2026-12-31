@@ -9,6 +9,8 @@ import type {
   AuditEntry,
   CatalogResponse,
   ControlChangeList,
+  CreditReview,
+  CreditReviewList,
   GuardrailsResponse,
   KillSwitchState,
   MetricsResponse,
@@ -98,6 +100,21 @@ export const queries = {
         return getJson<PageDetail>(`/api/pages/${encodeURIComponent(id)}${version ? `?version=${version}` : ""}`);
       },
       refetchOnWindowFocus: false, // it would pull the page away from someone who is writing
+      refetchOnReconnect: false,
+    }),
+
+  creditReviews: (page: number, search: string) =>
+    queryOptions({
+      queryKey: ["credit-reviews", page, search],
+      queryFn: get<CreditReviewList>(`/api/credit-reviews?${new URLSearchParams({ ...pageOf(page), q: search })}`),
+      placeholderData: keepPreviousData,
+    }),
+  // Read with useLive: figures are corrected here, so it must never start from an old copy.
+  creditReview: (id: string) =>
+    queryOptions({
+      queryKey: ["credit-review", id],
+      queryFn: get<CreditReview>(`/api/credit-reviews/${encodeURIComponent(id)}`),
+      refetchOnWindowFocus: false, // the numbers must not change under an open correction
       refetchOnReconnect: false,
     }),
 

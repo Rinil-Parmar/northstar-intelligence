@@ -1,58 +1,29 @@
 # NorthStar Intelligence - Product Roadmap
 
-Where the platform stands, and what turns it from a working 3-pillar demo into something I could put
-in front of a bank. The pillar logic is real and tested: Harbour ingests, masks and indexes; Navigator
-runs the closed loop and the Knowledge Agents; Lighthouse enforces the guardrails, the kill switch and
-the registry; one trace_id flows across all three. What is missing is the product around that core: a
-way to get data in, a real identity, a place to run it, and self-serve control.
+Where the platform stands and what comes next. Tasks live on the board (`.agents/BOARD.md`), and the reasons
+behind the big choices are in `docs/adr/`.
 
-Tasks live on the board (`.agents/BOARD.md`). This file groups them into phases and says why each one
-matters.
+## What works today
+- **Harbour**: upload or paste documents, quality gates, private data masked and vaulted, hybrid search that
+  applies roles before ranking, a document viewer with audited reveals.
+- **Navigator**: notebooks with streamed, cited answers from chosen documents; Pages that a colleague approves;
+  Credit Review; two Knowledge Agents that stop for a person.
+- **Lighthouse**: guardrails and an agent registry in the database, stop switches that survive a restart, two
+  people for risky changes, real token and cost numbers, budgets and rate limits.
+- **Across all of it**: sign-in with roles every service checks, one `trace_id` per request, sealed audit logs
+  that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
 
-## What is real today
-- Harbour `/ingest`: quality gates, PII vault (reversible SIN, card and account tokens), chunk and
-  embed, lineage, audit. API only for now.
-- Navigator closed loop plus Knowledge Agents with Human-in-the-Loop interrupts. Returns real answers
-  once a model key and ingested data are present.
-- Lighthouse: CISO guardrails, Redis kill switch, token router, OSFI E-23 registry, audit. Guardrails
-  and agents are defined in code.
-- Observability: one trace_id across the pillars, stamped on every audit row and log line. No trace
-  backend wired yet.
-- UI: all three pillars bound to live backend data (T-015), each panel with an offline fallback.
+## Next: commercial credit (T-044)
+1. **Trusted figures** (step 1): the AI copies figures and limits, a person confirms them, code does the maths.
+2. **Credit memo** (step 2): a first draft in Pages from confirmed figures, with sources and a second approval.
+3. **Manager view** (step 3): which borrowers are close to a limit or over it.
 
-## What is still scaffold
-- No way to get data in through the product: the ingest button is not wired, there are no source
-  connectors, and there is no seed data, so a fresh catalog is empty.
-- No real auth: the entitlement role is a UI toggle, so RBAC is honor-system.
-- Guardrails and agents need a code change and a redeploy to add.
-- No deployment: no Dockerfiles, no migrations, no cloud environment.
-- No persisted notebooks or chats, and no real spend tracking.
+## Then
+- **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is
+  done the platform runs on my machine only and must not hold real client data.
+- **T-014** UI polish, first of all the side menu on a phone.
+- **T-010 Part B** Create: decks, and PDF export.
+- An evidence file for OSFI E-23, built from the registry, the evals and the audit logs.
 
-## Phase 1 - Make it show real content
-- **T-016** Seed data + ingestion UI.
-- **T-017** Observability Trace Explorer.
-
-Both are small and make the platform demo with real, governed content instead of empty panels. T-017
-also makes the "one trace_id across all pillars" story visible, which is the heart of the pitch.
-
-## Phase 2 - Earn trust (banking credibility)
-- **T-018** Real identity + server-enforced RBAC.
-- **T-021** Token and cost accounting.
-
-Entitlements enforced from a real login, and real spend rather than a placeholder, are the difference
-between a demo and something a CISO would sign off on.
-
-## Phase 3 - Ship it
-- **T-019** Deployment track: Dockerfiles, migrations, one cloud environment.
-
-The step that lets it run somewhere other than my laptop, with a schema that can evolve safely.
-
-## Phase 4 - Self-serve control and a richer workspace
-- **T-020** Control-plane admin: add or change a guardrail or an agent with no code.
-- **T-010** Navigator Create + Pages (already on the board).
-- **T-022** Navigator persistence + streaming.
-- **T-014** UI polish (Codex lane).
-
-## Ongoing
-- **T-023** Hardening: load tests, broader evals, SBOM and dependency audit, and bumping the pinned
-  GitHub Actions off the deprecated Node 20 runner.
+## Open decision for me
+Whether to turn on the AI check for reworded attacks in Lighthouse (T-041 Part B). It is built, measured and off.

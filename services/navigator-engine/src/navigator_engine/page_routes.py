@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import Annotated, Any, Literal
 
-import httpx
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, FastAPI, HTTPException, Query
 from northstar_contracts.identity import current_identity
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
 from . import page_store as store
+from .access import Reader, Refused, signed_in, trace
 from .clients import RetrievalClient
 from .page_content import BadContent, clean
-from .page_store import PageError, Reader
-from .telemetry import current_trace_id
 
 logger = logging.getLogger("navigator.pages")
 
@@ -49,25 +45,7 @@ def add_page_routes(app: FastAPI, session_factory: sessionmaker, documents: Retr
     routes = APIRouter(prefix="/v1/pages")
 
     def me() -> Reader:
-        who = current_identity()
-        return Reader(who.email, list(who.roles), readable)
-
-    def readable(doc_ids: list[str]) -> set[str]:
-        try:
-            return documents.readable(doc_ids)
-        except httpx.HTTPError as e:
-            # Without an answer about the source documents nothing is shown and nothing moves on.
-            logger.warning("harbour did not answer an access check: %r", e)
-            reason = "Access to the source documents could not be checked. Try again in a moment."
-            raise PageError(502, reason) from e
-
-    def trace() -> str:
-        return current_trace_id() or str(uuid.uuid4())
-
-    @app.exception_handler(PageError)
-    def refused(_: Request, e: PageError) -> JSONResponse:
-        logger.info("page step refused: status=%s reason=%s", e.status_code, e.reason)
-        return JSONResponse({"detail": {"trace_id": trace(), "reasons": [e.reason]}}, e.status_code)
+        return signed_in(documents)
 
     @routes.get("")
     def list_pages(
@@ -102,7 +80,7 @@ def add_page_routes(app: FastAPI, session_factory: sessionmaker, documents: Retr
         try:
             body = clean(req.body)
         except BadContent as e:
-            raise PageError(422, str(e)) from e
+            raise Refused(422, str(e)) from e
         saved = store.save_draft(
             session_factory,
             me(),

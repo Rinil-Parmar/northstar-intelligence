@@ -1,0 +1,419 @@
+"""Credit reviews: the AI finds the figures, a person confirms them, code works out the rest.
+
+The rules, all kept here and not in the routes:
+
+- A review can be opened only by someone who can read every document it was made from.
+- Only the person who started it can change or confirm it, and only people who work in lending can start one.
+- A figure or limit the checks could not find in its document is left out of the maths until a person settles
+  it, and a review cannot be confirmed while one is open.
+- A confirmed review is locked, with its results. Reopening it is allowed, needs a reason, and is recorded.
+- Every step and every correction is on a sealed log, with a hash of what the review said at that point.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from .access import Reader, Refused
+from .credit_maths import EBITDA_FORMULA, FIGURES, METRICS, cross_checks, ebitda, judge, parse_number, ratios, show
+from .credit_reading import UNITS, Reading, values_for
+from .db import CREDIT_LOG, CreditEvent, CreditReview
+
+LENDING_ROLES = ("Commercial Lending", "Risk")
+_LARGEST = Decimal(10) ** 13  # ten trillion dollars, far above any borrower
+
+
+def _not_found() -> Refused:
+    # Also the answer for a review they may not see, so its existence stays private.
+    return Refused(404, "This review does not exist, or you do not have access to it.")
+
+
+def _docs(r: CreditReview) -> list[str]:
+    return sorted({*r.statement_docs, *r.terms_docs})
+
+
+def _hash(r: CreditReview) -> str:
+    whole = [r.borrower, r.statement_docs, r.terms_docs, r.years, r.figures, r.limits, r.documents, r.results]
+    return hashlib.sha256(json.dumps(whole, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _log(s: Session, r: CreditReview, event: str, actor: str, trace_id: str, note: str | None = None) -> None:
+    CREDIT_LOG.append(
+        s,
+        CreditEvent(
+            review_id=r.id, event=event, actor=actor, note=note, content_hash=_hash(r), trace_id=trace_id
+        ),
+    )
+
+
+def _lock_mine(s: Session, review_id: str, me: Reader) -> CreditReview:
+    r = s.get(CreditReview, review_id, with_for_update=True)
+    if r is None or not me.can_read_all(_docs(r)):
+        raise _not_found()
+    if r.owner != me.email:
+        raise Refused(403, "Only the person who started this review can change it.")
+    return r
+
+
+def _same(r: CreditReview, revision: int) -> None:
+    if r.revision != revision:
+        raise Refused(409, "This review was changed somewhere else since you opened it. Reload it first.")
+
+
+def _touch(r: CreditReview) -> None:
+    r.revision += 1
+    r.updated_at = datetime.now(UTC)
+
+
+# --- The results ---
+
+
+def _settled(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [x for x in rows if x["state"] != "unsure"]
+
+
+def _step(figure: dict[str, Any]) -> Decimal:
+    """What one step in the last printed digit is worth: 100,000 for 96.3 in millions."""
+    if not figure["printed"]:
+        return Decimal(1)
+    return UNITS[figure["unit"]].scaleb(parse_number(figure["printed"]).as_tuple().exponent)
+
+
+def work_out(r: CreditReview) -> dict[str, Any]:
+    """Every ratio for both years, the cross-checks, and each limit judged on the latest year."""
+    figures = _settled(r.figures)
+    years = []
+    latest = {}
+    for year in r.years:
+        values = values_for(figures, year)
+        unit = max((_step(f) for f in figures if f["year"] == year), default=Decimal(1))
+        found = ratios(values)
+        latest = latest or found
+        earnings = ebitda(values)
+        years.append(
+            {
+                "year": year,
+                "ebitda": str(earnings.value) if earnings.value is not None else None,
+                "ebitda_why": earnings.why,
+                "ratios": {
+                    key: {"value": show(x.value) if x.value is not None else None, "why": x.why}
+                    for key, x in found.items()
+                },
+                "checks": [{"ok": c.ok, "text": c.text} for c in cross_checks(values, unit)],
+            }
+        )
+
+    limits = []
+    for x in r.limits:
+        out: dict[str, Any] = {"id": x["id"], "actual": None, "why": None}
+        if x["state"] == "unsure":
+            out["outcome"] = "unsettled"
+        elif x["metric"] not in METRICS:
+            out["outcome"] = "by_hand"
+        else:
+            ratio, limit = latest[x["metric"]], Decimal(x["value"])
+            out |= {"outcome": judge(ratio, x["kind"], limit), "why": ratio.why}
+            out["actual"] = show(ratio.value, limit) if ratio.value is not None else None
+        limits.append(out)
+    return {"years": years, "limits": limits}
+
+
+def _results(r: CreditReview) -> dict[str, Any]:
+    if r.status == "confirmed":
+        return r.results
+    return work_out(r) if r.years else {"years": [], "limits": []}
+
+
+def _concerns(r: CreditReview, results: dict[str, Any]) -> list[str]:
+    """What a person should know before confirming. Confirming anyway needs a note."""
+    out = []
+    for y in results["years"]:
+        out += [f"{y['year']}: this does not add up. {c['text']}." for c in y["checks"] if not c["ok"]]
+    for d in r.documents:
+        if d["read"] < d["total"]:
+            out.append(f"{d['doc_id']} is long, so only {d['read']} of its {d['total']} passages were read.")
+    if r.years and not r.limits:
+        out.append("No loan limits were found, so nothing was checked against a limit.")
+    return out
+
+
+# --- Reading ---
+
+
+def _count(results: dict[str, Any]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for x in results["limits"]:
+        counts[x["outcome"]] = counts.get(x["outcome"], 0) + 1
+    return counts
+
+
+def list_reviews(sf: sessionmaker, me: Reader, search: str = "", limit: int = 10, offset: int = 0) -> dict[str, Any]:
+    docs = func.array_cat(CreditReview.statement_docs, CreditReview.terms_docs, type_=CreditReview.terms_docs.type)
+    with sf() as s:
+        used = list(s.scalars(select(func.unnest(docs)).distinct()))
+        readable = sorted(me.readable(used)) if used else []
+        found = select(CreditReview).where(docs.contained_by(readable))
+        if search.strip():
+            found = found.where(CreditReview.borrower.icontains(search.strip(), autoescape=True))
+        total = s.scalar(select(func.count()).select_from(found.subquery())) or 0
+        newest = found.order_by(CreditReview.updated_at.desc(), CreditReview.id)
+        rows = s.scalars(newest.offset(max(offset, 0)).limit(limit)).all()
+        return {
+            "reviews": [
+                {
+                    "id": r.id,
+                    "borrower": r.borrower,
+                    "owner": r.owner,
+                    "mine": r.owner == me.email,
+                    "status": r.status,
+                    "year": r.years[0] if r.years else None,
+                    "limits": _count(_results(r)),
+                    "updated_at": r.updated_at.isoformat(),
+                }
+                for r in rows
+            ],
+            "total": total,
+        }
+
+
+def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
+    with sf() as s:
+        r = s.get(CreditReview, review_id)
+        if r is None or not me.can_read_all(_docs(r)):
+            raise _not_found()
+        events = s.scalars(select(CreditEvent).where(CreditEvent.review_id == r.id).order_by(CreditEvent.id)).all()
+        if r.status == "confirmed" and _signed(events) != _hash(r):
+            raise Refused(409, "This review does not match what was confirmed, so it is not shown.")
+        results = _results(r)
+        return {
+            "id": r.id,
+            "borrower": r.borrower,
+            "owner": r.owner,
+            "mine": r.owner == me.email,
+            "status": r.status,
+            "revision": r.revision,
+            "statement_docs": r.statement_docs,
+            "terms_docs": r.terms_docs,
+            "documents": r.documents,
+            "years": r.years,
+            "figures": r.figures,
+            "limits": r.limits,
+            "results": results,
+            "concerns": _concerns(r, results),
+            "open": sum(x["state"] == "unsure" for x in [*r.figures, *r.limits]),
+            "names": FIGURES,
+            "metrics": {k: {"label": m.label, "formula": m.formula} for k, m in METRICS.items()},
+            "ebitda_formula": EBITDA_FORMULA,
+            "history": [
+                {"event": e.event, "actor": e.actor, "note": e.note, "at": e.created_at.isoformat()} for e in events
+            ],
+        }
+
+
+def _signed(events: list[CreditEvent]) -> str | None:
+    """The hash of the confirmation that still stands, if there is one."""
+    last = next((e for e in reversed(events) if e.event in ("confirmed", "reopened")), None)
+    return last.content_hash if last is not None and last.event == "confirmed" else None
+
+
+# --- Working on it ---
+
+
+def start(
+    sf: sessionmaker, me: Reader, borrower: str, statement_docs: list[str], terms_docs: list[str], trace_id: str
+) -> str:
+    if not set(me.roles) & set(LENDING_ROLES):
+        raise Refused(403, "Only Commercial Lending and Risk can start a credit review.")
+    if not me.can_read_all(sorted({*statement_docs, *terms_docs})):
+        raise Refused(422, "One of these documents is not available to you.")
+    with sf() as s:
+        r = CreditReview(owner=me.email, borrower=borrower, statement_docs=statement_docs, terms_docs=terms_docs)
+        s.add(r)
+        s.flush()
+        _log(s, r, "started", me.email, trace_id)
+        s.commit()
+        return r.id
+
+
+def to_read(sf: sessionmaker, me: Reader, review_id: str) -> tuple[int, list[str], list[str]]:
+    """What the AI should read now: the revision it belongs to, the statements and the terms."""
+    with sf() as s:
+        r = _lock_mine(s, review_id, me)
+        if r.status == "confirmed":
+            raise Refused(409, "This review is confirmed. Reopen it first.")
+        return r.revision, r.statement_docs, r.terms_docs
+
+
+def save_reading(sf: sessionmaker, me: Reader, review_id: str, revision: int, found: Reading, trace_id: str) -> None:
+    with sf() as s:
+        r = _lock_mine(s, review_id, me)
+        _same(r, revision)
+        r.years, r.figures, r.limits, r.documents = found.years, found.figures, found.limits, found.documents
+        r.model_id, r.status = found.model_id, "checking"
+        _touch(r)
+        unsure = sum(x["state"] == "unsure" for x in [*r.figures, *r.limits])
+        note = f"{len(r.figures)} figures and {len(r.limits)} limits read by {r.model_id}, {unsure} to look at"
+        _log(s, r, "read", me.email, trace_id, note)
+        s.commit()
+
+
+def _lock_checking(s: Session, review_id: str, me: Reader, revision: int) -> CreditReview:
+    r = _lock_mine(s, review_id, me)
+    if r.status != "checking":
+        raise Refused(409, "This review cannot be changed now.")
+    _same(r, revision)
+    return r
+
+
+def _typed(value: str) -> Decimal:
+    number = parse_number(value)
+    if number is None or abs(number) > _LARGEST:
+        raise Refused(422, "That is not a number this review can use. Type it like 48,210,000 or (1,200).")
+    return number
+
+
+def set_figure(
+    sf: sessionmaker, me: Reader, review_id: str, *, revision: int, key: str, year: int, action: str, value: str,
+    trace_id: str,
+) -> None:  # fmt: skip
+    """accept what the AI read, set another value, or remove it."""
+    with sf() as s:
+        r = _lock_checking(s, review_id, me, revision)
+        if key not in FIGURES or year not in r.years:
+            raise Refused(422, "This review has no such figure.")
+        old = next((f for f in r.figures if (f["key"], f["year"]) == (key, year)), None)
+        if old is None and action != "set":
+            raise Refused(409, "There is nothing here yet.")
+        rest = [f for f in r.figures if f is not old]
+        name, before = f"{FIGURES[key]} {year}", f"{Decimal(old['value']):,f}" if old else "nothing"
+        if action == "accept":
+            rest.append(old | {"state": "accepted", "why": None})
+            note = f"{name}: {before} accepted"
+        elif action == "remove":
+            note = f"{name}: {before} removed"
+        else:
+            number = _typed(value)
+            rest.append(
+                {
+                    "key": key, "year": year, "value": str(number), "printed": None, "unit": None,
+                    "doc_id": None, "passage": None, "state": "entered", "why": None,
+                }
+            )  # fmt: skip
+            note = f"{name}: {before} changed to {number:,f}"
+        order = list(FIGURES)
+        r.figures = sorted(rest, key=lambda f: (order.index(f["key"]), -f["year"]))
+        _touch(r)
+        _log(s, r, "changed", me.email, trace_id, note)
+        s.commit()
+
+
+def set_limit(
+    sf: sessionmaker, me: Reader, review_id: str, *, revision: int, limit_id: int | None, action: str, metric: str,
+    kind: str, value: str, trace_id: str,
+) -> None:  # fmt: skip
+    """accept a limit the AI read, set (or add) one, or remove it."""
+    with sf() as s:
+        r = _lock_checking(s, review_id, me, revision)
+        old = next((x for x in r.limits if x["id"] == limit_id), None)
+        if old is None and (limit_id is not None or action != "set"):
+            raise Refused(422, "This review has no such limit.")
+        word = {"min": "at least", "max": "at most"}
+        limits = list(r.limits)
+        before = f"{old['name']} {word.get(old['kind'], '')} {old['printed'] or old['value']}" if old else "nothing"
+        if action == "remove":
+            limits.remove(old)
+            note = f"Limit removed: {before}"
+        elif action == "accept":
+            if old["value"] is None:
+                raise Refused(422, "This limit has no number yet. Change it or remove it.")
+            limits[limits.index(old)] = old | {"state": "accepted", "why": None}
+            note = f"Limit accepted: {before}"
+        else:
+            if metric not in METRICS:
+                raise Refused(422, "Choose which ratio this limit is about.")
+            number = _typed(value)
+            new = {
+                "id": old["id"] if old else max((x["id"] for x in limits), default=0) + 1,
+                "metric": metric, "name": METRICS[metric].label, "kind": kind, "value": str(number), "printed": None,
+                "condition": None, "doc_id": None, "passage": None, "state": "entered", "why": None,
+            }  # fmt: skip
+            if old:
+                limits[limits.index(old)] = new
+            else:
+                limits.append(new)
+            note = f"Limit: {before} changed to {new['name']} {word[kind]} {number}"
+        r.limits = limits
+        _touch(r)
+        _log(s, r, "changed", me.email, trace_id, note)
+        s.commit()
+
+
+def confirm(sf: sessionmaker, me: Reader, review_id: str, revision: int, note: str, trace_id: str) -> None:
+    with sf() as s:
+        r = _lock_checking(s, review_id, me, revision)
+        if any(x["state"] == "unsure" for x in [*r.figures, *r.limits]):
+            raise Refused(422, "Some figures or limits still need you to look at them.")
+        results = work_out(r)
+        if _concerns(r, results) and not note:
+            raise Refused(422, "Say why this review is right even with the warnings.")
+        r.results, r.status = results, "confirmed"
+        _touch(r)
+        _log(s, r, "confirmed", me.email, trace_id, note or None)
+        s.commit()
+
+
+def reopen(sf: sessionmaker, me: Reader, review_id: str, note: str, trace_id: str) -> None:
+    if not note:
+        raise Refused(422, "Say why this review has to be opened again.")
+    with sf() as s:
+        r = _lock_mine(s, review_id, me)
+        if r.status != "confirmed":
+            raise Refused(409, "This review is not confirmed.")
+        r.status, r.results = "checking", None
+        _touch(r)
+        _log(s, r, "reopened", me.email, trace_id, note)
+        s.commit()
+
+
+def delete(sf: sessionmaker, me: Reader, review_id: str, trace_id: str) -> None:
+    with sf() as s:
+        r = _lock_mine(s, review_id, me)
+        ever = select(CreditEvent.id).where(CreditEvent.review_id == r.id, CreditEvent.event == "confirmed").limit(1)
+        if s.scalar(ever):
+            raise Refused(409, "This review was confirmed before, so it has to be kept.")
+        _log(s, r, "deleted", me.email, trace_id)
+        s.delete(r)
+        s.commit()
+
+
+# --- Proof ---
+
+
+def verify(sf: sessionmaker) -> dict[str, Any]:
+    """Check the seal on the log, then that every confirmed review still says what was confirmed."""
+    result = CREDIT_LOG.verify(sf)
+    if not result["intact"]:
+        return result
+    with sf() as s:
+        s.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        signed: dict[str, str] = {}
+        steps = select(CreditEvent).where(CreditEvent.event.in_(["confirmed", "reopened"])).order_by(CreditEvent.id)
+        for e in s.scalars(steps.execution_options(yield_per=500)):
+            if e.event == "confirmed":
+                signed[e.review_id] = e.content_hash
+            else:
+                signed.pop(e.review_id, None)
+        confirmed = select(CreditReview).where(CreditReview.status == "confirmed")
+        for r in s.scalars(confirmed.execution_options(yield_per=200)):
+            if signed.pop(r.id, None) != _hash(r):
+                return result | {"intact": False, "problem": f"Credit review {r.id} is not what was confirmed."}
+        if signed:
+            return result | {"intact": False, "problem": f"Confirmed credit review {next(iter(signed))} is gone."}
+    return result

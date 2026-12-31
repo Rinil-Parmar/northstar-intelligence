@@ -11,13 +11,15 @@ through **Lighthouse** (kill switch, guardrails, routing), and returns a cited a
   text so far is saved as `stopped` and is never marked grounded.
 - `/v1/pages`: documents people write here. A colleague who can read the same sources approves an exact
   version, and every step is on a sealed log (`docs/adr/ADR-004-pages-and-approval.md`).
+- `/v1/credit-reviews`: the AI copies a borrower's figures and loan limits, code checks each one against its
+  passage and works out the ratios, and a person confirms them (`docs/adr/ADR-006-credit-review.md`).
 - Governance: no entitled sources means a refusal with no model call (no data, no answer); a tripped kill
   switch or a guardrail block upstream is surfaced to the caller with its `trace_id`.
 - Typed HTTP clients for Harbour and Lighthouse; the pillar boundary is enforced by a test.
 - Answers carry citations ({doc_id, chunk_index}) back to the source chunks.
 
 ## Run the tests
-No database and no network needed; both pillars are mocked.
+Needs the local Postgres. Harbour and Lighthouse are mocked, so no model is called.
 ```bash
 uv run pytest -q
 ```
@@ -29,5 +31,5 @@ An optional live end-to-end test (`tests/test_ask_live.py`) runs the real stack;
 uv run uvicorn navigator_engine.api:create_app --factory --port 8003
 ```
 
-Boundary rule: see `.agents/skills/pillar-boundaries/`. LangGraph graphs with `interrupt()` HITL nodes and
-Create/Pages export arrive with T-010.
+Boundary rule: see `.agents/skills/pillar-boundaries/`. Create (decks) and PDF export arrive with
+T-010 Part B.

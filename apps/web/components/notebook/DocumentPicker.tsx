@@ -19,19 +19,21 @@ export function DocumentPicker({
   chosen,
   subtitle = "This notebook will answer only from the ones you pick",
   nullLabel = "Use all my documents",
+  most = MOST,
   onSave,
   onClose,
 }: {
   chosen: string[] | null;
   subtitle?: string;
   nullLabel?: string;
+  most?: number;
   onSave: (docIds: string[] | null) => void;
   onClose: () => void;
 }) {
   const [picked, setPicked] = useState<string[]>(chosen ?? []);
   const [search, setSearch] = useState("");
   const { data, isPending, isError } = useQuery(queries.documents(useDeferredValue(search.trim())));
-  const full = picked.length >= MOST;
+  const full = picked.length >= most;
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
@@ -129,7 +131,7 @@ export function DocumentPicker({
       </div>
       <p aria-live="polite" className="mt-2 text-[12px] text-slate-500">
         {full
-          ? `${MOST} is the most you can choose. Remove one to add another.`
+          ? `${most} is the most you can choose. Remove one to add another.`
           : data && data.total > data.documents.length
             ? `Showing the newest ${data.documents.length} of ${data.total}. Search to find the others.`
             : "Only documents your roles can read are listed."}

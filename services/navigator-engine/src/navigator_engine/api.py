@@ -20,11 +20,13 @@ from northstar_contracts.pii import mask_pii
 from sqlalchemy.orm import sessionmaker
 
 from . import agent_store, store
+from .access import answer_refusals
 from .agents.registry import AGENTS
 from .agents.service import AgentService
 from .checkpoints import make_checkpointer
 from .clients import HarbourClient, InferenceGateway, LighthouseClient, LighthouseError, RetrievalClient
 from .config import Settings, get_settings
+from .credit_routes import add_credit_routes
 from .db import init_db, make_engine, make_session_factory
 from .models import (
     AgentInfo,
@@ -330,5 +332,7 @@ def create_app(
 
         return EventStream(events())
 
+    answer_refusals(app)
     add_page_routes(app, session_factory, retrieval)
+    add_credit_routes(app, session_factory, retrieval, inference)
     return app
