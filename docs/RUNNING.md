@@ -136,6 +136,8 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    review of an agent, then sign in as Avni and approve it. Download the file, change one letter in it, and choose
    **Check a file** for both copies: only the untouched one is confirmed. To fill in the test results, run the evals
    with `--save` (see `evals/README.md`).
+10. **Download a memo as a PDF.** Open an approved page and choose **Download PDF**. A draft has no such button, and
+    the server refuses one anyway. The file shows who approved it and when, and lists its sources at the end.
 
 ## 6. Run the tests
 

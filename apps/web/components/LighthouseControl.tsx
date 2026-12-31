@@ -64,7 +64,7 @@ function Info({ text }: { text: string }) {
     <span
       title={text}
       aria-label={text}
-      className="ml-1 inline-flex h-3.5 w-3.5 cursor-help select-none items-center justify-center rounded-full border border-slate-300 text-[9px] font-bold text-slate-400 align-middle"
+      className="ml-1 inline-flex h-3.5 w-3.5 cursor-help select-none items-center justify-center rounded-full border border-slate-300 text-[11px] font-bold text-slate-500 align-middle"
     >
       i
     </span>
@@ -89,17 +89,17 @@ function CardTitle({ title, sub, info }: { title: string; sub?: string; info?: s
 
 function LivePill({ live, checking }: { live: boolean; checking: boolean }) {
   return (
-    <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${live ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
+    <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${live ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"}`}>
       {live ? "live" : checking ? "checking" : "offline"}
     </span>
   );
 }
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "emerald" | "red" }) {
-  const c = tone === "emerald" ? "text-emerald-600" : tone === "red" ? "text-red-600" : "text-slate-900";
+  const c = tone === "emerald" ? "text-emerald-700" : tone === "red" ? "text-red-600" : "text-slate-900";
   return (
     <div className="min-w-[80px] flex-1 rounded-md bg-slate-50 px-3 py-2">
-      <div className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-400">{label}</div>
+      <div className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">{label}</div>
       <div className={`mt-0.5 font-display text-lg font-bold tabular-nums ${c}`}>{value}</div>
     </div>
   );
@@ -107,7 +107,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "em
 
 function OfflineNote({ what }: { what: string }) {
   return (
-    <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-[12px] text-slate-400">
+    <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-[12px] text-slate-500">
       The {what} are unavailable. Start Lighthouse (and Postgres) to see live data.
     </p>
   );
@@ -238,8 +238,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
     : up === 0
       ? { label: "Control plane offline", dot: "bg-red-500", text: "text-red-600" }
       : up < signals.length
-        ? { label: "Degraded: some signals unavailable", dot: "bg-amber-500", text: "text-amber-600" }
-        : { label: "All systems operational", dot: "bg-emerald-500", text: "text-emerald-600" };
+        ? { label: "Degraded: some signals unavailable", dot: "bg-amber-500", text: "text-amber-700" }
+        : { label: "All systems operational", dot: "bg-emerald-500", text: "text-emerald-700" };
 
   // Cost posture: no per-request token counts exist yet (that lands with budget accounting), so we
   // report routing efficiency honestly instead of inventing a dollar total.
@@ -264,7 +264,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         <h1 className="font-display text-base font-semibold text-slate-900">Lighthouse</h1>
         <div className="h-5 w-px bg-slate-200" />
         <span className="text-[13px] text-slate-500">Control Plane</span>
-        <span className="text-[11px] text-slate-400">The safety and cost gate every AI request passes through</span>
+        <span className="text-[11px] text-slate-500">The safety and cost gate every AI request passes through</span>
         <div className="flex-1" />
         {canManage && (
           <Link href="/lighthouse/evidence" className="text-[13px] font-medium">
@@ -280,7 +280,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
       <div className="flex flex-col gap-5 p-6">
         {/* What am I looking at + decision legend */}
         <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <div className="mb-2.5 flex items-start justify-between gap-3">
+          <div className="mb-2.5 flex items-start justify-between gap-3 max-sm:flex-col">
             <div className="text-[12px] text-slate-600">
               Every request from Navigator runs through Lighthouse: it checks the request, picks a model, records the
               outcome, and can be stopped instantly. Each request ends in one of four outcomes:
@@ -321,7 +321,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         {/* Row 1 */}
         <div className="flex flex-wrap gap-4">
           {/* Kill switch (live state) */}
-          <Card className="min-w-[300px] flex-1">
+          <Card className="min-w-[min(100%,300px)] flex-1">
             <div className="mb-3 flex items-center justify-between">
               <CardTitle
                 title="Emergency Stop"
@@ -332,7 +332,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 <button onClick={() => setShowStopHelp(true)} className="text-[11px] font-medium text-blue-600 hover:underline">
                   How it works
                 </button>
-                <span className="rounded border border-green-200 bg-green-50 px-3 py-1 text-[11px] font-semibold text-emerald-600">ARMED</span>
+                <span className="rounded border border-green-200 bg-green-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">ARMED</span>
               </div>
             </div>
 
@@ -366,7 +366,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               </div>
               <div className="flex flex-shrink-0 items-center gap-1.5">
                 <span className={`h-1.5 w-1.5 rounded-full ${tripped === null ? "bg-slate-300" : tripped ? "bg-red-600" : "bg-emerald-600"}`} />
-                <span className={`text-[11px] font-medium ${tripped === null ? "text-slate-400" : tripped ? "text-red-600" : "text-emerald-600"}`}>
+                <span className={`text-[11px] font-medium ${tripped === null ? "text-slate-500" : tripped ? "text-red-600" : "text-emerald-700"}`}>
                   {switchQ.isPending ? "Checking" : tripped === null ? "Unknown" : tripped ? "Halted" : "Active"}
                 </span>
               </div>
@@ -402,7 +402,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           </Card>
 
           {/* Token economics (live metrics) */}
-          <Card className="min-w-[300px] flex-1">
+          <Card className="min-w-[min(100%,300px)] flex-1">
             <div className="mb-4 flex items-center justify-between">
               <CardTitle
                 title="Model Cost & Routing"
@@ -416,7 +416,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 {/* Token budget: how much has been spent and how much headroom is left. */}
                 <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-400">Token budget</span>
+                    <span className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">Token budget</span>
                     <span className="text-[11px] font-semibold text-slate-700 tabular-nums">${(metrics.cost_usd ?? 0).toFixed(4)} spent</span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-200">
@@ -439,7 +439,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                     </div>
                   )}
                   {typeof metrics.rate_limit_per_min === "number" && metrics.rate_limit_per_min > 0 && (
-                    <div className="mt-1.5 text-[11px] text-slate-400">
+                    <div className="mt-1.5 text-[11px] text-slate-500">
                       Rate limit: {fmtInt(metrics.rate_limit_per_min)} requests/min per agent
                     </div>
                   )}
@@ -452,14 +452,14 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 </div>
                 <div className="mt-1 flex flex-col gap-2">
                   <div className="flex items-center justify-between">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-400">Model routing</div>
+                    <div className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">Model routing</div>
                     {routing && routing.mixed && (
                       <div className="text-[11px] text-slate-500">
-                        <span className="font-semibold text-emerald-600 tabular-nums">{Math.round(routing.cheaperShare * 100)}%</span> on the lower-cost model
+                        <span className="font-semibold text-emerald-700 tabular-nums">{Math.round(routing.cheaperShare * 100)}%</span> on the lower-cost model
                       </div>
                     )}
                   </div>
-                  {metrics.by_model.length === 0 && <div className="text-xs text-slate-400">No inference recorded yet.</div>}
+                  {metrics.by_model.length === 0 && <div className="text-xs text-slate-500">No inference recorded yet.</div>}
                   {metrics.by_model.map((m) => (
                     <div key={m.model_id}>
                       <div className="mb-1 flex items-center justify-between text-xs">
@@ -473,7 +473,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                       </div>
                     </div>
                   ))}
-                  <p className="mt-0.5 text-[11px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-slate-500">
                     Rates are list price per 1,000 tokens. Spend is measured from recorded tokens; seed sample traffic
                     (scripts/seed_lighthouse.py) until a live model is connected, then it becomes real.
                   </p>
@@ -490,7 +490,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         {/* Row 2 */}
         <div className="flex flex-wrap gap-4">
           {/* Guardrails (live catalog) */}
-          <Card className="min-w-[300px] flex-1">
+          <Card className="min-w-[min(100%,300px)] flex-1">
             <div className="flex items-center justify-between">
               <CardTitle
                 title="Safety Guardrails"
@@ -499,7 +499,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               />
               <LivePill live={Boolean(guardrails && guardrails.length > 0)} checking={guardrailsQ.isPending} />
             </div>
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="mt-1 text-[11px] text-slate-500">
               {canManage
                 ? "You are in Compliance, so you can ask to turn a control on or off. A second person in Compliance has to approve it."
                 : "Controls are owned by Compliance. You have read-only access here."}
@@ -527,7 +527,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                           />
                           <div>
                             <div className={`text-[13px] ${g.enabled ? "text-slate-900" : "text-slate-500"}`}>{g.name}</div>
-                            <div className="text-[11px] text-slate-400">
+                            <div className="text-[11px] text-slate-500">
                               {STAGE_LABEL[g.stage] ?? g.stage} · {g.rules} rule{g.rules === 1 ? "" : "s"}
                               {g.entities && g.entities.length > 0 ? ` · ${g.entities.join(", ")}` : ""}
                             </div>
@@ -544,7 +544,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                       </button>
                       {(canManage || g.updated_by) && (
                         <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 px-3 py-1.5">
-                          <span className="truncate text-[10px] text-slate-400">
+                          <span className="truncate text-[11px] text-slate-500">
                             {ACTION_LABEL[g.action] ?? g.action} · v{g.version}
                             {g.updated_by ? `, last changed by ${g.updated_by}` : ""}
                           </span>
@@ -566,7 +566,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                       )}
                       {open && (
                         <div className="border-t border-slate-200 px-3 py-2">
-                          <div className="mb-1 text-[10px] uppercase tracking-[0.4px] text-slate-400">
+                          <div className="mb-1 text-[11px] uppercase tracking-[0.4px] text-slate-500">
                             {g.patterns && g.patterns.length > 0 ? "Patterns this guard matches" : "How it works"}
                           </div>
                           {g.patterns && g.patterns.length > 0 ? (
@@ -595,7 +595,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             {/* Live tester: run the real input scanner on any text and see the verdict. */}
             {guardrails && guardrails.length > 0 && (
               <div className="mt-4 rounded-md border border-slate-200 p-3">
-                <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.4px] text-slate-400">Test a prompt</div>
+                <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">Test a prompt</div>
                 <textarea
                   value={probe}
                   onChange={(e) => setProbe(e.target.value)}
@@ -637,7 +637,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           </Card>
 
           {/* E-23 registry (live) */}
-          <Card className="min-w-[300px] flex-1">
+          <Card className="min-w-[min(100%,300px)] flex-1">
             <div className="flex items-center justify-between">
               <CardTitle
                 title="Model Registry"
@@ -654,7 +654,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 <div key={m.model_id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
                     <div className="font-mono text-[13px] font-semibold text-slate-900">{m.model_id}</div>
-                    <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${m.risk_tier === 1 ? "bg-amber-50 text-amber-700" : "bg-green-50 text-emerald-600"}`}>
+                    <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${m.risk_tier === 1 ? "bg-amber-50 text-amber-700" : "bg-green-50 text-emerald-700"}`}>
                       Tier {m.risk_tier}
                     </span>
                   </div>
@@ -691,7 +691,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] border-separate border-spacing-0 text-xs">
                 <thead>
-                  <tr className="text-[10px] uppercase tracking-[0.4px] text-slate-400">
+                  <tr className="text-[11px] uppercase tracking-[0.4px] text-slate-500">
                     <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Agent</th>
                     <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Owner</th>
                     <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Purpose</th>
@@ -715,7 +715,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                         {a.entitlements.length > 0 ? (
                           <div className="flex flex-wrap gap-1">
                             {a.entitlements.map((e) => (
-                              <span key={e} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                              <span key={e} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
                                 {e}
                               </span>
                             ))}
@@ -726,14 +726,14 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                       </td>
                       <td className="border-b border-slate-100 px-2 py-2.5">
                         <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-semibold ${a.risk_tier === 1 ? "bg-amber-50 text-amber-700" : "bg-green-50 text-emerald-600"}`}
+                          className={`rounded px-2 py-0.5 text-[11px] font-semibold ${a.risk_tier === 1 ? "bg-amber-50 text-amber-700" : "bg-green-50 text-emerald-700"}`}
                         >
                           Tier {a.risk_tier}
                         </span>
                       </td>
                       <td className="border-b border-slate-100 px-2 py-2.5">
                         <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-semibold ${a.tripped ? "bg-red-50 text-red-600" : "bg-green-50 text-emerald-600"}`}
+                          className={`rounded px-2 py-0.5 text-[11px] font-semibold ${a.tripped ? "bg-red-50 text-red-600" : "bg-green-50 text-emerald-700"}`}
                         >
                           {a.tripped ? "Halted" : "Active"}
                         </span>
@@ -746,7 +746,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           ) : inventoryQ.isPending ? (
             <SkeletonLines rows={4} label="Loading the agent inventory" />
           ) : (
-            <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-[12px] text-slate-400">
+            <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-[12px] text-slate-500">
               No registered agents yet. Restart Lighthouse on this branch to seed the inventory.
             </div>
           )}
@@ -803,7 +803,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-separate border-spacing-0 text-xs">
                 <thead>
-                  <tr className="text-[10px] uppercase tracking-[0.4px] text-slate-400">
+                  <tr className="text-[11px] uppercase tracking-[0.4px] text-slate-500">
                     <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Request (trace)</th>
                     <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Agent</th>
                     <th className="border-b border-slate-200 px-2 py-2 text-left font-semibold">Model</th>
@@ -826,7 +826,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                           </button>
                         </td>
                         <td className="border-b border-slate-100 px-2 py-2 text-slate-600">{agentName(a.agent_id)}</td>
-                        <td className="border-b border-slate-100 px-2 py-2 font-mono text-[11px] text-slate-400">{a.model_id ?? "-"}</td>
+                        <td className="border-b border-slate-100 px-2 py-2 font-mono text-[11px] text-slate-500">{a.model_id ?? "-"}</td>
                         <td className="border-b border-slate-100 px-2 py-2">
                           <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium ${d?.badge ?? "bg-slate-100 text-slate-600"}`}>
                             <span className={`h-1.5 w-1.5 rounded-full ${d?.dot ?? "bg-slate-400"}`} />
@@ -836,7 +836,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                             <div className="mt-1 max-w-[320px] text-[11px] text-slate-500">{a.detail}</div>
                           )}
                         </td>
-                        <td className="border-b border-slate-100 px-2 py-2 text-right text-[11px] text-slate-400 tabular-nums">{fmtTime(a.created_at)}</td>
+                        <td className="border-b border-slate-100 px-2 py-2 text-right text-[11px] text-slate-500 tabular-nums">{fmtTime(a.created_at)}</td>
                       </tr>
                     );
                   })}
@@ -846,7 +846,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
           ) : auditQ.isPending ? (
             <SkeletonLines rows={6} className="h-8" label="Loading the activity log" />
           ) : (
-            <div className="py-6 text-center text-[12px] text-slate-400">
+            <div className="py-6 text-center text-[12px] text-slate-500">
               {audit === null
                 ? "Audit log unavailable. Is Lighthouse running?"
                 : auditFilter === "stopped"

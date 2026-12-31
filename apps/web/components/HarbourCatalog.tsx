@@ -10,6 +10,7 @@ import { useToast } from "@/components/Toast";
 import { ENTITLEMENTS } from "@/lib/entitlements";
 import { queries } from "@/lib/queries";
 import type { Dataset, IngestResult, SearchResponse } from "@/lib/types";
+import { useDialog } from "@/lib/use-dialog";
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "document";
@@ -55,10 +56,10 @@ function highlightTerms(text: string, query: string): ReactNode {
 }
 
 const LINEAGE = [
-  { label: "Source", node: "Core Banking DB", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
-  { label: "Ingestion", node: "Quality Gates", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
-  { label: "PII Vault", node: "Presidio + SIN", tint: "bg-teal-50 border-teal-200", labelColor: "text-teal-600" },
-  { label: "Index", node: "pgvector + ts_rank", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-400" },
+  { label: "Source", node: "Core Banking DB", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-500" },
+  { label: "Ingestion", node: "Quality Gates", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-500" },
+  { label: "PII Vault", node: "Presidio + SIN", tint: "bg-teal-50 border-teal-200", labelColor: "text-teal-700" },
+  { label: "Index", node: "pgvector + ts_rank", tint: "bg-slate-50 border-slate-200", labelColor: "text-slate-500" },
   { label: "Consumer", node: "Navigator RBAC", tint: "bg-blue-50 border-blue-200", labelColor: "text-blue-600" },
 ];
 
@@ -71,7 +72,7 @@ function fmtDate(iso: string | null): string {
 function StatTile({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-[140px] flex-1 rounded-lg bg-teal-50 px-4 py-3.5">
-      <div className="text-[11px] font-medium uppercase tracking-[0.5px] text-teal-600">{label}</div>
+      <div className="text-[11px] font-medium uppercase tracking-[0.5px] text-teal-700">{label}</div>
       <div className="mt-1 font-display text-2xl font-bold text-slate-900">{value}</div>
     </div>
   );
@@ -141,7 +142,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
   const show = (n: number | null | undefined, unit = ""): ReactNode =>
     catalogQ.isPending ? <Skeleton className="my-1 h-6 w-12" /> : n == null ? "-" : `${n}${unit}`;
 
-  const th = "sticky top-0 bg-[#FAFBFC] border-b border-slate-200 px-3.5 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400";
+  const th = "sticky top-0 bg-[#FAFBFC] border-b border-slate-200 px-3.5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500";
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -179,7 +180,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         </div>
         <button
           onClick={() => setIngestOpen(true)}
-          className="flex items-center gap-1.5 rounded-md bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700 focus-visible:ring-2 focus-visible:ring-teal-500"
+          className="flex items-center gap-1.5 rounded-md bg-teal-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-500"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M7 3v8M3 7h8" />
@@ -208,14 +209,14 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             }}
             aria-pressed={filter === f}
             className={`rounded px-3 py-1.5 text-[11px] font-medium ${
-              filter === f ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              filter === f ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
             {f}
           </button>
         ))}
         <div className="flex-1" />
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] text-slate-500">
           {catalog
             ? `${total} dataset${total === 1 ? "" : "s"}${filter === "All" ? "" : ` · ${filter}`}`
             : catalogQ.isPending
@@ -230,7 +231,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
           <div className="mt-5 rounded-lg border border-slate-200 bg-white p-5">
             <div className="mb-3 flex items-center gap-2">
               <div className="font-display text-sm font-semibold text-slate-900">Retrieval results</div>
-              <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">live · as {roleLabel}</span>
+              <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">live · as {roleLabel}</span>
               <div className="flex-1" />
               {(result || error) && !loading && (
                 <button
@@ -257,12 +258,12 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
                       <button
                         onClick={() => setOpenDoc(h.doc_id)}
                         title="Open this document"
-                        className="truncate font-mono text-teal-600 hover:underline"
+                        className="truncate font-mono text-teal-700 hover:underline"
                       >
                         {h.doc_id} #chunk{h.chunk_index}
                       </button>
                       <div className="flex flex-shrink-0 items-center gap-2">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-500">#{i + 1}</span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600">#{i + 1}</span>
                         <div
                           className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100"
                           title={`relevance score ${h.score.toFixed(4)}`}
@@ -283,63 +284,65 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
         )}
 
         {/* Catalog table (live) */}
-        <table className="mt-5 w-full border-separate border-spacing-0 text-[13px]">
-          <thead>
-            <tr>
-              <th className={th}>Dataset</th>
-              <th className={th}>Chunks</th>
-              <th className={th}>PII</th>
-              <th className={th}>Entitlements (RBAC)</th>
-              <th className={th}>Ingested</th>
-            </tr>
-          </thead>
-          <tbody>
-            {datasets.map((d) => (
-              <tr key={d.doc_id} className="hover:bg-slate-50">
-                <td className="border-b border-slate-100 p-3.5">
-                  <button
-                    onClick={() => setOpenDoc(d.doc_id)}
-                    title="Open document"
-                    className="font-mono font-semibold text-slate-900 hover:text-teal-700 hover:underline"
-                  >
-                    {d.doc_id}
-                  </button>
-                </td>
-                <td className="border-b border-slate-100 p-3.5 tabular-nums text-slate-700">{d.chunks}</td>
-                <td className="border-b border-slate-100 p-3.5">
-                  <span className="rounded bg-green-50 px-2 py-0.5 text-[11px] font-medium text-emerald-600">Masked</span>
-                </td>
-                <td className="border-b border-slate-100 p-3.5">
-                  <div className="flex flex-wrap gap-1">
-                    {d.entitlements.length === 0 ? (
-                      <span className="text-[11px] text-slate-400">none</span>
-                    ) : (
-                      d.entitlements.map((e) => (
-                        <span key={e} className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                          {e}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                </td>
-                <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-500">{fmtDate(d.created_at)}</td>
-              </tr>
-            ))}
-            {datasets.length === 0 && (
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full min-w-[640px] border-separate border-spacing-0 text-[13px]">
+            <thead>
               <tr>
-                <td colSpan={5} className="border-b border-slate-100 p-8 text-center text-[13px] text-slate-400">
-                  {catalogQ.isPending ? (
-                    <SkeletonLines rows={6} className="h-8" label="Loading the catalog" />
-                  ) : !catalog
-                    ? "Catalog unavailable. Is the Harbour service running?"
-                    : filter === "All"
-                      ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."
-                      : `No datasets tagged "${filter}".`}
-                </td>
+                <th className={th}>Dataset</th>
+                <th className={th}>Chunks</th>
+                <th className={th}>PII</th>
+                <th className={th}>Entitlements (RBAC)</th>
+                <th className={th}>Ingested</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {datasets.map((d) => (
+                <tr key={d.doc_id} className="hover:bg-slate-50">
+                  <td className="border-b border-slate-100 p-3.5">
+                    <button
+                      onClick={() => setOpenDoc(d.doc_id)}
+                      title="Open document"
+                      className="font-mono font-semibold text-slate-900 hover:text-teal-700 hover:underline"
+                    >
+                      {d.doc_id}
+                    </button>
+                  </td>
+                  <td className="border-b border-slate-100 p-3.5 tabular-nums text-slate-700">{d.chunks}</td>
+                  <td className="border-b border-slate-100 p-3.5">
+                    <span className="rounded bg-green-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">Masked</span>
+                  </td>
+                  <td className="border-b border-slate-100 p-3.5">
+                    <div className="flex flex-wrap gap-1">
+                      {d.entitlements.length === 0 ? (
+                        <span className="text-[11px] text-slate-500">none</span>
+                      ) : (
+                        d.entitlements.map((e) => (
+                          <span key={e} className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            {e}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </td>
+                  <td className="border-b border-slate-100 p-3.5 text-[11px] text-slate-500">{fmtDate(d.created_at)}</td>
+                </tr>
+              ))}
+              {datasets.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="border-b border-slate-100 p-8 text-center text-[13px] text-slate-500">
+                    {catalogQ.isPending ? (
+                      <SkeletonLines rows={6} className="h-8" label="Loading the catalog" />
+                    ) : !catalog
+                      ? "Catalog unavailable. Is the Harbour service running?"
+                      : filter === "All"
+                        ? "No datasets ingested yet. Ingest a document through Harbour to populate the catalog."
+                        : `No datasets tagged "${filter}".`}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
 
         <Pager label="Catalog" page={page} total={total} onPage={setPage} />
 
@@ -352,12 +355,12 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             </div>
             <div className="flex gap-1.5">
               <div
-                className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-600"
+                className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-700"
                 title="Postgres full-text (ts_rank) fused with pgvector cosine search by Reciprocal Rank Fusion"
               >
                 Hybrid retrieval
               </div>
-              <div className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-600">Vector Embedded</div>
+              <div className="rounded bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-700">Vector Embedded</div>
             </div>
           </div>
           <div className="flex items-center overflow-x-auto py-3">
@@ -372,7 +375,7 @@ export function HarbourCatalog({ userRoles }: { userRoles: string[] }) {
             ))}
           </div>
           <div className="mt-3 flex items-center gap-2 rounded bg-slate-50 px-3 py-2">
-            <span className="text-[11px] font-medium text-slate-400">lineage key:</span>
+            <span className="text-[11px] font-medium text-slate-500">lineage key:</span>
             <span className="font-mono text-[11px] text-slate-600">(doc_id, chunk_index)</span>
           </div>
         </div>
@@ -453,20 +456,23 @@ function IngestModal({
     }
   }
 
+  const box = useDialog(onClose);
   const field = "w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-500";
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-6" onClick={onClose}>
       <div
+        ref={box}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Ingest a dataset"
-        className="mt-10 w-full max-w-[560px] rounded-lg border border-slate-200 bg-white p-6 shadow-xl"
+        className="mt-10 w-full max-w-[560px] rounded-lg border border-slate-200 bg-white p-6 shadow-xl outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-[15px] font-semibold text-slate-900">Ingest a dataset</h2>
-          <button onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+          <button onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-600">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
             </svg>
@@ -488,22 +494,22 @@ function IngestModal({
             )}
             {result.entities.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-slate-400">Entities masked:</span>
+                <span className="text-slate-500">Entities masked:</span>
                 {result.entities.map((e, i) => (
-                  <span key={`${e}-${i}`} className="rounded bg-teal-50 px-2 py-0.5 font-medium text-teal-600">{e}</span>
+                  <span key={`${e}-${i}`} className="rounded bg-teal-50 px-2 py-0.5 font-medium text-teal-700">{e}</span>
                 ))}
               </div>
             )}
             <div>
-              <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">Masked content (what the index stores)</div>
+              <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.5px] text-slate-500">Masked content (what the index stores)</div>
               <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-[12px] leading-relaxed text-slate-700">{result.masked_content}</pre>
             </div>
             <div className="flex items-center gap-2 rounded bg-slate-50 px-3 py-2">
-              <span className="text-[11px] font-medium text-slate-400">trace_id:</span>
+              <span className="text-[11px] font-medium text-slate-500">trace_id:</span>
               <span className="break-all font-mono text-[11px] text-slate-600">{result.trace_id}</span>
             </div>
             <div className="flex justify-end">
-              <button onClick={onClose} className="rounded-md bg-teal-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-700">Done</button>
+              <button onClick={onClose} className="rounded-md bg-teal-700 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-800">Done</button>
             </div>
           </div>
         ) : (
@@ -528,7 +534,7 @@ function IngestModal({
                     type="button"
                     onClick={() => setMode(m)}
                     aria-pressed={mode === m}
-                    className={`rounded px-3 py-1 ${mode === m ? "bg-teal-600 text-white" : "text-slate-500 hover:text-slate-700"}`}
+                    className={`rounded px-3 py-1 ${mode === m ? "bg-teal-700 text-white" : "text-slate-500 hover:text-slate-700"}`}
                   >
                     {m === "text" ? "Paste text" : "Upload file"}
                   </button>
@@ -545,7 +551,7 @@ function IngestModal({
                     onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                     className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-700 file:mr-3 file:rounded file:border-0 file:bg-teal-50 file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-teal-700 hover:file:bg-teal-100"
                   />
-                  <p className="mt-1.5 text-[11px] text-slate-400">
+                  <p className="mt-1.5 text-[11px] text-slate-500">
                     PDF, DOCX, TXT or MD (max 5 MB). The file is parsed server-side, then any SIN, card or account numbers are detected and vaulted before indexing.
                   </p>
                   {file && (
@@ -559,7 +565,7 @@ function IngestModal({
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-[11px] font-medium text-slate-500">Entitlements (RBAC) · who can retrieve this</span>
-                <span className="text-[10px] text-slate-400">{roles.length} selected</span>
+                <span className="text-[11px] text-slate-500">{roles.length} selected</span>
               </div>
               <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2">
                 {ENTITLEMENTS.filter((r) => userRoles.includes(r)).map((r) => (
@@ -568,14 +574,14 @@ function IngestModal({
                     type="button"
                     onClick={() => toggleRole(r)}
                     aria-pressed={roles.includes(r)}
-                    className={`rounded px-2.5 py-1 text-[11px] font-medium ${roles.includes(r) ? "bg-teal-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"}`}
+                    className={`rounded px-2.5 py-1 text-[11px] font-medium ${roles.includes(r) ? "bg-teal-700 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"}`}
                   >
                     {r}
                   </button>
                 ))}
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">You can share a document only with roles you hold.</p>
-              {roles.length === 0 && <p className="mt-1 text-[11px] text-amber-600">Pick at least one entitlement.</p>}
+              <p className="mt-1 text-[11px] text-slate-500">You can share a document only with roles you hold.</p>
+              {roles.length === 0 && <p className="mt-1 text-[11px] text-amber-700">Pick at least one entitlement.</p>}
             </div>
             {error && <p className="text-[12px] text-red-600">{error}</p>}
             <div className="flex justify-end gap-2">
@@ -583,7 +589,7 @@ function IngestModal({
               <button
                 onClick={submit}
                 disabled={submitting || !canSubmit}
-                className="rounded-md bg-teal-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-700 disabled:opacity-40"
+                className="rounded-md bg-teal-700 px-4 py-2 text-[13px] font-medium text-white hover:bg-teal-800 disabled:opacity-40"
               >
                 {submitting ? "Ingesting..." : "Ingest"}
               </button>

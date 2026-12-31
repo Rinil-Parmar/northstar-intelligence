@@ -64,7 +64,7 @@ function PillarCard({
             <div className="text-xs text-slate-500">{sub}</div>
           </div>
         </div>
-        <div className={`flex items-center gap-1.5 text-[11px] font-medium ${up === undefined ? "text-slate-400" : up ? "text-emerald-600" : "text-red-600"}`}>
+        <div className={`flex items-center gap-1.5 text-[11px] font-medium ${up === undefined ? "text-slate-500" : up ? "text-emerald-700" : "text-red-600"}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${up === undefined ? "bg-slate-300" : up ? "bg-emerald-600" : "bg-red-600"}`} />
           {up === undefined ? "Checking" : up ? status : "Offline"}
         </div>
@@ -107,9 +107,9 @@ function NotebookRow({
       <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md ${iconBg}`}>{icon}</div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px] font-medium text-slate-900">{title}</div>
-        <div className="mt-0.5 text-[11px] text-slate-400">{meta}</div>
+        <div className="mt-0.5 text-[11px] text-slate-500">{meta}</div>
       </div>
-      <div className={`flex-shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${tagClass}`}>{tag}</div>
+      <div className={`flex-shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold ${tagClass}`}>{tag}</div>
     </div>
   );
 }
@@ -248,7 +248,7 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
               { value: datasets, label: "Datasets" },
               { value: show(catalogQ, quality, "%"), label: "Quality score" },
             ]}
-            linkColor="#0D9488"
+            linkColor="#0F766E"
             linkLabel="View catalog"
           />
           <PillarCard
@@ -267,7 +267,7 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
               { value: show(guardrailsQ, guardrails?.length), label: "Guardrails" },
               { value: blocked, label: "Blocked" },
             ]}
-            linkColor="#D97706"
+            linkColor="#B45309"
             linkLabel="Control panel"
           />
         </div>
@@ -290,7 +290,7 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
           {approvalsLoading ? (
             <SkeletonLines rows={1} label="Checking for approvals" />
           ) : pending.length === 0 ? (
-            !approvalsFailed && <p className="py-1 text-[13px] text-slate-400">Nothing is waiting for you. You are all caught up.</p>
+            !approvalsFailed && <p className="py-1 text-[13px] text-slate-500">Nothing is waiting for you. You are all caught up.</p>
           ) : (
             <div className="flex flex-col">
               {pending.slice(0, 5).map((r, i) => (
@@ -332,7 +332,7 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
               ) : notebooksQ.isError && !notebooksQ.data ? (
                 <p className="py-3 text-[13px] text-red-600">Could not load your notebooks.</p>
               ) : recentNotebooks.length === 0 ? (
-                <p className="py-3 text-[13px] text-slate-400">No notebooks yet. Open Navigator to start one.</p>
+                <p className="py-3 text-[13px] text-slate-500">No notebooks yet. Open Navigator to start one.</p>
               ) : (
                 recentNotebooks.map((n, i) => (
                   <Link key={n.id} href={`/navigator?nb=${n.id}`} className="-mx-2 rounded-md px-2 hover:bg-slate-50">
@@ -358,15 +358,15 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
               <StatTile label="Datasets" value={datasets} note="trusted catalog" noteClass="text-slate-500" />
               <StatTile label="Chunks Indexed" value={show(catalogQ, stats?.chunks)} note="retrievable" noteClass="text-slate-500" />
               <StatTile label="Requests" value={requests} note="routed via Lighthouse" noteClass="text-slate-500" />
-              <StatTile label="PII Vaulted" value={show(catalogQ, stats?.pii_tokens)} note="reversible tokens" noteClass="text-emerald-600" />
+              <StatTile label="PII Vaulted" value={show(catalogQ, stats?.pii_tokens)} note="reversible tokens" noteClass="text-emerald-700" />
             </div>
             <div className="mt-1 flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2.5">
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M7 1l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V3l5-2z" />
               </svg>
-              <span className="text-[11px] text-slate-500">{guardrails?.length ?? "-"} guardrails active</span>
+              <span className="text-[11px] text-slate-600">{guardrails?.length ?? "-"} guardrails active</span>
               <div className="flex-1" />
-              <span className="text-[11px] text-slate-500">Immutable audit log (OSFI E-23)</span>
+              <span className="text-[11px] text-slate-600">Immutable audit log (OSFI E-23)</span>
             </div>
           </div>
         </div>

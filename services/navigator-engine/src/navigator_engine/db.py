@@ -152,7 +152,7 @@ class PageEvent(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     page_id: Mapped[str] = mapped_column(String(36), index=True)
     version: Mapped[int] = mapped_column(Integer)
-    # created | drafted | submitted | withdrawn | returned | approved | discarded
+    # created | drafted | submitted | withdrawn | returned | approved | discarded | downloaded
     event: Mapped[str] = mapped_column(String(16))
     actor: Mapped[str] = mapped_column(String(160))
     note: Mapped[str | None] = mapped_column(Text, nullable=True)

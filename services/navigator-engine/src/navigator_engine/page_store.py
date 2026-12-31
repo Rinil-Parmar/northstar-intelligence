@@ -15,6 +15,7 @@ The rules, all kept here and not in the routes so they cannot be forgotten:
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,6 +28,7 @@ from .credit_store import memo_page, still_confirmed
 from .db import PAGE_LOG, CreditMemo, Page, PageEvent, PageVersion
 from .memo_writing import Draft, build, part, unfinished
 from .page_content import EMPTY, cited, content_hash, plain_text, private_data
+from .page_pdf import file_name, make_pdf
 
 UNTITLED = "Untitled page"
 
@@ -172,7 +174,7 @@ def get_page(sf: sessionmaker, me: Reader, page_id: str, number: int | None = No
         numbers = [x.number for x in seen]
         events = s.scalars(
             select(PageEvent)
-            .where(PageEvent.page_id == page_id, PageEvent.version.in_(numbers))
+            .where(PageEvent.page_id == page_id, PageEvent.version.in_(numbers), PageEvent.event != "downloaded")
             .order_by(PageEvent.id)
         ).all()
         if v.status == "approved":
@@ -210,6 +212,30 @@ def get_page(sf: sessionmaker, me: Reader, page_id: str, number: int | None = No
                 for e in events
             ],
         }
+
+
+def export_pdf(sf: sessionmaker, me: Reader, page_id: str, number: int, trace_id: str) -> tuple[str, bytes]:
+    """An approved version as a PDF, with its file name. Each one is on the log, because it leaves the app."""
+    page = get_page(sf, me, page_id, number)  # who may open it, and whether it is still the approved text
+    if page["status"] != "approved":
+        raise Refused(409, "Only an approved version can be downloaded. This one is not approved yet.")
+    text_hash = content_hash(page["title"], page["body"], page["doc_ids"], page["team"])
+    pdf = make_pdf(page, text_hash, me.email)
+    with sf() as s:
+        PAGE_LOG.append(
+            s,
+            PageEvent(
+                page_id=page_id,
+                version=number,
+                event="downloaded",
+                actor=me.email,
+                note=f"PDF with fingerprint {hashlib.sha256(pdf).hexdigest()}",
+                content_hash=text_hash,
+                trace_id=trace_id,
+            ),
+        )
+        s.commit()
+    return file_name(page), pdf
 
 
 # --- Writing ---

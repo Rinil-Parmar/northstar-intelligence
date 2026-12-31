@@ -35,19 +35,19 @@ const PILLAR_DOT: Record<string, string> = {
 };
 
 const STATE_RING: Record<StageState, string> = {
-  ok: "border-emerald-500 bg-emerald-50 text-emerald-600",
+  ok: "border-emerald-500 bg-emerald-50 text-emerald-700",
   fail: "border-red-500 bg-red-50 text-red-600",
-  flag: "border-amber-500 bg-amber-50 text-amber-600",
+  flag: "border-amber-500 bg-amber-50 text-amber-700",
   skipped: "border-slate-200 bg-slate-50 text-slate-300",
   idle: "border-slate-200 bg-white text-slate-300",
 };
 
 const STATE_BADGE: Record<StageState, string> = {
-  ok: "bg-emerald-50 text-emerald-600",
+  ok: "bg-emerald-50 text-emerald-700",
   fail: "bg-red-50 text-red-600",
-  flag: "bg-amber-50 text-amber-600",
-  skipped: "bg-slate-100 text-slate-400",
-  idle: "bg-slate-100 text-slate-400",
+  flag: "bg-amber-50 text-amber-700",
+  skipped: "bg-slate-100 text-slate-600",
+  idle: "bg-slate-100 text-slate-600",
 };
 
 const STATE_LABEL: Record<StageState, string> = {
@@ -67,13 +67,13 @@ const SPINE_FILL: Record<StageState, string> = {
 };
 
 const DECISION_BADGE: Record<string, string> = {
-  allow: "bg-emerald-50 text-emerald-600",
-  retrieve: "bg-teal-50 text-teal-600",
+  allow: "bg-emerald-50 text-emerald-700",
+  retrieve: "bg-teal-50 text-teal-700",
   block: "bg-red-50 text-red-600",
   halt: "bg-red-50 text-red-600",
   reject: "bg-red-50 text-red-600",
-  quarantine: "bg-amber-50 text-amber-600",
-  reveal: "bg-amber-50 text-amber-600",
+  quarantine: "bg-amber-50 text-amber-700",
+  reveal: "bg-amber-50 text-amber-700",
   denied: "bg-red-50 text-red-600",
 };
 
@@ -368,7 +368,7 @@ export function ObservabilityExplorer() {
             </div>
           </div>
           <div className="flex items-center justify-between px-4 py-2.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">Recent traces</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">Recent traces</span>
             <button
               onClick={refresh}
               disabled={tracesQ.isFetching}
@@ -412,7 +412,7 @@ export function ObservabilityExplorer() {
               <div role="alert" className="px-4 py-6 text-[12px] text-red-600">Could not load the traces. Are the services running?</div>
             )}
             {traces && traces.length === 0 && (
-              <div className="px-4 py-6 text-[12px] text-slate-400">{show === "all" ? "No traces yet. Run an ask or ingest a document, then Refresh." : "No recent trace matches this filter."}</div>
+              <div className="px-4 py-6 text-[12px] text-slate-500">{show === "all" ? "No traces yet. Run an ask or ingest a document, then Refresh." : "No recent trace matches this filter."}</div>
             )}
             {traces?.map((t) => {
               const sel = t.trace_id === selectedId;
@@ -424,12 +424,12 @@ export function ObservabilityExplorer() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-mono text-[11px] text-slate-600">{t.trace_id}</span>
-                    <span className={`flex-shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase ${DECISION_BADGE[t.final_decision] ?? "bg-slate-100 text-slate-500"}`}>
+                    <span className={`flex-shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${DECISION_BADGE[t.final_decision] ?? "bg-slate-100 text-slate-600"}`}>
                       {t.final_decision}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium capitalize text-slate-500">{t.kind}</span>
+                  <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium capitalize text-slate-600">{t.kind}</span>
                     {t.pillars.map((p) => (
                       <span key={p} className="flex items-center gap-1">
                         <span className={`h-1.5 w-1.5 rounded-full ${PILLAR_DOT[p] ?? "bg-slate-300"}`} />
@@ -454,7 +454,7 @@ export function ObservabilityExplorer() {
         {/* Right: the pipeline */}
         <main className="flex flex-col gap-5 p-6">
           {!selectedId && (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-slate-400">
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-slate-500">
               <div className="font-display text-[15px] font-medium text-slate-500">Pick a trace to replay its journey</div>
               <p className="max-w-sm text-[13px]">
                 Every request carries one trace_id across Harbour and Lighthouse. Select a trace to watch it flow through the
@@ -470,7 +470,7 @@ export function ObservabilityExplorer() {
                   <div className="font-display text-[15px] font-semibold text-slate-900">
                     {pipeline?.kind === "ingest" ? "Ingestion trace" : pipeline?.kind === "retrieve" ? "Retrieve trace" : pipeline?.kind === "access" ? "Access trace" : pipeline?.kind === "control" ? "Control change" : "Ask trace"}
                   </div>
-                  <div className="mt-0.5 break-all font-mono text-[11px] text-slate-400">{selectedId}</div>
+                  <div className="mt-0.5 break-all font-mono text-[11px] text-slate-500">{selectedId}</div>
                 </div>
                 <button
                   onClick={() => setReplay((n) => n + 1)}
@@ -489,13 +489,13 @@ export function ObservabilityExplorer() {
               {traceQ.isError && !rows && (
                 <div role="alert" className="text-[13px] text-red-600">Could not load this trace.</div>
               )}
-              {rows && rows.length === 0 && <div className="text-[13px] text-slate-400">No audit rows for this trace.</div>}
+              {rows && rows.length === 0 && <div className="text-[13px] text-slate-500">No audit rows for this trace.</div>}
 
               {pipeline && (
                 <>
                   <div className="rounded-lg border border-slate-200 bg-white p-5">
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">Governed pipeline</span>
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">Governed pipeline</span>
                       <Legend />
                     </div>
                     <ol className="relative">
@@ -528,12 +528,12 @@ export function ObservabilityExplorer() {
                             >
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-display text-[14px] font-semibold text-slate-900">{st.label}</span>
-                                <span className="flex items-center gap-1 text-[10px] text-slate-400">
+                                <span className="flex items-center gap-1 text-[11px] text-slate-500">
                                   <span className={`h-1.5 w-1.5 rounded-full ${PILLAR_DOT[st.pillar]}`} />
                                   {st.pillar}
                                 </span>
                                 {nodeShown && (
-                                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${STATE_BADGE[st.state]}`}>
+                                  <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${STATE_BADGE[st.state]}`}>
                                     {STATE_LABEL[st.state]}
                                   </span>
                                 )}
@@ -551,9 +551,9 @@ export function ObservabilityExplorer() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${STATE_RING[active.state]}`}>{stageIcon(active.state, true)}</span>
                         <span className="font-display text-[14px] font-semibold text-slate-900">{active.label}</span>
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium capitalize text-slate-500">{active.pillar}</span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium capitalize text-slate-600">{active.pillar}</span>
                         {pipeline.failIndex === activeStage && (
-                          <span className="rounded bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-600">this is where it stopped</span>
+                          <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-600">this is where it stopped</span>
                         )}
                       </div>
                       <p className="mt-2 text-[13px] text-slate-700">{active.hint}</p>
@@ -561,7 +561,7 @@ export function ObservabilityExplorer() {
                   )}
 
                   <div className="rounded-lg border border-slate-200 bg-white p-4">
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">
+                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">
                       Audit evidence ({detailRows.length} row{detailRows.length === 1 ? "" : "s"})
                     </div>
                     <div className="flex flex-col divide-y divide-slate-100">
@@ -571,11 +571,11 @@ export function ObservabilityExplorer() {
                             <span className={`h-1.5 w-1.5 rounded-full ${PILLAR_DOT[r.pillar]}`} />
                             <span className="w-16 text-slate-500">{r.pillar}</span>
                           </span>
-                          <span className={`rounded px-2 py-0.5 font-medium capitalize ${DECISION_BADGE[r.policy_decision] ?? "bg-slate-100 text-slate-500"}`}>{r.policy_decision}</span>
-                          <span className="font-mono text-[10px] text-slate-400">{r.model_id ?? "-"}</span>
+                          <span className={`rounded px-2 py-0.5 font-medium capitalize ${DECISION_BADGE[r.policy_decision] ?? "bg-slate-100 text-slate-600"}`}>{r.policy_decision}</span>
+                          <span className="font-mono text-[11px] text-slate-500">{r.model_id ?? "-"}</span>
                           {r.pii_redacted_count > 0 && <span className="text-slate-500">{r.pii_redacted_count} PII</span>}
                           <span className="min-w-0 flex-1 truncate text-slate-500">{r.detail}</span>
-                          <span className="text-slate-400">{relTime(r.created_at)}</span>
+                          <span className="text-slate-500">{relTime(r.created_at)}</span>
                         </div>
                       ))}
                     </div>

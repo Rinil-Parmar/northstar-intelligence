@@ -7,7 +7,8 @@ behind the big choices are in `docs/adr/`.
 - **Harbour**: upload or paste documents, quality gates, private data masked and vaulted, hybrid search that
   applies roles before ranking, a document viewer with audited reveals.
 - **Navigator**: notebooks with streamed, cited answers from chosen documents; Pages that a colleague approves;
-  Credit Review with a drafted credit memo and a portfolio view for managers; two Knowledge Agents that stop for a person.
+  a PDF of any approved page; Credit Review with a drafted credit memo and a portfolio view for managers; two
+  Knowledge Agents that stop for a person.
 - **Lighthouse**: guardrails and an agent registry in the database, stop switches that survive a restart, two
   people for risky changes, real token and cost numbers, budgets and rate limits, and an evidence file for OSFI E-23
   that lists its own gaps first.
@@ -15,8 +16,7 @@ behind the big choices are in `docs/adr/`.
   that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
 
 ## Next
-1. **PDF export** of an approved memo, with the rest of the UI polish (**T-014**).
-2. **Close the gaps the evidence file shows**: tests for Policy & Expense, Credit Risk and gpt-4o, and a first
+1. **Close the gaps the evidence file shows**: tests for Policy & Expense, Credit Risk and gpt-4o, and a first
    review of every model and agent.
 
 ## Then
