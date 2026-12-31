@@ -15,6 +15,7 @@ import { BUTTON, EVENT_WORDS, StatusTag, when } from "@/components/pages/status"
 import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
 import { type Draft, type SaveState, usePageSave } from "@/lib/page-save";
+import { saveFile } from "@/lib/download";
 import { ApiError, queries, refreshPages } from "@/lib/queries";
 import type { PageDetail } from "@/lib/types";
 import { useLive } from "@/lib/use-live";
@@ -435,6 +436,28 @@ function Editing({ page, act, busy, roles, reload, redraft, failed }: ViewProps)
 
 // --- Reading, and signing off ---
 
+function DownloadPdf({ page }: { page: ViewProps["page"] }) {
+  const { toast } = useToast();
+  const [making, setMaking] = useState(false);
+
+  async function download() {
+    setMaking(true);
+    try {
+      await saveFile(await fetch(`/api/pages/${encodeURIComponent(page.id)}/pdf?version=${page.version}`, { cache: "no-store" }), "page.pdf");
+    } catch (e) {
+      toast("error", (e instanceof Error && e.message) || "The PDF could not be made. Try again.");
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  return (
+    <button onClick={download} disabled={making} className={BUTTON.plain}>
+      {making ? "Making the PDF..." : "Download PDF"}
+    </button>
+  );
+}
+
 function Reading({ page, act, busy, roles }: ViewProps) {
   const [deciding, setDeciding] = useState<"approve" | "return" | null>(null);
   const [note, setNote] = useState("");
@@ -464,6 +487,7 @@ function Reading({ page, act, busy, roles }: ViewProps) {
               Take back to edit
             </button>
           )}
+          {page.status === "approved" && <DownloadPdf page={page} />}
           {canEdit && (
             <button onClick={() => void act("new-version")} disabled={busy} className={BUTTON.main}>
               Write a new version

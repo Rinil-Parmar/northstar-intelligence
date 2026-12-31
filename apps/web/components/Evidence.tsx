@@ -12,6 +12,7 @@ import { PendingChanges } from "@/components/PendingChanges";
 import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
 import { REVIEW_RESULTS } from "@/lib/agents";
+import { saveFile } from "@/lib/download";
 import { ApiError, queries, reasonOf, refreshControls } from "@/lib/queries";
 import type { EvidenceItem, EvidenceReport, ModelTestResult, ReviewResult } from "@/lib/types";
 import { useLive } from "@/lib/use-live";
@@ -49,13 +50,7 @@ export function Evidence() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ since, until }),
       });
-      if (!r.ok) throw new Error(await reasonOf(r));
-      const url = URL.createObjectURL(await r.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `northstar-e23-evidence-${since}-to-${until}.html`;
-      link.click();
-      URL.revokeObjectURL(url);
+      await saveFile(r, "northstar-e23-evidence.html");
       toast("success", "The file is made, and its fingerprint is on the sealed log.");
       await refreshControls(qc);
     } catch (e) {

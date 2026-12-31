@@ -157,7 +157,7 @@ export function DashboardHeader({
         {searchOpen && query.trim() && (
           <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
             {hits.length === 0 ? (
-              <div className="px-4 py-3 text-[13px] text-slate-400">No matches for &ldquo;{query.trim()}&rdquo;.</div>
+              <div className="px-4 py-3 text-[13px] text-slate-500">No matches for &ldquo;{query.trim()}&rdquo;.</div>
             ) : (
               hits.map((h) => (
                 <button
@@ -165,7 +165,7 @@ export function DashboardHeader({
                   onClick={() => go(h.href)}
                   className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-slate-50"
                 >
-                  <span className={`flex-shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${KIND_CLASS[h.kind]}`}>{h.kind}</span>
+                  <span className={`flex-shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${KIND_CLASS[h.kind]}`}>{h.kind}</span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-slate-700">{h.label}</span>
                 </button>
               ))
@@ -188,7 +188,7 @@ export function DashboardHeader({
             <path d="M9.15 13.5a1.33 1.33 0 01-2.3 0" />
           </svg>
           {pending.length > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white">
               {pending.length > 9 ? "9+" : pending.length}
             </span>
           )}

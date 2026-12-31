@@ -116,7 +116,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <button
               onClick={() => remove(t.id)}
               aria-label="Dismiss"
-              className="-mr-1 flex-shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className="-mr-1 flex-shrink-0 rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-600"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
                 <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" />

@@ -59,7 +59,7 @@ function TraceChip({ traceId }: { traceId: string }) {
   if (!traceId) return null;
   return (
     <div className="flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2">
-      <span className="text-[10px] font-medium uppercase tracking-[0.5px] text-slate-500">trace</span>
+      <span className="text-[11px] font-medium uppercase tracking-[0.5px] text-slate-500">trace</span>
       <span className="break-all font-mono text-[11px] text-slate-600">{traceId}</span>
     </div>
   );
@@ -255,7 +255,7 @@ export function KnowledgeAgents() {
                   <div className="mt-0.5 text-[11px] leading-relaxed text-slate-500">{a.description}</div>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {a.roles.map((rl) => (
-                      <span key={rl} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                      <span key={rl} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
                         {rl}
                       </span>
                     ))}
@@ -318,7 +318,7 @@ export function KnowledgeAgents() {
             >
               {running ? "Running..." : "Run agent"}
             </button>
-            <p className="text-[11px] text-slate-400">Runs with your signed-in entitlements, enforced on the server, which set what Harbour will return.</p>
+            <p className="text-[11px] text-slate-500">Runs with your signed-in entitlements, enforced on the server, which set what Harbour will return.</p>
           </form>
         )}
 
@@ -353,7 +353,7 @@ export function KnowledgeAgents() {
           <div className="flex flex-col gap-2 border-t border-slate-200 pt-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">Recent runs</h3>
-              <span className="text-[10px] text-slate-400">{runsTotal}</span>
+              <span className="text-[11px] text-slate-500">{runsTotal}</span>
             </div>
             <ul className="flex flex-col gap-1.5">
               {runs.map((rn) => {
@@ -374,11 +374,11 @@ export function KnowledgeAgents() {
                           {rn.question || "(no question)"}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                         <span>{agentName}</span>
                         <span>·</span>
                         <span>{relTime(rn.created_at)}</span>
-                        {rn.status === "awaiting_human" && <span className="text-amber-600">· awaiting review</span>}
+                        {rn.status === "awaiting_human" && <span className="text-amber-700">· awaiting review</span>}
                         {rn.decision && <span className="text-slate-500">· {rn.decision.action}</span>}
                       </div>
                     </button>
@@ -455,7 +455,7 @@ export function KnowledgeAgents() {
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.5px] text-slate-400">
+              <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.5px] text-slate-500">
                 AI recommendation
               </div>
               <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-800">{result.assessment}</p>
@@ -520,25 +520,25 @@ export function KnowledgeAgents() {
             >
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 {result.grounded ? (
-                  <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">Grounded</span>
+                  <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Grounded</span>
                 ) : (
-                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
                     No entitled sources
                   </span>
                 )}
                 {result.decision && (
                   <span
-                    className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                       result.decision.action === "reject"
                         ? "bg-red-50 text-red-600"
-                        : "bg-emerald-50 text-emerald-600"
+                        : "bg-emerald-50 text-emerald-700"
                     }`}
                   >
                     {result.decision.action === "reject" ? "Rejected" : result.decision.action === "override" ? "Overridden" : "Approved"} by {"decided_by" in result && (result as StoredRun).decided_by ? (result as StoredRun).decided_by : "reviewer"}
                   </span>
                 )}
                 {result.model_id && (
-                  <span className="font-mono text-[10px] text-slate-400">{result.model_id}</span>
+                  <span className="font-mono text-[11px] text-slate-500">{result.model_id}</span>
                 )}
               </div>
               <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{result.answer}</p>

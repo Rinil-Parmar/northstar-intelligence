@@ -26,6 +26,16 @@ async function identityToken(email: string, roles: string[]): Promise<string> {
   return `${body}.${await sign(body, key)}`;
 }
 
+// A pillar's answer, byte for byte. A file's fingerprint no longer matches after one changed byte.
+export async function sameBytes(r: Response): Promise<Response> {
+  const headers = new Headers({ "cache-control": "no-store" });
+  for (const name of ["content-type", "content-disposition"]) {
+    const value = r.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(await r.arrayBuffer(), { status: r.status, headers });
+}
+
 // The only way to call a pillar: fetch, as the signed-in user. With no session nothing is signed, and the
 // pillar refuses the call.
 export async function callPillar(url: string, init: RequestInit = {}): Promise<Response> {

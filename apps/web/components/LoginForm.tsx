@@ -61,7 +61,7 @@ export function LoginForm({ demos }: { demos: Demo[] }) {
           </svg>
           <div>
             <div className="font-display text-[15px] font-bold tracking-[0.5px] text-white">NORTHSTAR</div>
-            <div className="mt-0.5 text-[10px] tracking-[1.8px] text-slate-500">INTELLIGENCE</div>
+            <div className="mt-0.5 text-[11px] tracking-[1.8px] text-slate-500">INTELLIGENCE</div>
           </div>
         </div>
 
@@ -107,7 +107,7 @@ export function LoginForm({ demos }: { demos: Demo[] }) {
           </form>
 
           <div className="mt-6 border-t border-slate-100 pt-4">
-            <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.5px] text-slate-400">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">
               Demo accounts (local only) - click to fill
             </div>
             <div className="flex flex-col gap-1.5">
@@ -120,23 +120,23 @@ export function LoginForm({ demos }: { demos: Demo[] }) {
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-mono text-[11px] text-slate-700">{d.email}</span>
-                    <span className="block text-[10px] text-slate-400">{d.title}</span>
+                    <span className="block text-[11px] text-slate-500">{d.title}</span>
                   </span>
                   <span className="flex flex-shrink-0 gap-1">
                     {d.roles.length > 2 ? (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-500">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
                         {d.roles.length} entitlements
                       </span>
                     ) : (
                       d.roles.map((r) => (
-                        <span key={r} className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-500">{r}</span>
+                        <span key={r} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">{r}</span>
                       ))
                     )}
                   </span>
                 </button>
               ))}
             </div>
-            <p className="mt-3 text-[10px] text-slate-400">
+            <p className="mt-3 text-[11px] text-slate-500">
               Each account carries different entitlements, so you can see RBAC change what the platform returns.
             </p>
           </div>

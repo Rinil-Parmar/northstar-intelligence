@@ -63,7 +63,7 @@ export function Portfolio() {
                 view === v.key ? "border-slate-900 ring-1 ring-slate-900" : "border-slate-200 hover:border-slate-400"
               }`}
             >
-              <span className={`block font-display text-xl font-bold tabular-nums ${data?.counts[v.key] ? v.tone : "text-slate-400"}`}>
+              <span className={`block font-display text-xl font-bold tabular-nums ${data?.counts[v.key] ? v.tone : "text-slate-500"}`}>
                 {data ? data.counts[v.key] : "-"}
               </span>
               <span className="mt-0.5 block text-[12px] leading-4 text-slate-600">{v.label}</span>

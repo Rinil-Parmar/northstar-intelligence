@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import type { DocumentDetail } from "@/lib/types";
+import { useDialog } from "@/lib/use-dialog";
 
 const ENTITY_LABELS: Record<string, string> = {
   CA_SIN: "Canadian SIN",
@@ -88,28 +89,24 @@ export function DocumentModal({
     [docId, reason],
   );
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const box = useDialog(onClose);
 
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div
+        ref={box}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={`Document ${docId}`}
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">
             <div className="truncate font-mono text-[15px] font-semibold text-slate-900">{docId}</div>
-            <div className="mt-0.5 text-[11px] text-slate-400">Governed document view · PII stays vaulted</div>
+            <div className="mt-0.5 text-[11px] text-slate-500">Governed document view · PII stays vaulted</div>
           </div>
           <div className="ml-3 flex flex-shrink-0 items-center gap-3">
             {askable && doc && (
@@ -127,31 +124,31 @@ export function DocumentModal({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          {loading && <p className="text-[13px] text-slate-400">Loading document…</p>}
+          {loading && <p className="text-[13px] text-slate-500">Loading document…</p>}
           {error && <p className="text-[13px] text-red-600">{error}</p>}
           {doc && (
             <div className="flex flex-col gap-5">
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[12px]">
                 <div>
-                  <span className="text-slate-400">Entitlements </span>
+                  <span className="text-slate-500">Entitlements </span>
                   <span className="text-slate-700">{doc.entitlements.join(", ") || "none"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Passages </span>
+                  <span className="text-slate-500">Passages </span>
                   <span className="text-slate-700">{doc.chunks.length}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">PII vaulted </span>
+                  <span className="text-slate-500">PII vaulted </span>
                   <span className="text-slate-700">{doc.pii.length}</span>
                 </div>
               </div>
 
               <div>
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-400">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">
                   PII vault · encrypted at rest
                 </div>
                 {doc.pii.length === 0 ? (
-                  <p className="text-[12px] text-slate-400">No PII was detected in this document.</p>
+                  <p className="text-[12px] text-slate-500">No PII was detected in this document.</p>
                 ) : (
                   <>
                   <label htmlFor="reveal-reason" className="mb-1 block text-[12px] text-slate-600">
@@ -171,11 +168,11 @@ export function DocumentModal({
                       return (
                         <div key={p.token} className="flex items-center justify-between gap-3 px-3 py-2">
                           <div className="min-w-0">
-                            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-700">
+                            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-700">
                               {entityLabel(p.entity_type)}
                             </span>
-                            <span className="ml-2 break-all font-mono text-[11px] text-slate-400">{p.token}</span>
-                            {p.last4 && <span className="ml-2 text-[11px] text-slate-400">····{p.last4}</span>}
+                            <span className="ml-2 break-all font-mono text-[11px] text-slate-500">{p.token}</span>
+                            {p.last4 && <span className="ml-2 text-[11px] text-slate-500">····{p.last4}</span>}
                           </div>
                           <div className="flex flex-shrink-0 items-center gap-2">
                             {state === undefined ? (
@@ -188,7 +185,7 @@ export function DocumentModal({
                                 {revealing === p.token ? "Revealing…" : "Reveal"}
                               </button>
                             ) : state === "__denied__" ? (
-                              <span className="text-[11px] font-medium text-amber-600">Not entitled</span>
+                              <span className="text-[11px] font-medium text-amber-700">Not entitled</span>
                             ) : state === "__error__" ? (
                               <span className="text-[11px] text-red-600">Unavailable</span>
                             ) : (
@@ -201,13 +198,13 @@ export function DocumentModal({
                   </div>
                   </>
                 )}
-                <p className="mt-1.5 text-[11px] text-slate-400">
+                <p className="mt-1.5 text-[11px] text-slate-500">
                   A value is shown only if your roles cover this document. Your name and reason are recorded each time.
                 </p>
               </div>
 
               <div>
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-400">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.5px] text-slate-500">
                   Masked content · what the index stores
                 </div>
                 <div className="flex flex-col gap-2">

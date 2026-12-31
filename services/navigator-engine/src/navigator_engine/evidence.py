@@ -44,6 +44,7 @@ def evidence(sf: sessionmaker, start: datetime, end: datetime) -> PillarEvidence
         "Credit memos a second person approved": memos,
         "Pages a second person approved, memos included": events(PageEvent, "approved"),
         "Pages a second person sent back": events(PageEvent, "returned"),
+        "Approved pages downloaded as a PDF": events(PageEvent, "downloaded"),
         "Agent answers waiting for a person now": select(func.count())
         .select_from(AgentRun)
         .where(AgentRun.status == "awaiting_human"),

@@ -192,10 +192,11 @@ export function Sidebar({ user }: { user: { name: string; email: string; roles: 
           <div aria-hidden="true" onClick={() => setOpened(false)} className="fixed inset-0 z-30 bg-slate-900/50" />
         </>
       )}
+      {/* The server cannot tell a phone from a wide screen, so the style holds the strip narrow until this code runs. */}
       <nav
         aria-label="Main menu"
         style={{ width: effectiveWidth }}
-        className={`${over ? "fixed left-0 z-40" : "sticky z-30"} top-0 flex h-screen flex-shrink-0 flex-col bg-sidebar text-sm`}
+        className={`${over ? "fixed left-0 z-40" : "sticky z-30 max-md:max-w-14 max-md:overflow-hidden"} top-0 flex h-screen flex-shrink-0 flex-col bg-sidebar text-sm`}
       >
         <div className={`relative flex items-center ${collapsed ? "flex-col" : ""}`}>
           <div className="flex-1">

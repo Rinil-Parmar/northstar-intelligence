@@ -25,7 +25,7 @@
 | Frontend tooling | pnpm workspaces | Fast, disk-efficient, first-class monorepo support |
 | Harbour data foundation | PostgreSQL 16 + pgvector (hybrid BM25 + dense), Pydantic/Pandera quality gates, MinIO | Row-level RBAC, data contracts, lineage |
 | Lighthouse control plane | FastAPI middleware, LiteLLM proxy (OpenAI + token budgets), Microsoft Presidio (PII), LLM-Guard, OPA | CISO-separated guardrails, instant halt, no vendor lock-in |
-| Navigator engine & agents | LangGraph (stateful graphs with `interrupt()` HITL nodes), `python-pptx` + WeasyPrint export | Explicit boundary between controlled agents and full autonomy |
+| Navigator engine & agents | LangGraph (stateful graphs with `interrupt()` HITL nodes), `python-pptx` + Typst export (PDF, ADR-010) | Explicit boundary between controlled agents and full autonomy |
 | Python tooling | uv | Fast installs, reproducible envs, one tool per service |
 | Observability / evals / E-23 | OpenTelemetry + self-hosted Langfuse + DeepEval / RAGAS golden suite in CI | End-to-end `trace_id`; a PR fails if faithfulness < 0.85 |
 | Local infra | Docker Compose: Postgres(pgvector), Redis (kill-switch state), LiteLLM proxy | Single `docker compose up` (T-002) |

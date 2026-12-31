@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
 from northstar_contracts.identity import current_identity
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import sessionmaker
@@ -74,6 +74,13 @@ def add_page_routes(app: FastAPI, session_factory: sessionmaker, documents: Retr
         page = store.get_page(session_factory, me(), page_id, version)
         logger.info("page opened: page=%s version=%s status=%s", page_id, page["version"], page["status"])
         return page
+
+    @routes.get("/{page_id}/pdf")
+    def pdf(page_id: str, version: int) -> Response:
+        name, content = store.export_pdf(session_factory, me(), page_id, version, trace())
+        logger.info("page downloaded: page=%s version=%s bytes=%s", page_id, version, len(content))
+        headers = {"content-disposition": f'attachment; filename="{name}"', "cache-control": "no-store"}
+        return Response(content, media_type="application/pdf", headers=headers)
 
     @routes.put("/{page_id}")
     def save(page_id: str, req: SaveRequest) -> dict:
