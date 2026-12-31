@@ -1,6 +1,6 @@
 """Credit review eval (T-044): does the AI copy the right figures and limits, and are its mistakes caught?
 
-    uv run python credit.py [runs]
+    uv run python credit.py [runs] [--save]
 
 It runs real credit reviews on made-up borrowers and compares every figure and limit with what a careful
 analyst would copy. The number that matters most is "wrong and not flagged": a mistake a person would only
@@ -20,6 +20,7 @@ import httpx
 
 from loaders import load_credit
 from retrieval import _as, _ingest_one, harbour_reachable
+from saving import save
 
 NAVIGATOR_URL = os.getenv("NAVIGATOR_URL", "http://127.0.0.1:8003").rstrip("/")
 ROLES = ["Risk"]
@@ -81,7 +82,7 @@ def run_case(client: httpx.Client, case: dict) -> tuple[Counter, list[str]]:
 
 
 def main() -> int:
-    runs = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    runs = next((int(a) for a in sys.argv[1:] if a.isdigit()), 1)
     cases = load_credit()
     with httpx.Client(timeout=120.0) as client:
         if not harbour_reachable(client):
@@ -108,7 +109,16 @@ def main() -> int:
     n = total.total()
     print(f"\nright {total['right']}/{n}   flagged {total['flagged']}   missing {total['missing']}   "
           f"wrong and not flagged {total['wrong']}   failed reviews {total['failed']}")
-    return 0 if total["right"] == n else 1
+    ok = total["right"] == n
+    save("credit-review", "Figures and limits copied from documents", ok, "every one right", {
+        "Reviews of made-up borrowers": str(len(jobs)),
+        "Right": f"{total['right']} of {n}",
+        "Wrong and not flagged": str(total["wrong"]),
+        "Flagged for a person": str(total["flagged"]),
+        "Missed": str(total["missing"]),
+        "Failed reviews": str(total["failed"]),
+    })
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

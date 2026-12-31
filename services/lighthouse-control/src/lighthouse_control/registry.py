@@ -11,6 +11,7 @@ from .db import ModelRegistry
 _DEFAULTS = [
     ("gpt-4o", "lighthouse-platform", 2, "Frontier reasoning and discrepancy analysis"),
     ("gpt-4o-mini", "lighthouse-platform", 3, "Cheap extraction and classification"),
+    ("text-embedding-3-small", "harbour-platform", 3, "Turns text into numbers, so Harbour can search by meaning"),
 ]
 
 

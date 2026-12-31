@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 
 from northstar_contracts.audit_chain import AuditChain
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text, create_engine, func, text
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text, create_engine, func, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -129,7 +129,7 @@ class ControlChange(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    kind: Mapped[str] = mapped_column(String(20))  # guardrail | agent
+    kind: Mapped[str] = mapped_column(String(20))  # guardrail | agent | review
     target: Mapped[str] = mapped_column(String(80))
     turn_on: Mapped[bool] = mapped_column(Boolean)
     reason: Mapped[str] = mapped_column(Text)
@@ -138,6 +138,23 @@ class ControlChange(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | rejected
     decided_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # For a review: its result, the next review date and the fingerprint of the description it covers.
+    details: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+
+
+class ModelTest(Base):
+    """One result of an accuracy test from evals/. Never changed: a new run adds a new row."""
+
+    __tablename__ = "model_test"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    target: Mapped[str] = mapped_column(String(120), index=True)  # a model or an agent
+    name: Mapped[str] = mapped_column(String(120))
+    passed: Mapped[bool] = mapped_column(Boolean)
+    scores: Mapped[list] = mapped_column(JSON)  # [{label, value}]
+    code_version: Mapped[str] = mapped_column(String(120))
+    run_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 def make_engine(url: str) -> Engine:
@@ -159,6 +176,7 @@ def init_db(engine: Engine) -> None:
         conn.execute(
             text("ALTER TABLE lh_audit_log ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0")
         )
+        conn.execute(text("ALTER TABLE control_change ADD COLUMN IF NOT EXISTS details JSON"))
     AUDIT_CHAIN.install(
         engine,
         lambda rows: LhAuditLog(

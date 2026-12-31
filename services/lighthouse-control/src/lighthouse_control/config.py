@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     litellm_api_key: str = Field(
         default="", validation_alias=AliasChoices("LITELLM_API_KEY", "LITELLM_MASTER_KEY")
     )
+    # Asked for their part of the E-23 evidence, and for nothing else.
+    harbour_url: str = "http://127.0.0.1:8001"
+    navigator_url: str = "http://127.0.0.1:8003"
     # Token budget for the current period. Spend is measured against this in the control plane so an
     # operator sees how much headroom is left. Tune per environment.
     token_budget: int = 2_000_000

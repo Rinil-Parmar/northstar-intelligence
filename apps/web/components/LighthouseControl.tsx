@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -12,7 +13,7 @@ import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
 import { AGENTS, agentName } from "@/lib/agents";
 import { queries, refreshControls } from "@/lib/queries";
-import type { AgentRegistryEntry, GuardrailInfo, GuardrailTestResult, ModelInfo } from "@/lib/types";
+import type { AgentRegistryEntry, GuardrailInfo, GuardrailTestResult } from "@/lib/types";
 import { useLive } from "@/lib/use-live";
 
 function fmtInt(n: number): string {
@@ -51,12 +52,6 @@ const HOW_IT_WORKS: Record<string, string> = {
   ai_check:
     "A small AI model reads each question and stops attacks that use new wording. It adds a short delay and a small cost to every question.",
 };
-
-// Fallback only: the registry is normally live/seeded.
-const DEMO_MODELS: ModelInfo[] = [
-  { model_id: "credit-risk-scorer", owner: "Risk Analytics", risk_tier: 1, purpose: "Commercial credit scoring" },
-  { model_id: "aml-screening-model", owner: "Financial Crime", risk_tier: 1, purpose: "Transaction screening" },
-];
 
 function fmtTime(iso: string | null): string {
   if (!iso) return "-";
@@ -229,7 +224,6 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
 
   const models = registryQ.data?.models ?? [];
   const registryLive = models.length > 0;
-  const registry = registryLive ? models : DEMO_MODELS;
   const ks = switchQ.data ?? null;
   const tripped = ks?.tripped ?? null;
 
@@ -272,6 +266,11 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
         <span className="text-[13px] text-slate-500">Control Plane</span>
         <span className="text-[11px] text-slate-400">The safety and cost gate every AI request passes through</span>
         <div className="flex-1" />
+        {canManage && (
+          <Link href="/lighthouse/evidence" className="text-[13px] font-medium">
+            Evidence for OSFI E-23
+          </Link>
+        )}
         <div className={`flex items-center gap-1.5 text-xs font-medium ${health.text}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${health.dot}`} />
           {health.label}
@@ -650,7 +649,8 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             <div className="mb-4 mt-0.5 text-[11px] text-slate-500">Registered models under model-risk management</div>
             <div className="flex flex-col gap-2">
               {registryQ.isPending && <SkeletonLines rows={3} className="h-20" label="Loading the model registry" />}
-              {!registryQ.isPending && registry.map((m) => (
+              {registryQ.isError && <p role="alert" className="text-[12px] text-red-700">The registry could not be loaded.</p>}
+              {models.map((m) => (
                 <div key={m.model_id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
                     <div className="font-mono text-[13px] font-semibold text-slate-900">{m.model_id}</div>

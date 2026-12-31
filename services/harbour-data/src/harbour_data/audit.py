@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
+from northstar_contracts.evidence import EvidenceCount, LogCheck, PillarEvidence
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from .db import AUDIT_CHAIN, AuditLog
+from .quality import DUPLICATE
 
 
 def record_audit(
@@ -68,3 +71,34 @@ def count_audit(session_factory: sessionmaker, trace_id: str | None = None) -> i
         stmt = stmt.where(AuditLog.trace_id == trace_id)
     with session_factory() as s:
         return int(s.scalar(stmt) or 0)
+
+
+_EVIDENCE = {
+    "allow": "Documents added, private data masked",
+    "reject": "Documents refused by the quality checks",
+    "quarantine": "Documents refused for hidden instructions",
+    "retrieve": "Searches, each limited to what the person may read",
+    "denied": "Requests refused because the person had no access",
+    "reveal": "Times someone unmasked private data, with a reason",
+}
+
+
+def evidence(session_factory: sessionmaker, start: datetime, end: datetime) -> PillarEvidence:
+    """Harbour's part of the OSFI E-23 evidence. Counts only: which document it was stays here."""
+    stmt = (
+        select(AuditLog.policy_decision, func.count())
+        .where(
+            AuditLog.created_at >= start,
+            AuditLog.created_at < end,
+            AuditLog.trace_id != "audit-seal",  # our own note that the log was sealed
+            AuditLog.detail.is_distinct_from(DUPLICATE),
+        )
+        .group_by(AuditLog.policy_decision)
+    )
+    with session_factory() as s:
+        found = dict(s.execute(stmt).all())
+    log = AUDIT_CHAIN.verify(session_factory)
+    return PillarEvidence(
+        logs=[LogCheck(name="Data access log", **{k: log[k] for k in ("intact", "records", "problem")})],
+        counts=[EvidenceCount(label=label, count=found.get(key, 0)) for key, label in _EVIDENCE.items()],
+    )

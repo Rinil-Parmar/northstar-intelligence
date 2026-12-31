@@ -1,6 +1,7 @@
 """Retrieval-quality scorecard: one command to see how well the platform finds the right evidence.
 
     python report.py                 # against Harbour at http://localhost:8001
+    python report.py --save          # also keep the result in Lighthouse as evidence
     HARBOUR_URL=... python report.py
 
 Ingests the golden corpus (idempotent), runs the real hybrid search for every question, and prints
@@ -16,6 +17,7 @@ import httpx
 
 from loaders import load_distractors, load_golden
 from retrieval import HARBOUR_URL, TOP_K, aggregate, evaluate, harbour_reachable, ingest_corpus
+from saving import save
 
 
 def main() -> int:
@@ -53,6 +55,15 @@ def main() -> int:
     print(f"  recall@{TOP_K}         {agg[f'recall@{TOP_K}']:.3f}   (gold doc anywhere in top {TOP_K})")
     print(f"  MRR              {agg['mrr']:.3f}   (1.0 = always ranked first)")
     print(f"  answer coverage  {agg['answer_coverage']:.3f}   (a retrieved chunk holds the answer)")
+    # The same floors as tests/test_retrieval.py.
+    found, coverage = agg[f"recall@{TOP_K}"], agg["answer_coverage"]
+    ok = found >= 0.95 and agg["mrr"] >= 0.90 and coverage >= 0.95
+    save("text-embedding-3-small", "The right passage is found", ok, "95% found, 95% with the answer, rank 0.90", {
+        "Questions": str(agg["n"]),
+        f"Right document in the first {TOP_K}": f"{found:.0%}",
+        "Passage holds the answer": f"{coverage:.0%}",
+        "Mean rank score, 1.00 is always first": f"{agg['mrr']:.2f}",
+    })
     return 0
 
 

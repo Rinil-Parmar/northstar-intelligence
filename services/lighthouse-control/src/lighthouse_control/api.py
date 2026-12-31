@@ -28,9 +28,11 @@ from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, recor
 from .changes import AGENT, GUARDRAIL, ChangeError, ControlChanges
 from .config import Settings, get_settings
 from .db import AUDIT_CHAIN, init_db, make_engine, make_session_factory
+from .evidence_routes import add_evidence_routes
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient, ModelStreamError
+from .pillars import HttpPillars, Pillars
 from .ratelimit import within_rate
 from .registry import list_models, seed_defaults
 from .router import COST_RATES, TASK_ROUTES, choose_model, price
@@ -89,6 +91,7 @@ def create_app(
     session_factory: sessionmaker | None = None,
     litellm: InferenceClient | None = None,
     settings: Settings | None = None,
+    pillars: Pillars | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if session_factory is None:
@@ -112,6 +115,8 @@ def create_app(
     setup_telemetry(app, "lighthouse-control")
 
     changes = ControlChanges(session_factory, guard, killswitch)
+    pillars = pillars or HttpPillars(settings.harbour_url, settings.navigator_url)
+    add_evidence_routes(app, session_factory, changes, killswitch, pillars)
 
     def propose(kind: str, target: str, turn_on: bool, reason: str) -> dict:
         trace_id = current_trace_id() or str(uuid.uuid4())

@@ -9,12 +9,14 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Generator
+from datetime import date
 from itertools import pairwise
 from textwrap import shorten
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from northstar_contracts import AskRequest, AskResponse
+from northstar_contracts.evidence import PillarEvidence, whole_days
 from northstar_contracts.identity import current_identity, current_user, protect
 from northstar_contracts.pii import mask_pii
 from sqlalchemy.orm import sessionmaker
@@ -28,6 +30,7 @@ from .clients import HarbourClient, InferenceGateway, LighthouseClient, Lighthou
 from .config import Settings, get_settings
 from .credit_routes import add_credit_routes
 from .db import init_db, make_engine, make_session_factory
+from .evidence import evidence
 from .models import (
     AgentInfo,
     AgentResumeRequest,
@@ -331,6 +334,15 @@ def create_app(
             yield sse({"type": "done", "message": message})
 
         return EventStream(events())
+
+    @app.get("/v1/evidence")
+    def evidence_for(since: date, until: date) -> PillarEvidence:
+        """Lighthouse asks for this when Compliance opens the OSFI E-23 evidence."""
+        if "Compliance" not in current_identity().roles:
+            raise HTTPException(status_code=403, detail={"reasons": ["Only Compliance can see the evidence."]})
+        found = evidence(session_factory, *whole_days(since, until))
+        logger.info("evidence given: %s to %s", since, until)
+        return found
 
     answer_refusals(app)
     add_page_routes(app, session_factory, retrieval)

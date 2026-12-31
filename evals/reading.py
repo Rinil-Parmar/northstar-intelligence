@@ -1,6 +1,6 @@
 """Whole-answer eval (T-043): are real notebook answers complete, and marked honestly?
 
-    uv run python reading.py
+    uv run python reading.py [--save]
 
 The retrieval eval stops at "was the right document found". This one asks real questions through Navigator,
 in notebooks, where the answer is spread over passages, follows on from the last question, or is only half
@@ -22,6 +22,7 @@ import httpx
 
 from loaders import load_reading
 from retrieval import _as, _ingest_one, harbour_reachable
+from saving import save
 
 NAVIGATOR_URL = os.getenv("NAVIGATOR_URL", "http://127.0.0.1:8003").rstrip("/")
 ROLES = ["Risk"]
@@ -87,7 +88,12 @@ def main() -> int:
     honest = sum(t["state"] == t["wanted"] for t in turns)
     seconds = sorted(t["seconds"] for t in turns)[n // 2]
     print(f"\ncomplete {complete}/{n}   marked correctly {honest}/{n}   middle time {seconds:.1f}s")
-    return 0 if complete == honest == n else 1
+    ok = complete == honest == n
+    save("notebook-assistant", "Whole answers, marked honestly", ok, "every answer", {
+        "Answers with every expected fact": f"{complete} of {n}",
+        "Marked correctly as full, partial or not found": f"{honest} of {n}",
+    })
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -9,18 +9,20 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from datetime import date
 from typing import Annotated
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from northstar_contracts import DocumentAccess, DocumentAccessRequest
 from northstar_contracts import SearchRequest as SearchContract
+from northstar_contracts.evidence import PillarEvidence, whole_days
 from northstar_contracts.identity import current_identity, protect
 from northstar_contracts.pii import mask_pii, strip_invisible
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
-from .audit import count_audit, list_audit, record_audit
+from .audit import count_audit, evidence, list_audit, record_audit
 from .catalog import NotEntitled, document_detail, readable_among, readable_documents
 from .catalog import catalog as build_catalog
 from .config import Settings, get_settings
@@ -309,6 +311,15 @@ def create_app(
         if "Compliance" not in current_identity().roles:
             raise HTTPException(status_code=403, detail={"reasons": ["Only Compliance can check the audit log."]})
         return AUDIT_CHAIN.verify(session_factory)
+
+    @app.get("/evidence")
+    def evidence_for(since: date, until: date) -> PillarEvidence:
+        """Lighthouse asks for this when Compliance opens the OSFI E-23 evidence."""
+        if "Compliance" not in current_identity().roles:
+            raise HTTPException(status_code=403, detail={"reasons": ["Only Compliance can see the evidence."]})
+        found = evidence(session_factory, *whole_days(since, until))
+        logger.info("evidence given: %s to %s", since, until)
+        return found
 
     @app.post("/search")
     def search_endpoint(req: SearchRequest) -> dict:
