@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+import re
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .access import Reader, Refused
@@ -28,6 +29,8 @@ from .db import CREDIT_LOG, CreditEvent, CreditMemo, CreditReview, Page, PageVer
 
 LENDING_ROLES = ("Commercial Lending", "Risk")
 _LARGEST = Decimal(10) ** 13  # ten trillion dollars, far above any borrower
+_YEAR = timedelta(days=365)  # a commercial loan is normally reviewed once a year
+_LATEST_DUE = timedelta(days=3 * 365)
 
 
 def _not_found() -> Refused:
@@ -39,7 +42,7 @@ def _docs(r: CreditReview) -> list[str]:
     return sorted({*r.statement_docs, *r.terms_docs})
 
 
-def _hash(r: CreditReview) -> str:
+def content_hash(r: CreditReview) -> str:
     whole = [r.borrower, r.statement_docs, r.terms_docs, r.years, r.figures, r.limits, r.documents, r.results]
     return hashlib.sha256(json.dumps(whole, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -48,7 +51,7 @@ def _log(s: Session, r: CreditReview, event: str, actor: str, trace_id: str, not
     CREDIT_LOG.append(
         s,
         CreditEvent(
-            review_id=r.id, event=event, actor=actor, note=note, content_hash=_hash(r), trace_id=trace_id
+            review_id=r.id, event=event, actor=actor, note=note, content_hash=content_hash(r), trace_id=trace_id
         ),
     )
 
@@ -104,14 +107,19 @@ def _count(results: dict[str, Any]) -> dict[str, int]:
     return counts
 
 
-def list_reviews(sf: sessionmaker, me: Reader, search: str = "", limit: int = 10, offset: int = 0) -> dict[str, Any]:
+def readable_reviews(s: Session, me: Reader, search: str = "") -> Select[tuple[CreditReview]]:
+    """The reviews this person could open."""
     docs = func.array_cat(CreditReview.statement_docs, CreditReview.terms_docs, type_=CreditReview.terms_docs.type)
+    used = list(s.scalars(select(func.unnest(docs)).distinct()))
+    found = select(CreditReview).where(docs.contained_by(sorted(me.readable(used)) if used else []))
+    if search.strip():
+        found = found.where(CreditReview.borrower.icontains(search.strip(), autoescape=True))
+    return found
+
+
+def list_reviews(sf: sessionmaker, me: Reader, search: str = "", limit: int = 10, offset: int = 0) -> dict[str, Any]:
     with sf() as s:
-        used = list(s.scalars(select(func.unnest(docs)).distinct()))
-        readable = sorted(me.readable(used)) if used else []
-        found = select(CreditReview).where(docs.contained_by(readable))
-        if search.strip():
-            found = found.where(CreditReview.borrower.icontains(search.strip(), autoescape=True))
+        found = readable_reviews(s, me, search)
         total = s.scalar(select(func.count()).select_from(found.subquery())) or 0
         newest = found.order_by(CreditReview.updated_at.desc(), CreditReview.id)
         rows = s.scalars(newest.offset(max(offset, 0)).limit(limit)).all()
@@ -139,7 +147,8 @@ def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
         if r is None or not me.can_read_all(_docs(r)):
             raise _not_found()
         events = s.scalars(select(CreditEvent).where(CreditEvent.review_id == r.id).order_by(CreditEvent.id)).all()
-        if r.status == "confirmed" and _signed(events) != _hash(r):
+        last = next((e for e in reversed(events) if e.event in ("confirmed", "reopened")), None)
+        if r.status == "confirmed" and not stands(r, last):
             raise Refused(409, "This review does not match what was confirmed, so it is not shown.")
         results = _results(r)
         return {
@@ -161,6 +170,7 @@ def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
             "names": FIGURES,
             "metrics": {k: {"label": m.label, "formula": m.formula} for k, m in METRICS.items()},
             "ebitda_formula": EBITDA_FORMULA,
+            "next_due": r.next_due.isoformat() if r.next_due else None,
             "memo": _memo_for(s, r.id, me),
             "history": [
                 {"event": e.event, "actor": e.actor, "note": e.note, "at": e.created_at.isoformat()} for e in events
@@ -168,10 +178,15 @@ def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
         }
 
 
-def _signed(events: list[CreditEvent]) -> str | None:
-    """The hash of the confirmation that still stands, if there is one."""
-    last = next((e for e in reversed(events) if e.event in ("confirmed", "reopened")), None)
-    return last.content_hash if last is not None and last.event == "confirmed" else None
+_DUE_NOTE = re.compile(r"Next review due (\d{4}-\d\d-\d\d)\.")
+
+
+def stands(r: CreditReview, last: CreditEvent | None) -> bool:
+    """Whether a confirmed review is still what was confirmed. `last` is its latest confirmed or reopened step."""
+    if last is None or last.event != "confirmed" or last.content_hash != content_hash(r):
+        return False
+    due = _DUE_NOTE.match(last.note or "")
+    return (due[1] if due else None) == (r.next_due.isoformat() if r.next_due else None)
 
 
 # --- The memo written from it ---
@@ -195,11 +210,11 @@ def _memo_for(s: Session, review_id: str, me: Reader) -> dict[str, str] | None:
     return {"page_id": page_id, "status": v.status}
 
 
-def still_confirmed(s: Session, review_id: str, content_hash: str, hold: bool = True) -> bool:
+def still_confirmed(s: Session, review_id: str, confirmed_as: str, hold: bool = True) -> bool:
     """Whether the review stands confirmed with exactly these figures. With `hold`, that stays true until the
     caller commits, because nobody can reopen it before then."""
     r = s.get(CreditReview, review_id, with_for_update=hold or None, populate_existing=True)
-    return r is not None and r.status == "confirmed" and _hash(r) == content_hash
+    return r is not None and r.status == "confirmed" and content_hash(r) == confirmed_as
 
 
 def for_memo(sf: sessionmaker, me: Reader, review_id: str) -> tuple[dict[str, Any], str]:
@@ -213,7 +228,7 @@ def for_memo(sf: sessionmaker, me: Reader, review_id: str) -> tuple[dict[str, An
         r = s.get(CreditReview, review_id)
         if r is None or r.status != "confirmed" or r.revision != review["revision"]:
             raise Refused(409, "Confirm the figures first. The memo is written from them.")
-        return review, _hash(r)
+        return review, content_hash(r)
 
 
 # --- Working on it ---
@@ -348,7 +363,13 @@ def set_limit(
         s.commit()
 
 
-def confirm(sf: sessionmaker, me: Reader, review_id: str, revision: int, note: str, trace_id: str) -> None:
+def confirm(
+    sf: sessionmaker, me: Reader, review_id: str, revision: int, note: str, trace_id: str, next_due: date | None = None
+) -> None:
+    today = datetime.now(UTC).date()
+    due = next_due or today + _YEAR
+    if not today < due <= today + _LATEST_DUE:
+        raise Refused(422, "Pick a date for the next review that is after today and within three years.")
     with sf() as s:
         r = _lock_checking(s, review_id, me, revision)
         if any(x["state"] == "unsure" for x in [*r.figures, *r.limits]):
@@ -356,9 +377,9 @@ def confirm(sf: sessionmaker, me: Reader, review_id: str, revision: int, note: s
         results = work_out(r.years, r.figures, r.limits)
         if _concerns(r, results) and not note:
             raise Refused(422, "Say why this review is right even with the warnings.")
-        r.results, r.status = results, "confirmed"
+        r.results, r.status, r.next_due = results, "confirmed", due
         _touch(r)
-        _log(s, r, "confirmed", me.email, trace_id, note or None)
+        _log(s, r, "confirmed", me.email, trace_id, f"Next review due {due.isoformat()}. {note}".strip())
         s.commit()
 
 
@@ -396,16 +417,16 @@ def verify(sf: sessionmaker) -> dict[str, Any]:
         return result
     with sf() as s:
         s.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        signed: dict[str, str] = {}
+        signed: dict[str, CreditEvent] = {}
         steps = select(CreditEvent).where(CreditEvent.event.in_(["confirmed", "reopened"])).order_by(CreditEvent.id)
         for e in s.scalars(steps.execution_options(yield_per=500)):
             if e.event == "confirmed":
-                signed[e.review_id] = e.content_hash
+                signed[e.review_id] = e
             else:
                 signed.pop(e.review_id, None)
         confirmed = select(CreditReview).where(CreditReview.status == "confirmed")
         for r in s.scalars(confirmed.execution_options(yield_per=200)):
-            if signed.pop(r.id, None) != _hash(r):
+            if not stands(r, signed.pop(r.id, None)):
                 return result | {"intact": False, "problem": f"Credit review {r.id} is not what was confirmed."}
         if signed:
             return result | {"intact": False, "problem": f"Confirmed credit review {next(iter(signed))} is gone."}

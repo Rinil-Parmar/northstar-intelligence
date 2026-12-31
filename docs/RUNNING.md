@@ -124,10 +124,14 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    as someone else who can read that document (Avni can read all of them) to approve it.
 6. **Review a borrower.** Sign in as Risk, open **Navigator -> Credit Review** and start one with
    `northern_pine_statements_2025` as the statements and `northern_pine_credit_agreement` as the agreement. One
-   limit is breached and two are close. Open a number to see its passage, then confirm the figures.
+   limit is broken and two are close. Open a number to see its passage, then confirm the figures.
 7. **Draft the credit memo.** On the confirmed review, choose **Draft the memo** and add
    `northern_pine_borrower_profile`. Open a few source numbers, write the two parts that are left to you, and
    send it for review. Avni can approve it. Reopen the review first and approving is refused.
+8. **See the portfolio.** Review `georgian_shore_statements_2025` with `georgian_shore_credit_agreement`, and
+   `prairie_cedar_statements_2025` with `prairie_cedar_credit_agreement`, in the same way. Then open **Portfolio**
+   in Credit Review: Northern Pine is first with a broken limit, Georgian Shore is heading for one, and Prairie
+   Cedar is fine. The numbers at the top filter the list.
 
 ## 6. Run the tests
 

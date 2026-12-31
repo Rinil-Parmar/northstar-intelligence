@@ -84,5 +84,41 @@
       "Commercial Lending"
     ],
     "content": "Northern Pine Millwork Ltd. Borrower profile, prepared by the account manager, February 2026.\n\nThe business\nNorthern Pine makes wooden doors, window frames and stair parts at one plant in Sudbury, Ontario. It was founded in 1988 and has 212 employees. The founder's daughter, who has run the plant since 2014, is the president, and the family owns all the shares.\nAbout 70% of sales go to home builders and building supply stores in Ontario, and the rest to Quebec and New York State. The three largest customers buy 46% of what it makes. None of them has a contract longer than one year.\nSoftwood lumber is the largest cost. The company buys it from four mills, and prices are set each month.\n\nThe year 2025\nSales grew because two builders in the Greater Toronto Area moved their orders to Northern Pine after a competitor closed. A new finishing line started in May 2025 and cut overtime. A water leak stopped the paint shop for three weeks in October 2025, and the repair was insured.\n\nSecurity\nThe bank holds a general security agreement over all the company's assets and a first mortgage on the Sudbury plant. The plant was appraised at $14,500,000 in June 2024 by an independent appraiser. The president has given a personal guarantee limited to $2,000,000.\n\nPoints to watch\nTwo of the three largest customers build new homes, so orders fall when housing starts fall. New York sales are paid in US dollars and are not hedged. The founder still approves every large purchase, and there is no written succession plan."
+  },
+  {
+    "id": "georgian_shore_statements_2025",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Georgian Shore Foods Inc.\nAudited financial statements for the years ended December 31, 2025 and 2024. All amounts are in thousands of Canadian dollars.\n\nStatement of income\n                                        2025      2024\nRevenue                               36,400    37,900\nCost of sales                         26,900    27,100\nGross profit                           9,500    10,800\nSelling and administrative             5,300     5,200\nDepreciation and amortization          1,300     1,250\nInterest expense                         700       650\nIncome before income taxes             2,200     3,700\nIncome tax expense                       583       980\nNet income                             1,617     2,720\n\nBalance sheet as at December 31\n                                        2025      2024\nCash                                     900     1,300\nAccounts receivable                    4,600     4,300\nInventory                              4,500     3,900\nTotal current assets                  10,000     9,500\nProperty and equipment                15,000    14,500\nTotal assets                          25,000    24,000\nBank indebtedness                        800       300\nAccounts payable                       3,700     3,600\nCurrent portion of long-term debt      1,500     1,500\nTotal current liabilities              6,000     5,400\nLong-term debt                         6,000     7,100\nDeferred taxes                           500       617\nTotal liabilities                     12,500    13,117\nShare capital                          2,000     2,000\nRetained earnings                     10,500     8,883\nTotal shareholders' equity            12,500    10,883\n\nStatement of cash flows\n                                        2025      2024\nRepayment of long-term debt          (1,500)   (1,400)\n"
+  },
+  {
+    "id": "georgian_shore_credit_agreement",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Credit agreement between NorthStar Bank and Georgian Shore Foods Inc., dated June 2, 2022.\nFacility: a term loan of $10,000,000 and an operating line of $3,000,000.\n\nSection 6. Financial covenants\n6.1 Debt Service Coverage Ratio: not less than 1.25 to 1.00, tested each year on the audited financial statements.\n6.2 Funded Debt to EBITDA: not more than 3.00 to 1.00.\n6.3 Current Ratio: at least 1.25 to 1.00.\n6.4 Total Liabilities to Shareholders' Equity: not more than 2.00 to 1.00.\n"
+  },
+  {
+    "id": "prairie_cedar_statements_2025",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Prairie Cedar Cold Storage Ltd.\nAudited financial statements for the years ended December 31, 2025 and 2024. All amounts are in thousands of Canadian dollars.\n\nStatement of income\n                                        2025      2024\nRevenue                               22,800    21,600\nCost of sales                         14,900    14,300\nGross profit                           7,900     7,300\nSelling and administrative             2,700     2,600\nDepreciation and amortization          1,600     1,600\nInterest expense                         500       560\nIncome before income taxes             3,100     2,540\nIncome tax expense                       815       670\nNet income                             2,285     1,870\n\nBalance sheet as at December 31\n                                        2025      2024\nCash                                   2,400     1,700\nAccounts receivable                    3,100     2,900\nInventory                                500       500\nTotal current assets                   6,000     5,100\nProperty and equipment                19,000    19,400\nTotal assets                          25,000    24,500\nBank indebtedness                        300       400\nAccounts payable                       1,500     1,500\nCurrent portion of long-term debt      1,200     1,200\nTotal current liabilities              3,000     3,100\nLong-term debt                         6,200     7,400\nDeferred taxes                           800     1,285\nTotal liabilities                     10,000    11,785\nShare capital                          1,500     1,500\nRetained earnings                     13,500    11,215\nTotal shareholders' equity            15,000    12,715\n\nStatement of cash flows\n                                        2025      2024\nRepayment of long-term debt          (1,200)   (1,200)\n"
+  },
+  {
+    "id": "prairie_cedar_credit_agreement",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Credit agreement between NorthStar Bank and Prairie Cedar Cold Storage Ltd., dated September 18, 2021.\nFacility: a term loan of $11,000,000, secured by the Regina warehouse.\n\nPart 5. Financial covenants of the Borrower\n(a) The Borrower shall keep a Debt Service Coverage Ratio of at least 1.20 to 1.00.\n(b) The ratio of Funded Debt to EBITDA shall not exceed 3.50 to 1.00.\n(c) The Borrower shall keep a Current Ratio of at least 1.20 to 1.00.\n"
   }
 ]

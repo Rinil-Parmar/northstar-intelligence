@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .db import AuditLog, Chunk, DocRegistry, PiiVaultEntry, VaultSource
 from .index import visible_to
+from .quality import DUPLICATE
 from .rbac import can_access
 
 
@@ -77,7 +78,10 @@ def catalog_stats(session_factory: sessionmaker) -> dict[str, Any]:
         pii_tokens = s.scalar(select(func.count()).select_from(PiiVaultEntry)) or 0
         by_decision = dict(
             s.execute(
-                select(AuditLog.policy_decision, func.count()).group_by(AuditLog.policy_decision)
+                select(AuditLog.policy_decision, func.count())
+                # Sending a file twice says nothing about how good the data is.
+                .where(AuditLog.detail.is_distinct_from(DUPLICATE))
+                .group_by(AuditLog.policy_decision)
             ).all()
         )
     allow = int(by_decision.get("allow", 0))

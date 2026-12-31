@@ -353,6 +353,44 @@ export interface CreditReviewList {
   total: number;
 }
 
+// The manager's view: one row for each borrower.
+export type CreditPortfolioView = "all" | "breach" | "watch" | "due" | "memo" | "open";
+
+export interface CreditWatch {
+  id: number;
+  name: string;
+  kind: "min" | "max";
+  value: string | null;
+  printed: string | null;
+  outcome: "breach" | "close" | "pass";
+  actual: string | null;
+  before: string | null; // the year before
+  heading: boolean; // the same change again would break the limit
+  why: string | null;
+}
+
+export interface CreditBorrower {
+  borrower: string;
+  review_id: string;
+  owner: string;
+  year: number | null;
+  level: "altered" | "breach" | "watch" | "unknown" | "open" | "ok";
+  watch: CreditWatch[];
+  unknown: number;
+  by_hand: number;
+  next_due: string | null; // a day, such as 2027-03-31
+  overdue: boolean;
+  due_soon: boolean;
+  in_progress: string | null; // a newer review that is not confirmed yet
+  memo: { page_id: string; status: PageStatus; current: boolean } | null;
+}
+
+export interface CreditPortfolio {
+  borrowers: CreditBorrower[];
+  total: number;
+  counts: Record<CreditPortfolioView, number>;
+}
+
 interface CreditEntry {
   printed: string | null; // as the document shows it, null when a person typed it
   doc_id: string | null;
@@ -412,6 +450,7 @@ export interface CreditReview {
   names: Record<string, string>;
   metrics: Record<string, { label: string; formula: string }>;
   ebitda_formula: string;
+  next_due: string | null; // a day, such as 2027-03-31
   memo: { page_id: string; status: PageStatus } | null;
   history: CreditEvent[];
 }

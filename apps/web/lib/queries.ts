@@ -9,6 +9,8 @@ import type {
   AuditEntry,
   CatalogResponse,
   ControlChangeList,
+  CreditPortfolio,
+  CreditPortfolioView,
   CreditReview,
   CreditReviewList,
   GuardrailsResponse,
@@ -107,6 +109,12 @@ export const queries = {
     queryOptions({
       queryKey: ["credit-reviews", page, search],
       queryFn: get<CreditReviewList>(`/api/credit-reviews?${new URLSearchParams({ ...pageOf(page), q: search })}`),
+      placeholderData: keepPreviousData,
+    }),
+  creditPortfolio: (view: CreditPortfolioView, page: number, search: string) =>
+    queryOptions({
+      queryKey: ["credit-reviews", "portfolio", view, page, search],
+      queryFn: get<CreditPortfolio>(`/api/credit-reviews/portfolio?${new URLSearchParams({ ...pageOf(page), view, q: search })}`),
       placeholderData: keepPreviousData,
     }),
   // Read with useLive: figures are corrected here, so it must never start from an old copy.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Annotated, Literal
 
 import httpx
@@ -16,6 +17,7 @@ from . import credit_store as store
 from . import page_store
 from .access import Reader, Refused, signed_in, trace
 from .clients import InferenceGateway, LighthouseError, RetrievalClient
+from .credit_portfolio import View, portfolio
 from .credit_reading import CannotRead, read_documents
 from .memo_writing import write_memo
 
@@ -54,6 +56,7 @@ class LimitRequest(BaseModel):
 class ConfirmRequest(BaseModel):
     revision: int
     note: Note = ""
+    next_due: date | None = None  # when to look at this borrower again; a year from today if left out
 
 
 class ReopenRequest(BaseModel):
@@ -101,6 +104,17 @@ def add_credit_routes(
         logger.info("credit review started: review=%s", review_id)
         return {"id": review_id}
 
+    @routes.get("/portfolio")
+    def borrowers(
+        view: View = "all",
+        q: str = "",
+        limit: Annotated[int, Query(ge=1, le=50)] = 10,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> dict:
+        found = portfolio(session_factory, me(), view, q.replace("\x00", ""), limit, offset)
+        logger.info("credit portfolio listed: view=%s total=%s", view, found["total"])
+        return found
+
     @routes.get("/log/verify")
     def verify() -> dict:
         if "Compliance" not in current_identity().roles:
@@ -146,7 +160,8 @@ def add_credit_routes(
 
     @routes.post("/{review_id}/confirm")
     def confirm(review_id: str, req: ConfirmRequest) -> dict:
-        store.confirm(session_factory, me(), review_id, req.revision, mask_pii(req.note)[0], trace())
+        note = mask_pii(req.note)[0]
+        store.confirm(session_factory, me(), review_id, req.revision, note, trace(), req.next_due)
         logger.info("credit review confirmed: review=%s", review_id)
         return {"status": "confirmed"}
 
