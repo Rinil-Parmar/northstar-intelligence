@@ -24,6 +24,7 @@ behind the big choices are in `docs/adr/`.
   done the platform runs on my machine only and must not hold real client data.
 - **T-010 Part B** Create: decks.
 
-## Open decision for me
-Whether to turn on the AI check for reworded attacks in Lighthouse (T-041 Part B). It is built,
-measured and off by default.
+## Decided
+The AI check for reworded attacks in Lighthouse (T-041 Part B) stays on. The rules alone catch none of the reworded
+attacks we test with. It costs about 0.8 seconds and $0.00003 a question. A new database still starts with it off,
+so Compliance has to turn it on there, with a second person, as with any other rule.

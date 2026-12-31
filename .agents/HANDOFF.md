@@ -899,3 +899,23 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Next recommended task: PDF export of an approved memo, with the rest of T-014 (keyboard, contrast and phone layout
   on the remaining screens; the Emergency Stop card in Lighthouse is too wide on a phone). Whoever audits this
   should start with `_reviews` in `evidence.py` and `on_the_log` in `model_tests.py`.
+
+## [T-046, T-014] PDF of an approved page, and the rest of the UI polish
+- Agent: claude
+- Branch: `feat/T-046-memo-pdf` (PR #56)
+- What changed: an approved memo or page can be downloaded as a PDF (`page_pdf.py`, `page.typ`). It shows the
+  version, who wrote and approved it, when, a fingerprint of the approved text and its sources. The server refuses a
+  draft, and each download is on the page's sealed log. We use Typst, not WeasyPrint. The reasons are in ADR-010. The
+  UI part: every screen fits a phone, text has a contrast of at least 4.5 to 1 and is at least 11 px, and every
+  pop-up handles the keyboard through one hook (`lib/use-dialog.ts`).
+- How to test: `tests/test_page_pdf.py` in Navigator, then step 10 of `docs/RUNNING.md`. Navigator has a new package
+  and needs a restart.
+- Good to know: a new pop-up should use `Modal`, or call `useDialog` itself. Downloads are left out of a page's
+  history on the screen, but they are on the log and counted in the E-23 evidence file.
+- Not covered: the fingerprint is not a digital signature. A page with Chinese letters or emoji is refused. Nobody
+  has tried the file with a screen reader. The web screens have no automated tests.
+- Decided: the AI check for reworded attacks stays on. A new database still starts with it off.
+- Verified: 2026-12-31 yes
+- Next recommended task: close the gaps the evidence file shows (tests for Policy & Expense, Credit Risk and gpt-4o,
+  and a first review of every model and agent). Whoever audits this should start with `export_pdf` in
+  `page_store.py` and `_Layout` in `page_pdf.py`.
