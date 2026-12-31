@@ -339,7 +339,9 @@ def read_documents(
         _check_figures,
     )
     if not figures:
-        raise CannotRead("No yearly figures were found in these statements. Check that you chose the right documents.")
+        raise CannotRead(
+            f"No yearly figures were found in {', '.join(statement_docs)}. Choose the borrower's financial statements."
+        )
     limits = each(
         terms_docs,
         "financial covenants ratio must maintain at least not exceed minimum maximum",

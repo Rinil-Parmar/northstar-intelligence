@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
 import { FigureDialog, LimitDialog, type Source } from "@/components/credit/dialogs";
+import { ReadFailed, Reading } from "@/components/credit/Reading";
 import { dollars, limitText, OutcomeTag, ReviewStatus } from "@/components/credit/words";
 import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
@@ -31,22 +32,25 @@ export function ReviewScreen({ id }: { id: string }) {
   const { data: review, isError, error } = useLive(queries.creditReview(id));
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // why the last reading did not work
   const close = () => setOpen(null);
 
   const act: Act = async (method, step, body = {}, done) => {
     setBusy(step || "delete");
+    setFailed(null);
+    const fail = (reason: string) => (step === "read" ? setFailed(reason) : toast("error", reason));
     try {
       const url = `/api/credit-reviews/${encodeURIComponent(id)}${step && `/${step}`}`;
       const r = await fetch(url, { method, headers: { "content-type": "application/json" }, body: method === "DELETE" ? undefined : JSON.stringify(body) });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) toast("error", data?.detail?.reasons?.[0] ?? "That did not work. Try again.");
+      if (!r.ok) fail(data?.detail?.reasons?.[0] ?? "That did not work. Try again.");
       else if (done) toast("success", done);
       void qc.invalidateQueries({ queryKey: ["credit-reviews"] });
       if (r.ok && method === "DELETE") router.push("/navigator/credit-reviews");
       else if (r.ok || r.status === 409) await qc.invalidateQueries({ queryKey: ["credit-review", id] });
       return r.ok;
     } catch {
-      toast("error", "Could not reach the server. Try again.");
+      fail("Could not reach the server. Try again.");
       return false;
     } finally {
       setBusy(null);
@@ -114,16 +118,21 @@ export function ReviewScreen({ id }: { id: string }) {
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto grid w-full max-w-6xl gap-6 px-6 py-6 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="flex min-w-0 flex-col gap-6">
-            {review.status === "new" ? (
+            {failed && <ReadFailed reason={failed} />}
+            {reading ? (
+              <div className="rounded-lg border border-slate-200 bg-white p-6">
+                <Reading docs={[...new Set([...review.statement_docs, ...review.terms_docs])]} />
+              </div>
+            ) : review.status === "new" ? (
               <div className="rounded-lg border border-slate-200 bg-white px-6 py-12 text-center">
                 <p className="mx-auto max-w-md text-[13px] leading-5 text-slate-600">
                   {review.mine
-                    ? "The documents have not been read yet. Reading takes about half a minute."
+                    ? "The documents have not been read yet."
                     : "The documents of this review have not been read yet."}
                 </p>
                 {review.mine && (
                   <button onClick={read} disabled={!!busy} className={`mt-4 ${BUTTON.main}`}>
-                    {reading ? "Reading the documents..." : "Read the documents"}
+                    Read the documents
                   </button>
                 )}
               </div>

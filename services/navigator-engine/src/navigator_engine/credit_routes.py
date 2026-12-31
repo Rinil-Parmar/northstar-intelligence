@@ -65,7 +65,7 @@ def _no_answer(e: Exception) -> Refused:
         if e.status_code == 503:
             return Refused(503, "Credit Review is stopped, so nothing was sent to the AI. Compliance can restart it.")
         return Refused(e.status_code, "; ".join(e.reasons))
-    return Refused(502, "The documents were not read because a service did not respond. Try again.")
+    return Refused(502, "A service did not respond. Try again in a moment.")
 
 
 def add_credit_routes(

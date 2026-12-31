@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
 
+import { ReadFailed, Reading } from "@/components/credit/Reading";
 import { OUTCOME_ORDER, OutcomeTag, ReviewStatus } from "@/components/credit/words";
 import { Modal } from "@/components/Modal";
 import { DocumentPicker } from "@/components/notebook/DocumentPicker";
 import { Pager } from "@/components/Pager";
 import { BUTTON, when } from "@/components/pages/status";
 import { SkeletonLines } from "@/components/Skeleton";
-import { useToast } from "@/components/Toast";
 import { ApiError, queries, reasonOf } from "@/lib/queries";
 
 const LENDING = ["Commercial Lending", "Risk"]; // Navigator enforces the same rule
@@ -109,16 +109,17 @@ export function ReviewList({ roles }: { roles: string[] }) {
 type Kind = "statements" | "terms";
 
 function NewReview({ onClose }: { onClose: () => void }) {
-  const { toast } = useToast();
   const router = useRouter();
   const qc = useQueryClient();
   const [borrower, setBorrower] = useState("");
   const [docs, setDocs] = useState<Record<Kind, string[]>>({ statements: [], terms: [] });
   const [picking, setPicking] = useState<Kind | null>(null);
-  const [step, setStep] = useState<"form" | "reading">("form");
+  const [reading, setReading] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   async function start() {
-    setStep("reading");
+    setReading(true);
+    setFailed(null);
     const send = (url: string, body: unknown) =>
       fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     try {
@@ -126,13 +127,17 @@ function NewReview({ onClose }: { onClose: () => void }) {
       if (!made.ok) throw new Error(await reasonOf(made));
       const { id } = await made.json();
       const read = await send(`/api/credit-reviews/${id}/read`, {}).catch(() => null);
-      // The review exists either way, and its screen offers to read again.
-      if (!read?.ok) toast("error", (read && (await reasonOf(read))) || "The documents could not be read. Try again.");
+      if (!read?.ok) {
+        const reason = read ? await reasonOf(read) : undefined;
+        // Nothing is in it yet. The form stays open to pick other documents, so it is not left on the list.
+        await fetch(`/api/credit-reviews/${id}`, { method: "DELETE" }).catch(() => null);
+        throw new Error(reason);
+      }
       void qc.invalidateQueries({ queryKey: ["credit-reviews"] });
       router.push(`/navigator/credit-reviews/${id}`);
     } catch (e) {
-      toast("error", (e instanceof Error && e.message) || "Could not start the review.");
-      setStep("form");
+      setFailed((e instanceof Error && e.message) || "The service did not answer. Try again.");
+      setReading(false);
     }
   }
 
@@ -151,7 +156,6 @@ function NewReview({ onClose }: { onClose: () => void }) {
       />
     );
   }
-  const reading = step === "reading";
   return (
     <Modal
       title="New credit review"
@@ -162,12 +166,16 @@ function NewReview({ onClose }: { onClose: () => void }) {
             Cancel
           </button>
           <button onClick={start} disabled={reading || !borrower.trim() || docs.statements.length === 0} className={BUTTON.main}>
-            {reading ? "Reading the documents..." : "Read the documents"}
+            {reading ? "Reading..." : "Read the documents"}
           </button>
         </>
       }
     >
-      <fieldset disabled={reading} className="flex flex-col gap-5">
+      {reading ? (
+        <Reading docs={[...new Set([...docs.statements, ...docs.terms])]} />
+      ) : (
+        <div className="flex flex-col gap-5">
+          {failed && <ReadFailed reason={failed} />}
         <div>
           <label htmlFor="borrower" className="mb-1 block font-medium text-slate-900">
             Borrower
@@ -182,12 +190,11 @@ function NewReview({ onClose }: { onClose: () => void }) {
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           />
         </div>
-        <Chosen label="Financial statements" hint="With the last two fiscal years, if you have them." docs={docs.statements} onChoose={() => setPicking("statements")} />
-        <Chosen label="Loan agreement and policy" hint="Where the limits come from. You can also add limits yourself later." docs={docs.terms} onChoose={() => setPicking("terms")} />
-      </fieldset>
-      <p role="status" className="mt-5 leading-5 text-slate-600">
-        {reading ? "This takes about half a minute. Every number is then checked against the text it came from." : "Only people who can read all of these documents will be able to open the review."}
-      </p>
+        <Chosen label="Financial statements" hint="The borrower's yearly accounts: income, balance sheet and cash flow." docs={docs.statements} onChoose={() => setPicking("statements")} />
+        <Chosen label="Loan agreement and policy" hint="The document that sets the loan limits. You can also add limits yourself later." docs={docs.terms} onChoose={() => setPicking("terms")} />
+          <p className="leading-5 text-slate-600">Only people who can read all of these documents will be able to open the review.</p>
+        </div>
+      )}
     </Modal>
   );
 }
