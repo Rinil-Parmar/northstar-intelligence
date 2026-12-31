@@ -833,3 +833,25 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-30 yes
 - Next recommended task: T-044 step 2, a credit memo drafted into Pages from confirmed figures, with sources and
   a second person's approval. Whoever audits this should start with `_check_figures` and `work_out`.
+
+## [T-044] Step 2, the credit memo
+- Agent: claude
+- Branch: `feat/T-044-credit-memo` (PR #53)
+- What changed: a confirmed credit review can be drafted into a memo in Pages. Code writes everything with a
+  figure of the review in it, the AI reports the rest from the documents one sourced sentence at a time, and each
+  sentence is checked before it is used (`memo_writing.py`). A person writes the recommendation and the answer to
+  each broken limit, and a second person in Risk or Commercial Lending approves (`memo_store.py`). It runs as its
+  own agent, `credit-memo`. The reasons are in ADR-007.
+- How to test: the three service suites and `evals`; then step 7 of `docs/RUNNING.md`. Seed Harbour again for the
+  sample borrower profile. Harbour, Lighthouse and Navigator need a restart together.
+- Good to know: a memo is tied to the confirmed figures by their hash, so reopening the review blocks sending and
+  approving until the same figures are confirmed or the memo is drafted again. The AI does not write figures from
+  the statements. When it did, it only repeated the tables, so do not hand that back to it.
+- Measured with gpt-4o: 199 sentences over 24 memos, none marked as unsupported, 155 of 156 expected facts found.
+  The judge is the same model that writes and we wrote the borrowers ourselves, so real documents will score lower.
+- Not covered: the checks prove a number is in the source, not that the sentence says the right thing about it.
+  The warning for numbers typed by hand does not see numbers written as words. The web screens have no automated
+  tests.
+- Verified: 2026-12-30 yes
+- Next recommended task: T-044 step 3, a manager's view of borrowers that are close to a limit or over it.
+  Whoever audits this should start with `_check` in `memo_writing.py` and `check_decide` in `memo_store.py`.
