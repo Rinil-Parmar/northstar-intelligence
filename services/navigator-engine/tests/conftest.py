@@ -65,7 +65,8 @@ def session_factory(settings: Settings):
         conn.execute(
             text(
                 "TRUNCATE nav_notebook, nav_notebook_message, nav_agent_run, nav_page, nav_page_version, "
-                "nav_page_log, nav_page_log_head, nav_credit_review, nav_credit_log, nav_credit_log_head"
+                "nav_page_log, nav_page_log_head, nav_credit_review, nav_credit_log, nav_credit_log_head, "
+                "nav_credit_memo"
             )
         )
         for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):

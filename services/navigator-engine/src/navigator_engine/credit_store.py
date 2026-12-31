@@ -22,9 +22,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .access import Reader, Refused
-from .credit_maths import EBITDA_FORMULA, FIGURES, METRICS, cross_checks, ebitda, judge, parse_number, ratios, show
-from .credit_reading import UNITS, Reading, values_for
-from .db import CREDIT_LOG, CreditEvent, CreditReview
+from .credit_maths import EBITDA_FORMULA, FIGURES, METRICS, parse_number, work_out
+from .credit_reading import Reading
+from .db import CREDIT_LOG, CreditEvent, CreditMemo, CreditReview, Page, PageVersion
 
 LENDING_ROLES = ("Commercial Lending", "Risk")
 _LARGEST = Decimal(10) ** 13  # ten trillion dollars, far above any borrower
@@ -75,60 +75,10 @@ def _touch(r: CreditReview) -> None:
 # --- The results ---
 
 
-def _settled(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [x for x in rows if x["state"] != "unsure"]
-
-
-def _step(figure: dict[str, Any]) -> Decimal:
-    """What one step in the last printed digit is worth: 100,000 for 96.3 in millions."""
-    if not figure["printed"]:
-        return Decimal(1)
-    return UNITS[figure["unit"]].scaleb(parse_number(figure["printed"]).as_tuple().exponent)
-
-
-def work_out(r: CreditReview) -> dict[str, Any]:
-    """Every ratio for both years, the cross-checks, and each limit judged on the latest year."""
-    figures = _settled(r.figures)
-    years = []
-    latest = {}
-    for year in r.years:
-        values = values_for(figures, year)
-        unit = max((_step(f) for f in figures if f["year"] == year), default=Decimal(1))
-        found = ratios(values)
-        latest = latest or found
-        earnings = ebitda(values)
-        years.append(
-            {
-                "year": year,
-                "ebitda": str(earnings.value) if earnings.value is not None else None,
-                "ebitda_why": earnings.why,
-                "ratios": {
-                    key: {"value": show(x.value) if x.value is not None else None, "why": x.why}
-                    for key, x in found.items()
-                },
-                "checks": [{"ok": c.ok, "text": c.text} for c in cross_checks(values, unit)],
-            }
-        )
-
-    limits = []
-    for x in r.limits:
-        out: dict[str, Any] = {"id": x["id"], "actual": None, "why": None}
-        if x["state"] == "unsure":
-            out["outcome"] = "unsettled"
-        elif x["metric"] not in METRICS:
-            out["outcome"] = "by_hand"
-        else:
-            ratio, limit = latest[x["metric"]], Decimal(x["value"])
-            out |= {"outcome": judge(ratio, x["kind"], limit), "why": ratio.why}
-            out["actual"] = show(ratio.value, limit) if ratio.value is not None else None
-        limits.append(out)
-    return {"years": years, "limits": limits}
-
-
 def _results(r: CreditReview) -> dict[str, Any]:
     if r.status == "confirmed":
         return r.results
-    return work_out(r) if r.years else {"years": [], "limits": []}
+    return work_out(r.years, r.figures, r.limits) if r.years else {"years": [], "limits": []}
 
 
 def _concerns(r: CreditReview, results: dict[str, Any]) -> list[str]:
@@ -211,6 +161,7 @@ def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
             "names": FIGURES,
             "metrics": {k: {"label": m.label, "formula": m.formula} for k, m in METRICS.items()},
             "ebitda_formula": EBITDA_FORMULA,
+            "memo": _memo_for(s, r.id, me),
             "history": [
                 {"event": e.event, "actor": e.actor, "note": e.note, "at": e.created_at.isoformat()} for e in events
             ],
@@ -221,6 +172,48 @@ def _signed(events: list[CreditEvent]) -> str | None:
     """The hash of the confirmation that still stands, if there is one."""
     last = next((e for e in reversed(events) if e.event in ("confirmed", "reopened")), None)
     return last.content_hash if last is not None and last.event == "confirmed" else None
+
+
+# --- The memo written from it ---
+
+
+def memo_page(s: Session, review_id: str) -> str | None:
+    """The page this review's memo is on. There is one memo for a review, in as many versions as it takes."""
+    stmt = select(PageVersion.page_id).join(CreditMemo, CreditMemo.version_id == PageVersion.id)
+    return s.scalar(stmt.where(CreditMemo.review_id == review_id).limit(1))
+
+
+def _memo_for(s: Session, review_id: str, me: Reader) -> dict[str, str] | None:
+    page_id = memo_page(s, review_id)
+    if page_id is None:
+        return None
+    versions = select(PageVersion).where(PageVersion.page_id == page_id).order_by(PageVersion.number.desc())
+    mine = s.get(Page, page_id).owner == me.email
+    v = next((v for v in s.scalars(versions) if mine or v.status != "draft"), None)
+    if v is None or not me.can_read_all(v.doc_ids):
+        return None
+    return {"page_id": page_id, "status": v.status}
+
+
+def still_confirmed(s: Session, review_id: str, content_hash: str, hold: bool = True) -> bool:
+    """Whether the review stands confirmed with exactly these figures. With `hold`, that stays true until the
+    caller commits, because nobody can reopen it before then."""
+    r = s.get(CreditReview, review_id, with_for_update=hold or None, populate_existing=True)
+    return r is not None and r.status == "confirmed" and _hash(r) == content_hash
+
+
+def for_memo(sf: sessionmaker, me: Reader, review_id: str) -> tuple[dict[str, Any], str]:
+    """The confirmed review a memo is drafted from, and the hash that names exactly these figures."""
+    if not set(me.roles) & set(LENDING_ROLES):
+        raise Refused(403, "Only Commercial Lending and Risk can draft a credit memo.")
+    review = get_review(sf, me, review_id)
+    if not review["mine"]:
+        raise Refused(403, "Only the person who made this review can draft its memo.")
+    with sf() as s:
+        r = s.get(CreditReview, review_id)
+        if r is None or r.status != "confirmed" or r.revision != review["revision"]:
+            raise Refused(409, "Confirm the figures first. The memo is written from them.")
+        return review, _hash(r)
 
 
 # --- Working on it ---
@@ -360,7 +353,7 @@ def confirm(sf: sessionmaker, me: Reader, review_id: str, revision: int, note: s
         r = _lock_checking(s, review_id, me, revision)
         if any(x["state"] == "unsure" for x in [*r.figures, *r.limits]):
             raise Refused(422, "Some figures or limits still need you to look at them.")
-        results = work_out(r)
+        results = work_out(r.years, r.figures, r.limits)
         if _concerns(r, results) and not note:
             raise Refused(422, "Say why this review is right even with the warnings.")
         r.results, r.status = results, "confirmed"

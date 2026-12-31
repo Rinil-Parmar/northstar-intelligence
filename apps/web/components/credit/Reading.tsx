@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 
-const STEPS = [
+const READ_STEPS = [
   { who: "The AI", does: "copies the figures and loan limits out of the documents." },
   { who: "The system", does: "checks every number against the text and works out the ratios." },
   { who: "You", does: "look at the result and confirm it." },
 ];
 
 /** Shown while the documents are read. The service answers once, at the end, so there is no percentage to show. */
-export function Reading({ docs }: { docs: string[] }) {
+export function Reading({ docs, steps = READ_STEPS }: { docs: string[]; steps?: { who: string; does: string }[] }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const started = Date.now();
@@ -36,7 +36,7 @@ export function Reading({ docs }: { docs: string[] }) {
         ))}
       </ul>
       <ol className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 leading-5 text-slate-600">
-        {STEPS.map((s, i) => (
+        {steps.map((s, i) => (
           <li key={s.who} className="flex gap-2">
             <span className="tabular-nums text-slate-500">{i + 1}.</span>
             <span>
@@ -52,10 +52,10 @@ export function Reading({ docs }: { docs: string[] }) {
   );
 }
 
-export function ReadFailed({ reason }: { reason: string }) {
+export function ReadFailed({ reason, what = "Nothing was read." }: { reason: string; what?: string }) {
   return (
     <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-left text-[13px] leading-5 text-red-800">
-      <b className="font-semibold">Nothing was read.</b> {reason}
+      <b className="font-semibold">{what}</b> {reason}
     </p>
   );
 }

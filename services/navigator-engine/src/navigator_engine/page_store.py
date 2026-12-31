@@ -8,6 +8,7 @@ The rules, all kept here and not in the routes so they cannot be forgotten:
 - What is up for review or approved cannot be edited. A change to an approved page is a new version, and the
   approved one stays in place until the new one is approved.
 - The person who signs a version off is never its author, and signs off the exact text they were shown.
+- A credit memo is a page with a few more rules, which are in memo_store.
 - Every step is on a sealed log with a hash of the text it was about. An approved page that no longer matches
   its hash is not shown.
 """
@@ -20,9 +21,12 @@ from typing import Any
 from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
+from . import memo_store
 from .access import Reader, Refused
-from .db import PAGE_LOG, Page, PageEvent, PageVersion
-from .page_content import EMPTY, content_hash, plain_text, private_data
+from .credit_store import memo_page, still_confirmed
+from .db import PAGE_LOG, CreditMemo, Page, PageEvent, PageVersion
+from .memo_writing import Draft, build, part, unfinished
+from .page_content import EMPTY, cited, content_hash, plain_text, private_data
 
 UNTITLED = "Untitled page"
 
@@ -118,6 +122,8 @@ def list_pages(
         where.append(Page.owner == me.email)
     elif view == "review":
         where += [PageVersion.status == "in_review", Page.owner != me.email]
+        if not memo_store.can_approve(me):
+            where.append(~select(CreditMemo).where(CreditMemo.version_id == PageVersion.id).exists())
         order = [PageVersion.submitted_at]
     else:
         where.append(PageVersion.status == "approved")
@@ -173,6 +179,7 @@ def get_page(sf: sessionmaker, me: Reader, page_id: str, number: int | None = No
             signed = [e.content_hash for e in events if e.event == "approved" and e.version == v.number]
             if signed != [_hash(v)]:
                 raise Refused(409, "This page does not match the text that was approved, so it is not shown.")
+        memo = memo_store.about(s, v)
         return {
             "id": page.id,
             "owner": page.owner,
@@ -188,7 +195,8 @@ def get_page(sf: sessionmaker, me: Reader, page_id: str, number: int | None = No
             "decided_by": v.decided_by,
             "decided_at": v.decided_at.isoformat() if v.decided_at else None,
             "updated_at": v.updated_at.isoformat(),
-            "can_decide": v.status == "in_review" and not mine,
+            "can_decide": v.status == "in_review" and not mine and (memo is None or memo_store.can_approve(me)),
+            "memo": memo,
             "private": private_data(v.title, v.body) if mine else [],
             "versions": [{"number": x.number, "status": x.status} for x in seen],
             "history": [
@@ -240,8 +248,12 @@ def save_draft(
         title = title or UNTITLED
         if v.revision == revision + 1 and (v.title, v.body, v.doc_ids, v.team) == (title, body, doc_ids, team):
             # The same save again: it worked the first time, but the answer got lost on the way back.
-            return {"revision": v.revision, "private": private_data(v.title, v.body)}
+            return _saved(s, v)
         _same_text(v, revision)
+        memo_store.check_save(s, v, doc_ids)
+        if elsewhere := cited(body) - set(doc_ids):
+            # Otherwise a source number would name a document to someone who may not know it exists.
+            raise Refused(422, f"The text has a source number for {sorted(elsewhere)[0]}. Add it as a source first.")
         added = sorted(set(doc_ids) - set(v.doc_ids))
         if added and not me.can_read_all(added):
             raise Refused(422, "One of these documents is not available to you.")
@@ -249,7 +261,12 @@ def save_draft(
         v.revision += 1
         v.updated_at = datetime.now(UTC)
         s.commit()
-        return {"revision": v.revision, "private": private_data(v.title, v.body)}
+        return _saved(s, v)
+
+
+def _saved(s: Session, v: PageVersion) -> dict[str, Any]:
+    private = private_data(v.title, v.body)
+    return {"revision": v.revision, "private": private, "to_write": memo_store.to_write(s, v)}
 
 
 def submit(sf: sessionmaker, me: Reader, page_id: str, revision: int, trace_id: str) -> None:
@@ -268,6 +285,7 @@ def submit(sf: sessionmaker, me: Reader, page_id: str, revision: int, trace_id: 
             raise Refused(422, f"This page contains {' and '.join(found)}. Remove it, then submit again.")
         if v.doc_ids and not me.can_read_all(v.doc_ids):
             raise Refused(403, "You no longer have access to every document this page was written from.")
+        memo_store.check_submit(s, v)
         v.status, v.submitted_at = "in_review", datetime.now(UTC)
         v.note = v.decided_by = v.decided_at = None
         _log(s, v, "submitted", me.email, trace_id)
@@ -299,6 +317,7 @@ def decide(
         if v.number != version or v.status != "in_review":
             raise Refused(409, "This version is no longer waiting for review.")
         _same_text(v, revision)
+        memo_store.check_decide(s, v, me, approve)
         v.status = "approved" if approve else "draft"
         v.note = note or None
         v.decided_by, v.decided_at = me.email, datetime.now(UTC)
@@ -326,8 +345,80 @@ def new_version(sf: sessionmaker, me: Reader, page_id: str, trace_id: str) -> No
         )
         s.add(v)
         s.flush()
+        memo_store.copy_to(s, old, v)
         _log(s, v, "created", me.email, trace_id)
         s.commit()
+
+
+def memo_can_be_drafted(sf: sessionmaker, me: Reader, review_id: str) -> None:
+    """Asked before the AI starts, so nobody waits for a draft that cannot be saved."""
+    with sf() as s:
+        if page_id := memo_page(s, review_id):
+            _drafting(_lock_mine(s, page_id, me))
+
+
+def _drafting(v: PageVersion) -> PageVersion:
+    if v.status == "in_review":
+        raise Refused(409, "This review's memo is waiting for approval. Take it back first.")
+    if v.status == "approved":
+        raise Refused(409, "This review's memo is approved. Start a new version of it first.")
+    return v
+
+
+def save_memo(
+    sf: sessionmaker,
+    me: Reader,
+    review: dict[str, Any],
+    review_hash: str,
+    draft: Draft,
+    doc_ids: list[str],
+    extra_docs: list[str],
+    trace_id: str,
+) -> str:
+    """Put a draft on the review's memo page, and make the page the first time. What a person already wrote
+    under a heading that is still there is kept."""
+    with sf() as s:
+        page_id = memo_page(s, review["id"])
+        v = _drafting(_lock_mine(s, page_id, me)) if page_id else None
+        if not still_confirmed(s, review["id"], review_hash):
+            raise Refused(409, "The credit review was changed while the memo was being drafted. Try again.")
+        written = {}
+        if v is None:
+            if memo_page(s, review["id"]):
+                raise Refused(409, "This memo was just drafted somewhere else. Reload the review.")
+            page = Page(owner=me.email)
+            s.add(page)
+            s.flush()
+            v = PageVersion(page_id=page.id, number=1, title=UNTITLED, body=EMPTY, doc_ids=[], team=[])
+            s.add(v)
+            s.flush()
+            _log(s, v, "created", me.email, trace_id)
+        elif old := s.get(CreditMemo, v.id):
+            left = unfinished(v.body, old.drafted)
+            written = {h: part(v.body, h) for h in old.drafted["to_write"] if h not in left}
+            s.delete(old)
+            s.flush()
+        body, drafted = build(review, draft, written)
+        if v.title == UNTITLED:
+            v.title = f"Credit memo: {review['borrower']}, fiscal {review['years'][0]}"[:200]
+        v.body, v.doc_ids, v.team = body, doc_ids, []
+        v.revision += 1
+        v.updated_at = datetime.now(UTC)
+        s.add(
+            CreditMemo(
+                version_id=v.id,
+                review_id=review["id"],
+                review_hash=review_hash,
+                drafted=drafted | {"extra_docs": extra_docs},
+            )
+        )
+        note = (
+            f"From credit review {review['id']}, figures {review_hash[:12]}. Sentences by {draft.model_id}: "
+            f"{draft.kept} kept, {draft.removed} left out by the checks."
+        )
+        _log(s, v, "drafted", me.email, trace_id, note)
+        s.commit()
+        return v.page_id
 
 
 def discard_draft(sf: sessionmaker, me: Reader, page_id: str, trace_id: str) -> bool:

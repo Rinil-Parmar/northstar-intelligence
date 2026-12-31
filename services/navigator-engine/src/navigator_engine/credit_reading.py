@@ -18,7 +18,7 @@ from northstar_contracts import InferenceRequest, SearchHit, SearchRequest
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from .clients import InferenceGateway, RetrievalClient
-from .credit_maths import FIGURES, METRICS, parse_number
+from .credit_maths import FIGURES, METRICS, UNITS, parse_number
 
 logger = logging.getLogger("navigator.credit")
 
@@ -29,8 +29,6 @@ _TRIES = 2  # about one answer in forty is not in the agreed shape
 _WHOLE_UP_TO = 200  # passages, about 10,000 words. A longer document is searched instead of read whole.
 _TOP_K = 20
 _NEIGHBOURS = 2
-
-UNITS = {"dollars": Decimal(1), "thousands": Decimal(1_000), "millions": Decimal(1_000_000)}
 
 # Shown with minus signs or brackets in some statements, only because they are subtracted there.
 _NEVER_NEGATIVE = {
@@ -176,8 +174,11 @@ class _LimitsOut(BaseModel):
     limits: list[_LimitOut] = Field(max_length=60)
 
 
-def _ask[T: BaseModel](inference: InferenceGateway, prompt: str, ask: str, shape: type[T]) -> tuple[T, str]:
-    request = InferenceRequest(agent_id=CREDIT_REVIEW, task_type=_TASK, prompt=f"{prompt}\n\n{ask}", question=ask)
+def ask_json[T: BaseModel](
+    inference: InferenceGateway, prompt: str, ask: str, shape: type[T], agent_id: str = CREDIT_REVIEW
+) -> tuple[T, str]:
+    """The model's answer in the agreed shape, and which model gave it."""
+    request = InferenceRequest(agent_id=agent_id, task_type=_TASK, prompt=f"{prompt}\n\n{ask}", question=ask)
     for _ in range(_TRIES):
         result = inference.infer(request)
         text = result.content
@@ -324,7 +325,7 @@ def read_documents(
         found = []
         for doc_id in doc_ids:
             hits = _fetch(doc_id, query, roles, retrieval, documents)
-            out, model = _ask(inference, f"{prompt}\nPassages:\n{_numbered(hits)}", ask, shape)
+            out, model = ask_json(inference, f"{prompt}\nPassages:\n{_numbered(hits)}", ask, shape)
             models.append(model)
             found += check(out, doc_id, hits)
         return found
@@ -377,7 +378,3 @@ def _fetch(
     if not any(d.doc_id == doc_id for d in documents):
         documents.append(ReadDocument(doc_id, read.read if read else len(found.hits), read.total if read else 0))
     return found.hits
-
-
-def values_for(figures: list[dict[str, Any]], year: int) -> dict[str, Decimal]:
-    return {f["key"]: Decimal(f["value"]) for f in figures if f["year"] == year}

@@ -297,10 +297,20 @@ export interface PageList {
 
 export interface PageEvent {
   version: number;
-  event: "created" | "submitted" | "withdrawn" | "returned" | "approved" | "discarded";
+  event: "created" | "drafted" | "submitted" | "withdrawn" | "returned" | "approved" | "discarded";
   actor: string;
   note: string | null;
   at: string;
+}
+
+// A page that was drafted from a confirmed credit review (T-044).
+export interface MemoFacts {
+  review_id: string;
+  current: boolean; // the review still stands with the figures this was drafted from
+  to_write: string[]; // headings a person still has to write under
+  summary_changed: boolean; // someone edited what code wrote
+  unknown_numbers: { number: string; around: string }[];
+  extra_docs: string[];
 }
 
 export interface PageDetail {
@@ -319,6 +329,7 @@ export interface PageDetail {
   decided_at: string | null;
   updated_at: string;
   can_decide: boolean;
+  memo: MemoFacts | null; // null for an ordinary page
   private: string[]; // kinds of private data found in it
   versions: { number: number; status: PageStatus }[];
   history: PageEvent[];
@@ -401,6 +412,7 @@ export interface CreditReview {
   names: Record<string, string>;
   metrics: Record<string, { label: string; formula: string }>;
   ebitda_formula: string;
+  memo: { page_id: string; status: PageStatus } | null;
   history: CreditEvent[];
 }
 

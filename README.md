@@ -66,6 +66,7 @@ docs/adr/                     Architecture Decision Records
 
 ## Status
 All three pillars work end to end on a local machine: governed ingestion, cited answers in notebooks, pages with
-a second approver, credit reviews, Knowledge Agents, and a control plane with stop switches and sealed audit logs.
+a second approver, credit reviews and their memos, Knowledge Agents, and a control plane with stop switches and
+sealed audit logs.
 It is not deployed yet (T-019) and must only hold made-up data until it is. What comes next is in
 [docs/ROADMAP.md](docs/ROADMAP.md).

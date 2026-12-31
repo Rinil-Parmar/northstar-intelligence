@@ -177,6 +177,32 @@ body {
 .ns-page :is(th, td) > p {
   margin: 0;
 }
+.ns-page .ProseMirror {
+  counter-reset: source;
+}
+.ns-page .ns-source {
+  background: #eff6ff;
+  border-radius: 4px;
+  color: #1d4ed8;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  margin-left: 3px;
+  padding: 3px 5px;
+  vertical-align: 2px;
+}
+.ns-page .ns-source::before {
+  content: counter(source);
+  counter-increment: source;
+}
+.ns-page .ns-source:hover,
+.ns-page .ns-source.ProseMirror-selectednode {
+  background: #dbeafe;
+}
+.ns-page .ns-source:focus-visible {
+  outline: 2px solid #3b82f6;
+}
 .ns-page .selectedCell {
   background: #dbeafe;
 }

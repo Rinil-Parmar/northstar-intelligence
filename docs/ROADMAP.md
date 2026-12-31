@@ -7,7 +7,7 @@ behind the big choices are in `docs/adr/`.
 - **Harbour**: upload or paste documents, quality gates, private data masked and vaulted, hybrid search that
   applies roles before ranking, a document viewer with audited reveals.
 - **Navigator**: notebooks with streamed, cited answers from chosen documents; Pages that a colleague approves;
-  Credit Review; two Knowledge Agents that stop for a person.
+  Credit Review with a drafted credit memo; two Knowledge Agents that stop for a person.
 - **Lighthouse**: guardrails and an agent registry in the database, stop switches that survive a restart, two
   people for risky changes, real token and cost numbers, budgets and rate limits.
 - **Across all of it**: sign-in with roles every service checks, one `trace_id` per request, sealed audit logs
@@ -15,7 +15,8 @@ behind the big choices are in `docs/adr/`.
 
 ## Next: commercial credit (T-044)
 1. **Trusted figures** (step 1): the AI copies figures and limits, a person confirms them, code does the maths.
-2. **Credit memo** (step 2): a first draft in Pages from confirmed figures, with sources and a second approval.
+2. **Credit memo** (step 2): a first draft in Pages from confirmed figures, with a source for each sentence. A person
+   writes the recommendation and a second person approves.
 3. **Manager view** (step 3): which borrowers are close to a limit or over it.
 
 ## Then

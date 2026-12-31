@@ -26,9 +26,10 @@ export async function saving(pageId: string): Promise<void> {
   await running.get(pageId);
 }
 
-export function usePageSave(pageId: string, startRevision: number, startPrivate: string[]) {
+export function usePageSave(pageId: string, startRevision: number, startPrivate: string[], startToWrite: string[] = []) {
   const [state, setState] = useState<SaveState>({ is: "saved" });
   const [privateData, setPrivateData] = useState(startPrivate);
+  const [toWrite, setToWrite] = useState(startToWrite); // for a credit memo, what is still empty
   const revision = useRef(startRevision);
   const waiting = useRef<Draft | null>(null); // written but not saved yet
   const unsure = useRef<Draft | null>(null); // sent, but no answer came back: it may or may not be saved
@@ -58,6 +59,7 @@ export function usePageSave(pageId: string, startRevision: number, startPrivate:
           if (r.ok) {
             revision.current = data.revision;
             setPrivateData(data.private);
+            setToWrite(data.to_write);
             continue;
           }
           reason = data?.detail?.reasons?.[0] ?? "The server did not accept it.";
@@ -104,5 +106,5 @@ export function usePageSave(pageId: string, startRevision: number, startPrivate:
     };
   }, [flush, pageId]);
 
-  return { state, privateData, change, flush, revision };
+  return { state, privateData, toWrite, change, flush, revision };
 }

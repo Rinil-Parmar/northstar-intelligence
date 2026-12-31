@@ -4,7 +4,7 @@ import { toNavigator } from "@/lib/navigator";
 
 export const dynamic = "force-dynamic";
 
-const STEPS = { POST: ["read", "confirm", "reopen"], PUT: ["figures", "limits"] };
+const STEPS = { POST: ["read", "confirm", "reopen", "memo"], PUT: ["figures", "limits"] };
 
 type Params = { params: Promise<{ id: string; step: string }> };
 

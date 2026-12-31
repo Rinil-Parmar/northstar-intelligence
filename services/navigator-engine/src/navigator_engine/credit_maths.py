@@ -9,6 +9,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 # Every figure a review uses, in the order a person reads them.
 FIGURES: dict[str, str] = {
@@ -45,6 +46,7 @@ METRICS: dict[str, Metric] = {
 }
 EBITDA_FORMULA = "income before tax + interest + depreciation and amortization"
 
+UNITS = {"dollars": Decimal(1), "thousands": Decimal(1_000), "millions": Decimal(1_000_000)}
 CLOSE = Decimal("0.10")  # within this share of a limit is worth a warning
 
 
@@ -213,3 +215,53 @@ def cross_checks(figures: Mapping[str, Decimal], unit: Decimal) -> list[Check]:
         "The current portion of debt is part of current liabilities",
     )
     return out
+
+
+# --- The whole result ---
+
+
+def _step(figure: Mapping[str, Any]) -> Decimal:
+    """What one step in the last printed digit is worth: 100,000 for 96.3 in millions."""
+    if not figure["printed"]:
+        return Decimal(1)
+    return UNITS[figure["unit"]].scaleb(parse_number(figure["printed"]).as_tuple().exponent)
+
+
+def work_out(years: list[int], figures: list[dict[str, Any]], limits: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every ratio for both years, the cross-checks, and each limit judged on the latest year. A figure a
+    person still has to look at is left out."""
+    settled = [f for f in figures if f["state"] != "unsure"]
+    by_year = []
+    latest: dict[str, Ratio] = {}
+    for year in years:
+        values = {f["key"]: Decimal(f["value"]) for f in settled if f["year"] == year}
+        unit = max((_step(f) for f in settled if f["year"] == year), default=Decimal(1))
+        found = ratios(values)
+        latest = latest or found
+        earnings = ebitda(values)
+        by_year.append(
+            {
+                "year": year,
+                "ebitda": str(earnings.value) if earnings.value is not None else None,
+                "ebitda_why": earnings.why,
+                "ratios": {
+                    key: {"value": show(x.value) if x.value is not None else None, "why": x.why}
+                    for key, x in found.items()
+                },
+                "checks": [{"ok": c.ok, "text": c.text} for c in cross_checks(values, unit)],
+            }
+        )
+
+    results = []
+    for x in limits:
+        out: dict[str, Any] = {"id": x["id"], "actual": None, "why": None}
+        if x["state"] == "unsure":
+            out["outcome"] = "unsettled"
+        elif x["metric"] not in METRICS:
+            out["outcome"] = "by_hand"
+        else:
+            ratio, limit = latest[x["metric"]], Decimal(x["value"])
+            out |= {"outcome": judge(ratio, x["kind"], limit), "why": ratio.why}
+            out["actual"] = show(ratio.value, limit) if ratio.value is not None else None
+        results.append(out)
+    return {"years": by_year, "limits": results}
