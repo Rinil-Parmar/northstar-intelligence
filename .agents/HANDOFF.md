@@ -855,3 +855,24 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-30 yes
 - Next recommended task: T-044 step 3, a manager's view of borrowers that are close to a limit or over it.
   Whoever audits this should start with `_check` in `memo_writing.py` and `check_decide` in `memo_store.py`.
+
+## [T-044] Step 3, the manager's portfolio
+- Agent: claude
+- Branch: `feat/T-044-portfolio` (PR #54)
+- What changed: a Portfolio tab in Credit Review with one row for each borrower, the worst first
+  (`credit_portfolio.py`). It only reads confirmed reviews, stores nothing and uses no AI. Confirming a review now
+  also sets the date of the next one. The same PR fixes screen flaws: Harbour's quality score no longer counts
+  repeat uploads as bad data, Lighthouse says "checking" while it loads, the side menu works on a phone, and the
+  dead Settings item is gone. Two more sample borrowers. The reasons are in ADR-008.
+- How to test: the credit tests in Navigator and the catalog and ingest tests in Harbour; then step 8 of
+  `docs/RUNNING.md`. Seed Harbour again for the new borrowers. Harbour and Navigator need a restart.
+- Good to know: the next review date is held by the note on the sealed log, in the form `Next review due
+  YYYY-MM-DD.`, and `stands` in `credit_store.py` reads it back. Changing that wording makes confirmed reviews look
+  altered. The date column is added on start with `ALTER TABLE`, until we have real migrations (T-019).
+- From now on we run only the tests a change touches before a PR, and CI runs everything.
+- Not covered: borrowers are matched by name. The list is worked out on every request, so thousands of borrowers
+  would need a stored summary. The memo status and the overdue mark were tested in the service but not looked at
+  in a browser. The web screens have no automated tests.
+- Verified: 2026-12-30 yes
+- Next recommended task: the evidence file for OSFI E-23, then PDF export of an approved memo with the rest of
+  T-014. Whoever audits this should start with `to_watch` in `credit_portfolio.py` and `stands` in `credit_store.py`.

@@ -67,6 +67,15 @@ def test_catalog_reports_real_datasets_and_quality(session_factory, settings, fa
     assert datasets["aml-notes"]["entitlements"] == ["Compliance", "Risk"]
 
 
+def test_sending_a_file_again_does_not_lower_the_quality_score(session_factory, settings, fake_embed):
+    client = _client(session_factory, settings, fake_embed)
+    doc = {"id": "once", "source": "unit-test", "content": "Sent three times.", "created_at": _now()}
+    doc["entitlements"] = ["Risk"]
+    assert [client.post("/ingest", json=doc).status_code for _ in range(3)] == [200, 422, 422]
+    stats = client.get("/catalog").json()["stats"]
+    assert (stats["quality_score"], stats["ingest_reject"]) == (100.0, 0)
+
+
 def test_catalog_is_empty_before_any_ingest(session_factory, settings, fake_embed):
     client = _client(session_factory, settings, fake_embed)
     body = client.get("/catalog").json()

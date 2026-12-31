@@ -28,6 +28,9 @@ class QualityResult:
     content_hash: str | None = None
 
 
+DUPLICATE = "duplicate: this content was already ingested"
+
+
 def content_hash(content: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
@@ -51,7 +54,7 @@ def run_quality_gates(
     chash = content_hash(doc.content)
     with session_factory() as s:
         if s.get(DocRegistry, chash) is not None:
-            reasons.append("duplicate: this content was already ingested")
+            reasons.append(DUPLICATE)
         # Otherwise anyone could add text, or their own roles, to somebody else's document.
         elif s.scalar(select(exists().where(DocRegistry.doc_id == doc.id))):
             reasons.append("id: a document with this id already exists, so choose another")

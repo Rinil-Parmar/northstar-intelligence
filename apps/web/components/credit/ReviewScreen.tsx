@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 import { FigureDialog, LimitDialog, type Source } from "@/components/credit/dialogs";
 import { MEMO_STEPS, MemoDialog, useMemoDraft } from "@/components/credit/memo";
 import { ReadFailed, Reading } from "@/components/credit/Reading";
-import { dollars, limitText, OutcomeTag, ReviewStatus } from "@/components/credit/words";
+import { day, dollars, limitText, OutcomeTag, ReviewStatus } from "@/components/credit/words";
 import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
 import { BUTTON, when } from "@/components/pages/status";
@@ -162,6 +162,12 @@ export function ReviewScreen({ id }: { id: string }) {
             )}
           </div>
           <aside aria-label="About this review" className="flex flex-col gap-6 text-[13px]">
+            {review.status === "confirmed" && (
+              <section>
+                <h3 className="mb-2 font-semibold text-slate-900">Next review</h3>
+                <p className="text-slate-700">{review.next_due ? day(review.next_due) : "Not set. It is asked for when the figures are confirmed."}</p>
+              </section>
+            )}
             <Documents review={review} onOpen={(doc) => setOpen({ is: "source", source: { doc } })} />
             <History events={review.history} />
           </aside>
@@ -192,7 +198,8 @@ export function ReviewScreen({ id }: { id: string }) {
           label={review.concerns.length ? "Why is it right even so?" : "Note (optional)"}
           needed={review.concerns.length > 0}
           button="Confirm"
-          onSend={(note) => act("POST", "confirm", { revision: review.revision, note }, "Confirmed.")}
+          nextReview
+          onSend={(note, next_due) => act("POST", "confirm", { revision: review.revision, note, next_due }, "Confirmed.")}
           onClose={close}
         />
       )}
@@ -505,17 +512,26 @@ function History({ events }: { events: CreditEvent[] }) {
   );
 }
 
-function NoteDialog({ title, text, warnings = [], label, needed, button, onSend, onClose }: {
+/** The day this many years and days from now, the way a date field wants it. */
+function ahead(years: number, days = 0): string {
+  const d = new Date();
+  const then = new Date(d.getFullYear() + years, d.getMonth(), d.getDate() + days);
+  return [then.getFullYear(), then.getMonth() + 1, then.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+}
+
+function NoteDialog({ title, text, warnings = [], label, needed, nextReview = false, button, onSend, onClose }: {
   title: string;
   text: string;
   warnings?: string[];
   label: string;
   needed: boolean;
+  nextReview?: boolean; // also ask when to look at this borrower again
   button: string;
-  onSend: (note: string) => Promise<boolean>;
+  onSend: (note: string, nextDue: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [note, setNote] = useState("");
+  const [due, setDue] = useState(() => ahead(1));
   const [sending, setSending] = useState(false);
   return (
     <Modal
@@ -527,10 +543,10 @@ function NoteDialog({ title, text, warnings = [], label, needed, button, onSend,
             Cancel
           </button>
           <button
-            disabled={sending || (needed && !note.trim())}
+            disabled={sending || (needed && !note.trim()) || (nextReview && !due)}
             onClick={async () => {
               setSending(true);
-              await onSend(note);
+              await onSend(note, due);
               onClose();
             }}
             className={BUTTON.main}
@@ -547,6 +563,22 @@ function NoteDialog({ title, text, warnings = [], label, needed, button, onSend,
             <li key={w}>{w}</li>
           ))}
         </ul>
+      )}
+      {nextReview && (
+        <>
+          <label htmlFor="credit-due" className="mb-1 mt-4 block font-medium text-slate-900">
+            Review this borrower again by
+          </label>
+          <input
+            id="credit-due"
+            type="date"
+            value={due}
+            min={ahead(0, 1)}
+            max={ahead(3, -1)}
+            onChange={(e) => setDue(e.target.value)}
+            className="rounded-md border border-slate-300 px-3 py-2 text-[13px] text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          />
+        </>
       )}
       <label htmlFor="credit-note" className="mb-1 mt-4 block font-medium text-slate-900">
         {label}

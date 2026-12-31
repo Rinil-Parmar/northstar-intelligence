@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
 
+import { CreditTabs } from "@/components/credit/CreditTabs";
 import { ReadFailed, Reading } from "@/components/credit/Reading";
 import { OUTCOME_ORDER, OutcomeTag, ReviewStatus } from "@/components/credit/words";
 import { Modal } from "@/components/Modal";
@@ -41,7 +42,8 @@ export function ReviewList({ roles }: { roles: string[] }) {
           )}
         </div>
 
-        <div className="mt-6 flex justify-end">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <CreditTabs />
           <input
             type="search"
             aria-label="Search reviews by borrower"

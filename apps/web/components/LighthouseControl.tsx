@@ -92,10 +92,10 @@ function CardTitle({ title, sub, info }: { title: string; sub?: string; info?: s
   );
 }
 
-function LivePill({ live }: { live: boolean }) {
+function LivePill({ live, checking }: { live: boolean; checking: boolean }) {
   return (
     <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${live ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
-      {live ? "live" : "offline"}
+      {live ? "live" : checking ? "checking" : "offline"}
     </span>
   );
 }
@@ -410,7 +410,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 sub="Token Economics"
                 info="Which model handled each request and its price, so cheaper models take routine work and expensive ones are reserved for hard cases."
               />
-              <LivePill live={Boolean(metrics)} />
+              <LivePill live={Boolean(metrics)} checking={metricsQ.isPending} />
             </div>
             {metrics ? (
               <div className="flex flex-col gap-3">
@@ -498,7 +498,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 sub="CISO pre- and post-inference checks"
                 info="Automatic checks on every model call. Checks before the model catch prompt injection and PII; checks after it catch leaks in the answer."
               />
-              <LivePill live={Boolean(guardrails && guardrails.length > 0)} />
+              <LivePill live={Boolean(guardrails && guardrails.length > 0)} checking={guardrailsQ.isPending} />
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
               {canManage
@@ -645,7 +645,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 sub="OSFI E-23 model-risk management"
                 info="Every model in production is registered with an owner and a risk tier, as the regulator requires. Tier 1 is the highest risk."
               />
-              <LivePill live={registryLive} />
+              <LivePill live={registryLive} checking={registryQ.isPending} />
             </div>
             <div className="mb-4 mt-0.5 text-[11px] text-slate-500">Registered models under model-risk management</div>
             <div className="flex flex-col gap-2">
@@ -677,7 +677,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
               sub="Every agent on the platform, and who owns it"
               info="The governance registry for agent caller identities: owner, purpose, risk tier and entitlements, plus each agent's live kill-switch state. Any id seen acting that is not registered is flagged for review. Tier 1 is the highest risk."
             />
-            <LivePill live={Boolean(inventory && inventory.agents.length > 0)} />
+            <LivePill live={Boolean(inventory && inventory.agents.length > 0)} checking={inventoryQ.isPending} />
           </div>
           <div className="mb-4 mt-0.5 text-[11px] text-slate-500">
             {inventory
@@ -794,7 +794,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   </button>
                 ))}
               </div>
-              <LivePill live={audit !== null} />
+              <LivePill live={audit !== null} checking={auditQ.isPending} />
             </div>
           </div>
           {canManage && <AuditCheck />}

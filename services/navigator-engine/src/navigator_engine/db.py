@@ -8,12 +8,13 @@ own notebooks. Who can see a page or a credit review is decided in page_store an
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from northstar_contracts.audit_chain import AuditChain
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -200,6 +201,9 @@ class CreditReview(Base):
     model_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)  # goes up with every change
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Set when it is confirmed. Not part of the content hash, because a memo does not depend on it. The note on
+    # the sealed log holds it instead.
+    next_due: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class CreditEvent(Base):
@@ -263,6 +267,7 @@ def init_db(engine: Engine) -> None:
     # create_all does not add columns to an existing table, so add these by hand until Alembic (T-019).
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE nav_notebook ADD COLUMN IF NOT EXISTS doc_ids JSON"))
+        conn.execute(text("ALTER TABLE nav_credit_review ADD COLUMN IF NOT EXISTS next_due DATE"))
         conn.execute(
             text(
                 "ALTER TABLE nav_notebook_message "

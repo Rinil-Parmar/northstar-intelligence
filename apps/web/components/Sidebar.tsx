@@ -11,6 +11,8 @@ const MIN_W = 200;
 const MAX_W = 380;
 const DEFAULT_W = 240;
 const RAIL_W = 72;
+const PHONE_RAIL_W = 56;
+const PHONE = "(max-width: 767px)";
 const W_KEY = "ns_sidebar_w";
 const COLLAPSED_KEY = "ns_sidebar_collapsed";
 
@@ -92,13 +94,6 @@ const ObservabilityIcon = (
     <path d="M1 9h3l2-5 3 10 2-5h5" />
   </svg>
 );
-const SettingsIcon = (
-  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="9" cy="9" r="2.5" />
-    <path d="M9 1v2m0 12v2M3.34 3.34l1.42 1.42m8.48 8.48l1.42 1.42M1 9h2m12 0h2M3.34 14.66l1.42-1.42m8.48-8.48l1.42-1.42" />
-  </svg>
-);
-
 function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -113,7 +108,11 @@ export function Sidebar({ user }: { user: { name: string; email: string; roles: 
   const isDashboard = path === "/";
 
   const [width, setWidth] = useState(DEFAULT_W);
-  const [collapsed, setCollapsed] = useState(false);
+  const [folded, setFolded] = useState(false); // the choice on a wide screen, which is remembered
+  // On a phone the menu is a narrow strip, and opening it lays it over the page instead of squeezing the page.
+  const [phone, setPhone] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const collapsed = phone ? !opened : folded;
   const dragging = useRef(false);
 
   // Hydrate saved width/collapsed, and default to collapsed on a narrow viewport.
@@ -121,13 +120,30 @@ export function Sidebar({ user }: { user: { name: string; email: string; roles: 
     const savedW = Number(localStorage.getItem(W_KEY));
     if (savedW >= MIN_W && savedW <= MAX_W) setWidth(savedW);
     const savedC = localStorage.getItem(COLLAPSED_KEY);
-    if (savedC === null) setCollapsed(window.innerWidth < 1024);
-    else setCollapsed(savedC === "1");
+    if (savedC === null) setFolded(window.innerWidth < 1024);
+    else setFolded(savedC === "1");
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(COLLAPSED_KEY, collapsed ? "1" : "0");
-  }, [collapsed]);
+    localStorage.setItem(COLLAPSED_KEY, folded ? "1" : "0");
+  }, [folded]);
+
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const check = () => setPhone(query.matches);
+    check();
+    query.addEventListener("change", check);
+    return () => query.removeEventListener("change", check);
+  }, []);
+
+  useEffect(() => setOpened(false), [path]);
+
+  useEffect(() => {
+    if (!opened) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpened(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opened]);
 
   useEffect(() => {
     if (width >= MIN_W && width <= MAX_W) localStorage.setItem(W_KEY, String(width));
@@ -165,103 +181,104 @@ export function Sidebar({ user }: { user: { name: string; email: string; roles: 
     window.location.href = "/login";
   }
 
-  const effectiveWidth = collapsed ? RAIL_W : width;
+  const over = phone && opened;
+  const effectiveWidth = collapsed ? (phone ? PHONE_RAIL_W : RAIL_W) : phone ? DEFAULT_W : width;
 
   return (
-    <nav
-      style={{ width: effectiveWidth }}
-      className="sticky top-0 z-30 flex h-screen flex-shrink-0 flex-col bg-sidebar text-sm"
-    >
-      <div className="relative flex items-center">
-        <div className="flex-1">
-          <Logo collapsed={collapsed} />
+    <>
+      {over && (
+        <>
+          <div aria-hidden="true" style={{ width: PHONE_RAIL_W }} className="flex-shrink-0" />
+          <div aria-hidden="true" onClick={() => setOpened(false)} className="fixed inset-0 z-30 bg-slate-900/50" />
+        </>
+      )}
+      <nav
+        aria-label="Main menu"
+        style={{ width: effectiveWidth }}
+        className={`${over ? "fixed left-0 z-40" : "sticky z-30"} top-0 flex h-screen flex-shrink-0 flex-col bg-sidebar text-sm`}
+      >
+        <div className={`relative flex items-center ${collapsed ? "flex-col" : ""}`}>
+          <div className="flex-1">
+            <Logo collapsed={collapsed} />
+          </div>
+          <button
+            onClick={() => (phone ? setOpened((o) => !o) : setFolded((f) => !f))}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-sidebar text-slate-400 hover:bg-white/[0.08] hover:text-white ${
+              collapsed ? "-mt-2 mb-2" : "absolute right-3 top-6"
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {collapsed ? <path d="M5 3l4 4-4 4" /> : <path d="M9 3L5 7l4 4" />}
+            </svg>
+          </button>
         </div>
-        <button
-          onClick={() => setCollapsed((c) => !c)}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={`absolute top-6 flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-sidebar text-slate-400 hover:bg-white/[0.08] hover:text-white ${
-            collapsed ? "left-1/2 -translate-x-1/2" : "right-3"
-          }`}
-        >
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            {collapsed ? <path d="M5 3l4 4-4 4" /> : <path d="M9 3L5 7l4 4" />}
-          </svg>
-        </button>
-      </div>
 
-      <div className={`mt-2 flex flex-col gap-0.5 ${collapsed ? "px-2" : "px-3"}`}>
-        <NavItem href="/" label="Dashboard" active={isDashboard} collapsed={collapsed}>
-          {DashboardIcon}
-        </NavItem>
-        <NavItem href="/navigator" label="Navigator" active={path.startsWith("/navigator")} collapsed={collapsed}>
-          {NavigatorIcon}
-        </NavItem>
-        <NavItem href="/harbour" label="Harbour" active={path.startsWith("/harbour")} collapsed={collapsed}>
-          {HarbourIcon}
-        </NavItem>
-        <NavItem href="/lighthouse" label="Lighthouse" active={path.startsWith("/lighthouse")} collapsed={collapsed}>
-          {LighthouseIcon}
-        </NavItem>
-        <NavItem href="/observability" label="Observability" active={path.startsWith("/observability")} collapsed={collapsed}>
-          {ObservabilityIcon}
-        </NavItem>
-      </div>
-
-      <div className="flex-grow" />
-
-      <div className={`mb-3 ${collapsed ? "px-2" : "px-3"}`}>
-        <span
-          title={collapsed ? "Settings" : undefined}
-          className={`flex items-center rounded-md text-sm text-slate-400 ${collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"}`}
-        >
-          {SettingsIcon}
-          {!collapsed && "Settings"}
-        </span>
-      </div>
-
-      <div className={`flex items-center border-t border-white/[0.06] py-4 ${collapsed ? "flex-col gap-2 px-2" : "gap-3 px-5"}`}>
-        <div
-          title={collapsed ? `${user.name} (${user.roles.join(", ") || "no roles"})` : undefined}
-          className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-xs font-semibold text-white"
-          style={{ background: ACCENT }}
-        >
-          {initials(user.name) || "NS"}
+        <div className={`mt-2 flex flex-col gap-0.5 ${collapsed ? "px-2" : "px-3"}`}>
+          <NavItem href="/" label="Dashboard" active={isDashboard} collapsed={collapsed}>
+            {DashboardIcon}
+          </NavItem>
+          <NavItem href="/navigator" label="Navigator" active={path.startsWith("/navigator")} collapsed={collapsed}>
+            {NavigatorIcon}
+          </NavItem>
+          <NavItem href="/harbour" label="Harbour" active={path.startsWith("/harbour")} collapsed={collapsed}>
+            {HarbourIcon}
+          </NavItem>
+          <NavItem href="/lighthouse" label="Lighthouse" active={path.startsWith("/lighthouse")} collapsed={collapsed}>
+            {LighthouseIcon}
+          </NavItem>
+          <NavItem href="/observability" label="Observability" active={path.startsWith("/observability")} collapsed={collapsed}>
+            {ObservabilityIcon}
+          </NavItem>
         </div>
-        {!collapsed && (
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-medium text-white">{user.name}</div>
-            <div className="truncate text-[11px] text-slate-500" title={user.roles.join(", ")}>
-              {user.roles.length > 3 ? `${user.roles.length} entitlements` : user.roles.join(" · ") || "No roles"}
+
+        <div className="flex-grow" />
+
+        <div className={`flex items-center border-t border-white/[0.06] py-4 ${collapsed ? "flex-col gap-2 px-2" : "gap-3 px-5"}`}>
+          <div
+            title={collapsed ? `${user.name} (${user.roles.join(", ") || "no roles"})` : undefined}
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-xs font-semibold text-white"
+            style={{ background: ACCENT }}
+          >
+            {initials(user.name) || "NS"}
+          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-medium text-white">{user.name}</div>
+              <div className="truncate text-[11px] text-slate-500" title={user.roles.join(", ")}>
+                {user.roles.length > 3 ? `${user.roles.length} entitlements` : user.roles.join(" · ") || "No roles"}
+              </div>
             </div>
+          )}
+          <button
+            onClick={signOut}
+            title="Sign out"
+            aria-label="Sign out"
+            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/[0.07] hover:text-white"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 14H3a1 1 0 01-1-1V3a1 1 0 011-1h3" />
+              <path d="M10.5 11L14 8l-3.5-3M14 8H6" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Drag handle to resize (hidden when collapsed) */}
+        {!collapsed && !phone && (
+          <div
+            onMouseDown={startDrag}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            title="Drag to resize"
+            className="group absolute right-0 top-0 h-full w-1.5 cursor-col-resize"
+          >
+            <div className="h-full w-px bg-transparent transition-colors group-hover:bg-blue-500/60" />
           </div>
         )}
-        <button
-          onClick={signOut}
-          title="Sign out"
-          aria-label="Sign out"
-          className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/[0.07] hover:text-white"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M6 14H3a1 1 0 01-1-1V3a1 1 0 011-1h3" />
-            <path d="M10.5 11L14 8l-3.5-3M14 8H6" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Drag handle to resize (hidden when collapsed) */}
-      {!collapsed && (
-        <div
-          onMouseDown={startDrag}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize sidebar"
-          title="Drag to resize"
-          className="group absolute right-0 top-0 h-full w-1.5 cursor-col-resize"
-        >
-          <div className="h-full w-px bg-transparent transition-colors group-hover:bg-blue-500/60" />
-        </div>
-      )}
-    </nav>
+      </nav>
+    </>
   );
 }

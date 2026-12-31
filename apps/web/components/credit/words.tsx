@@ -3,7 +3,7 @@ import type { CreditLimit, CreditOutcome, CreditStatus } from "@/lib/types";
 const OUTCOMES: Record<CreditOutcome, { label: string; tone: string }> = {
   pass: { label: "Within limit", tone: "bg-emerald-50 text-emerald-800" },
   close: { label: "Close to limit", tone: "bg-amber-50 text-amber-800" },
-  breach: { label: "Breached", tone: "bg-red-50 text-red-700" },
+  breach: { label: "Broken", tone: "bg-red-50 text-red-700" },
   unknown: { label: "Figures missing", tone: "bg-slate-100 text-slate-700" },
   by_hand: { label: "Check by hand", tone: "bg-slate-100 text-slate-700" },
   unsettled: { label: "Needs a look", tone: "bg-amber-50 text-amber-800" },
@@ -31,6 +31,12 @@ const STATUSES: Record<CreditStatus, { label: string; tone: string }> = {
 export function ReviewStatus({ status }: { status: CreditStatus }) {
   const { label, tone } = STATUSES[status];
   return <span className={`flex-shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
+}
+
+/** A day such as 2027-03-31. Not through new Date(iso), which reads it as UTC and can show the day before. */
+export function day(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { dateStyle: "medium" });
 }
 
 /** Dollars the way a statement prints them, with a loss in brackets. */
