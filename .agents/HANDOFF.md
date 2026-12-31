@@ -876,3 +876,26 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-30 yes
 - Next recommended task: the evidence file for OSFI E-23, then PDF export of an approved memo with the rest of
   T-014. Whoever audits this should start with `to_watch` in `credit_portfolio.py` and `stands` in `credit_store.py`.
+
+## [T-045] The evidence file for OSFI E-23
+- Agent: claude
+- Branch: `feat/T-045-e23-evidence` (PR #55)
+- What changed: Lighthouse has an evidence page for Compliance and a one-file download, with what is missing first.
+  Every model and agent has a card with the facts E-23 asks for (`cards.py`). One person reviews it and another
+  approves, on the same flow as other control changes. The evals send their scores with `--save`. Harbour and
+  Navigator add counts and log checks over a typed contract. The fingerprint of each file goes on the sealed log, so
+  "Check a file" can tell our file from an edited one. The reasons are in ADR-009.
+- How to test: `tests/test_evidence.py` in Lighthouse and Navigator, `tests/test_audit_seal.py` in Harbour; then
+  step 9 of `docs/RUNNING.md`. The three services need a restart.
+- Good to know: raise the `version` on a card when an agent's prompt or rules change. That is what makes its last
+  review outdated, and the code cannot notice it by itself. A review or a score counts only if its exact line is on
+  the sealed log, so changing the wording of those lines makes the old ones look altered.
+- Before you run an eval, point `HARBOUR_URL`, `LIGHTHOUSE_URL` and `NAVIGATOR_URL` at the same setup. I once left
+  one out, and the eval talked to the real Navigator and gave wrong scores.
+- Not covered: Policy & Expense, Credit Risk and gpt-4o have no saved test, and we do not know the exact version of
+  the vendor's models. Searches and the AI check leave no line on the activity log, so their calls are not counted.
+  The web screens have no automated tests.
+- Verified: 2026-12-30 yes
+- Next recommended task: PDF export of an approved memo, with the rest of T-014 (keyboard, contrast and phone layout
+  on the remaining screens; the Emergency Stop card in Lighthouse is too wide on a phone). Whoever audits this
+  should start with `_reviews` in `evidence.py` and `on_the_log` in `model_tests.py`.
