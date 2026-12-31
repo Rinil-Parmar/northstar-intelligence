@@ -151,7 +151,7 @@ class PageEvent(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     page_id: Mapped[str] = mapped_column(String(36), index=True)
     version: Mapped[int] = mapped_column(Integer)
-    # created | submitted | withdrawn | returned | approved | discarded
+    # created | drafted | submitted | withdrawn | returned | approved | discarded
     event: Mapped[str] = mapped_column(String(16))
     actor: Mapped[str] = mapped_column(String(160))
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -234,6 +234,20 @@ CREDIT_LOG = AuditChain(
     CreditLogHead,
     ("id", "review_id", "event", "actor", "note", "content_hash", "trace_id", "created_at"),
 )
+
+
+class CreditMemo(Base):
+    """Which confirmed review a version of a page was drafted from. A page without one is an ordinary page."""
+
+    __tablename__ = "nav_credit_memo"
+
+    version_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("nav_page_version.id", ondelete="CASCADE"), primary_key=True
+    )
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("nav_credit_review.id"), index=True)
+    review_hash: Mapped[str] = mapped_column(String(64))  # what the review said when it was confirmed
+    # What code wrote and which numbers it knew, so later changes by hand can be pointed out. See memo_writing.
+    drafted: Mapped[dict] = mapped_column(JSON)
 
 
 def make_engine(url: str) -> Engine:

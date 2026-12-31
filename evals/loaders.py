@@ -36,6 +36,11 @@ def load_credit() -> list[dict[str, Any]]:
     return json.loads((_DATA / "credit.json").read_text(encoding="utf-8"))["cases"]
 
 
+def load_memo() -> list[dict[str, Any]]:
+    """What is known about the borrowers of load_credit, what their memo should say, and what it must not."""
+    return json.loads((_DATA / "memo.json").read_text(encoding="utf-8"))["cases"]
+
+
 def load_distractors() -> list[dict[str, Any]]:
     """Hard-negative documents for the retrieval eval: confusable near-misses, never a gold answer."""
     return yaml.safe_load((_DATA / "retrieval_distractors.yaml").read_text(encoding="utf-8"))

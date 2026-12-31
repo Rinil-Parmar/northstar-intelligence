@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
 import { FigureDialog, LimitDialog, type Source } from "@/components/credit/dialogs";
+import { MEMO_STEPS, MemoDialog, useMemoDraft } from "@/components/credit/memo";
 import { ReadFailed, Reading } from "@/components/credit/Reading";
 import { dollars, limitText, OutcomeTag, ReviewStatus } from "@/components/credit/words";
 import { DocumentModal } from "@/components/DocumentModal";
@@ -23,7 +24,7 @@ type Open =
   | { is: "figure"; key: string; year: number }
   | { is: "limit"; id: number | null }
   | { is: "source"; source: Source }
-  | { is: "confirm" | "reopen" | "delete" | "again" };
+  | { is: "confirm" | "reopen" | "delete" | "again" | "memo" };
 
 export function ReviewScreen({ id }: { id: string }) {
   const { toast } = useToast();
@@ -33,6 +34,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const [failed, setFailed] = useState<string | null>(null); // why the last reading did not work
+  const memo = useMemoDraft(id);
   const close = () => setOpen(null);
 
   const act: Act = async (method, step, body = {}, done) => {
@@ -80,6 +82,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const editable = review.mine && review.status === "checking";
   const signedOnce = review.history.some((e) => e.event === "confirmed");
   const reading = busy === "read";
+  const docs = [...new Set([...review.statement_docs, ...review.terms_docs])];
   const read = () => act("POST", "read", {}, "The documents were read. Check the figures.");
 
   return (
@@ -108,9 +111,21 @@ export function ReviewScreen({ id }: { id: string }) {
             </>
           )}
           {review.mine && review.status === "confirmed" && (
-            <button onClick={() => setOpen({ is: "reopen" })} disabled={!!busy} className={BUTTON.plain}>
+            <button onClick={() => setOpen({ is: "reopen" })} disabled={!!busy || !!memo.drafting} className={BUTTON.plain}>
               Reopen
             </button>
+          )}
+          {review.memo ? (
+            <Link href={`/navigator/pages/${review.memo.page_id}`} className={review.status === "confirmed" ? BUTTON.main : BUTTON.plain} style={review.status === "confirmed" ? { color: "white" } : undefined}>
+              Open the memo
+            </Link>
+          ) : (
+            review.mine &&
+            review.status === "confirmed" && (
+              <button onClick={() => setOpen({ is: "memo" })} disabled={!!busy || !!memo.drafting} className={BUTTON.main}>
+                {memo.drafting ? "Drafting..." : "Draft the memo"}
+              </button>
+            )
           )}
         </div>
       </div>
@@ -119,9 +134,10 @@ export function ReviewScreen({ id }: { id: string }) {
         <div className="mx-auto grid w-full max-w-6xl gap-6 px-6 py-6 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="flex min-w-0 flex-col gap-6">
             {failed && <ReadFailed reason={failed} />}
-            {reading ? (
+            {memo.failed && <ReadFailed reason={memo.failed} what="The memo was not drafted." />}
+            {reading || memo.drafting ? (
               <div className="rounded-lg border border-slate-200 bg-white p-6">
-                <Reading docs={[...new Set([...review.statement_docs, ...review.terms_docs])]} />
+                {memo.drafting ? <Reading docs={memo.drafting} steps={MEMO_STEPS} /> : <Reading docs={docs} />}
               </div>
             ) : review.status === "new" ? (
               <div className="rounded-lg border border-slate-200 bg-white px-6 py-12 text-center">
@@ -157,6 +173,17 @@ export function ReviewScreen({ id }: { id: string }) {
       )}
       {open?.is === "figure" && <FigureDialog review={review} figureKey={open.key} year={open.year} editable={editable} act={act} busy={!!busy} onClose={close} />}
       {open?.is === "limit" && <LimitDialog review={review} id={open.id} editable={editable} act={act} busy={!!busy} onClose={close} />}
+      {open?.is === "memo" && (
+        <MemoDialog
+          docs={docs}
+          onClose={close}
+          onDraft={async (extra) => {
+            close();
+            const pageId = await memo.draft(docs, extra);
+            if (pageId) router.push(`/navigator/pages/${pageId}`);
+          }}
+        />
+      )}
       {open?.is === "confirm" && (
         <NoteDialog
           title="Confirm these figures?"

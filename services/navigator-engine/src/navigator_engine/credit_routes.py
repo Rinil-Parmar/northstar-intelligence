@@ -13,9 +13,11 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import sessionmaker
 
 from . import credit_store as store
+from . import page_store
 from .access import Reader, Refused, signed_in, trace
 from .clients import InferenceGateway, LighthouseError, RetrievalClient
 from .credit_reading import CannotRead, read_documents
+from .memo_writing import write_memo
 
 logger = logging.getLogger("navigator.credit")
 
@@ -58,12 +60,17 @@ class ReopenRequest(BaseModel):
     note: Note
 
 
-def _no_answer(e: Exception) -> Refused:
+class MemoRequest(BaseModel):
+    # Other documents about the borrower, such as a company profile or an appraisal.
+    doc_ids: list[Name] = Field(default_factory=list, max_length=5)
+
+
+def _no_answer(e: Exception, agent: str = "Credit Review") -> Refused:
     if isinstance(e, CannotRead):
         return Refused(422, str(e))
     if isinstance(e, LighthouseError) and e.reasons:
         if e.status_code == 503:
-            return Refused(503, "Credit Review is stopped, so nothing was sent to the AI. Compliance can restart it.")
+            return Refused(503, f"{agent} is stopped, so nothing was sent to the AI. Compliance can restart it.")
         return Refused(e.status_code, "; ".join(e.reasons))
     return Refused(502, "A service did not respond. Try again in a moment.")
 
@@ -148,6 +155,24 @@ def add_credit_routes(
         store.reopen(session_factory, me(), review_id, mask_pii(req.note)[0], trace())
         logger.info("credit review reopened: review=%s", review_id)
         return {"status": "checking"}
+
+    @routes.post("/{review_id}/memo")
+    def draft_memo(review_id: str, req: MemoRequest) -> dict:
+        who = me()
+        review, review_hash = store.for_memo(session_factory, who, review_id)
+        extra = [d for d in dict.fromkeys(req.doc_ids) if d not in review["statement_docs"] + review["terms_docs"]]
+        doc_ids = list(dict.fromkeys([*review["statement_docs"], *review["terms_docs"], *extra]))
+        if not who.can_read_all(doc_ids):
+            raise Refused(422, "One of these documents is not available to you.")
+        page_store.memo_can_be_drafted(session_factory, who, review_id)
+        try:
+            draft = write_memo(review, doc_ids, who.roles, documents, inference)
+        except (CannotRead, LighthouseError, httpx.HTTPError) as e:
+            logger.warning("credit memo not drafted: review=%s error=%r", review_id, e)
+            raise _no_answer(e, "Credit Memo") from e
+        page_id = page_store.save_memo(session_factory, who, review, review_hash, draft, doc_ids, extra, trace())
+        logger.info("credit memo drafted: review=%s page=%s kept=%s", review_id, page_id, draft.kept)
+        return {"page_id": page_id, "kept": draft.kept, "removed": draft.removed}
 
     @routes.delete("/{review_id}")
     def delete(review_id: str) -> dict:

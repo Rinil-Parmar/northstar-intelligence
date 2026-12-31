@@ -1,16 +1,54 @@
 "use client";
 
 import { TableKit } from "@tiptap/extension-table";
-import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import { type Editor, EditorContent, Node, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useState } from "react";
+
+import { DocumentModal } from "@/components/DocumentModal";
 
 type Body = Record<string, unknown>;
 
 // The same rule as Navigator's page_content.py, which has the last word on what a page may hold.
 const SAFE_LINK = /^(?:https?:\/\/|mailto:)\S+$/i;
 
+// A numbered button that leads to one passage of a source document. The number itself comes from the
+// stylesheet, so it is always in order.
+const Source = Node.create({
+  name: "source",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes: () => ({
+    doc_id: { default: null, parseHTML: (el: HTMLElement) => el.dataset.doc, renderHTML: (a) => ({ "data-doc": a.doc_id }) },
+    passage: { default: null, parseHTML: (el: HTMLElement) => Number(el.dataset.passage), renderHTML: (a) => ({ "data-passage": a.passage }) },
+  }),
+  parseHTML: () => [{ tag: "button[data-doc][data-passage]" }],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    "button",
+    { ...HTMLAttributes, type: "button", class: "ns-source", title: node.attrs.doc_id, "aria-label": `Source: ${node.attrs.doc_id}, passage ${node.attrs.passage + 1}` },
+  ],
+});
+
+/** Opens the passage when a source number inside is pressed. */
+function WithSources({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState<{ doc: string; passage: number } | null>(null);
+  function press(e: MouseEvent) {
+    const { doc, passage } = (e.target as HTMLElement).closest<HTMLElement>("button.ns-source")?.dataset ?? {};
+    if (doc) setOpen({ doc, passage: Number(passage) });
+  }
+  return (
+    <>
+      {/* The buttons inside are what a keyboard reaches, and pressing one arrives here as a click. */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events */}
+      <div onClick={press}>{children}</div>
+      {open && <DocumentModal docId={open.doc} passage={open.passage} mark="where this comes from" onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
 const extensions = (editable: boolean) => [
+  Source,
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     code: false,
@@ -28,7 +66,11 @@ const extensions = (editable: boolean) => [
 
 export function ReadText({ body }: { body: Body }) {
   const editor = useEditor({ extensions: extensions(false), content: body, editable: false, immediatelyRender: false }, [body]);
-  return <EditorContent editor={editor} className="ns-page" />;
+  return (
+    <WithSources>
+      <EditorContent editor={editor} className="ns-page" />
+    </WithSources>
+  );
 }
 
 export function WriteText({ body, onChange }: { body: Body; onChange: (body: Body) => void }) {
@@ -42,7 +84,9 @@ export function WriteText({ body, onChange }: { body: Body; onChange: (body: Bod
   return (
     <>
       {editor && <Toolbar editor={editor} />}
-      <EditorContent editor={editor} className="ns-page ns-page-edit" />
+      <WithSources>
+        <EditorContent editor={editor} className="ns-page ns-page-edit" />
+      </WithSources>
     </>
   );
 }

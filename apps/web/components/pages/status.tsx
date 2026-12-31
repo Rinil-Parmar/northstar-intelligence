@@ -13,6 +13,7 @@ export function StatusTag({ status, returned = false }: { status: PageStatus; re
 
 export const EVENT_WORDS: Record<PageEvent["event"], string> = {
   created: "Started",
+  drafted: "Drafted by the AI",
   submitted: "Sent for review",
   withdrawn: "Taken back",
   returned: "Sent back",

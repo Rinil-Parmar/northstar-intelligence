@@ -6,7 +6,12 @@ import httpx
 from northstar_contracts import InferenceRequest, InferenceResponse, SearchRequest, SearchResponse
 from northstar_contracts.identity import current_identity
 
-PAGE_DOCUMENTS = {"risk-doc": {"Risk"}, "wealth-doc": {"Wealth"}, "shared-doc": {"Risk", "Wealth"}}
+PAGE_DOCUMENTS = {
+    "risk-doc": {"Risk"},
+    "profile-doc": {"Risk"},
+    "wealth-doc": {"Wealth"},
+    "shared-doc": {"Risk", "Wealth"},
+}
 
 
 class FakeRetrieval:

@@ -125,6 +125,9 @@ and `:8002` - so with the services on the ports above, no extra config is needed
 6. **Review a borrower.** Sign in as Risk, open **Navigator -> Credit Review** and start one with
    `northern_pine_statements_2025` as the statements and `northern_pine_credit_agreement` as the agreement. One
    limit is breached and two are close. Open a number to see its passage, then confirm the figures.
+7. **Draft the credit memo.** On the confirmed review, choose **Draft the memo** and add
+   `northern_pine_borrower_profile`. Open a few source numbers, write the two parts that are left to you, and
+   send it for review. Avni can approve it. Reopen the review first and approving is refused.
 
 ## 6. Run the tests
 

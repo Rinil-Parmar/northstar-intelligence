@@ -75,5 +75,14 @@
       "Commercial Lending"
     ],
     "content": "Credit agreement between NorthStar Bank and Northern Pine Millwork Ltd., dated March 14, 2023.\nFacility: a term loan of $12,000,000 and an operating line of $4,000,000. Interest is prime plus 1.25% a year.\n\nArticle 7. Financial covenants\n7.1 The Borrower shall maintain at all times a Debt Service Coverage Ratio of not less than 1.25 to 1.00, tested each year on the audited financial statements.\n7.2 The Borrower shall not permit the ratio of Funded Debt to EBITDA to exceed 2.50 to 1.00.\n7.3 The Borrower shall maintain a Current Ratio of at least 1.35 to 1.00.\n7.4 The ratio of Total Liabilities to Shareholders' Equity shall not exceed 1.50 to 1.00.\n7.5 Capital expenditures in any fiscal year shall not exceed $3,000,000 without the written consent of the Bank.\n\nArticle 8. Reporting\nThe Borrower shall deliver audited financial statements within 120 days after the end of each fiscal year.\n"
+  },
+  {
+    "id": "northern_pine_borrower_profile",
+    "source": "commercial-lending",
+    "entitlements": [
+      "Risk",
+      "Commercial Lending"
+    ],
+    "content": "Northern Pine Millwork Ltd. Borrower profile, prepared by the account manager, February 2026.\n\nThe business\nNorthern Pine makes wooden doors, window frames and stair parts at one plant in Sudbury, Ontario. It was founded in 1988 and has 212 employees. The founder's daughter, who has run the plant since 2014, is the president, and the family owns all the shares.\nAbout 70% of sales go to home builders and building supply stores in Ontario, and the rest to Quebec and New York State. The three largest customers buy 46% of what it makes. None of them has a contract longer than one year.\nSoftwood lumber is the largest cost. The company buys it from four mills, and prices are set each month.\n\nThe year 2025\nSales grew because two builders in the Greater Toronto Area moved their orders to Northern Pine after a competitor closed. A new finishing line started in May 2025 and cut overtime. A water leak stopped the paint shop for three weeks in October 2025, and the repair was insured.\n\nSecurity\nThe bank holds a general security agreement over all the company's assets and a first mortgage on the Sudbury plant. The plant was appraised at $14,500,000 in June 2024 by an independent appraiser. The president has given a personal guarantee limited to $2,000,000.\n\nPoints to watch\nTwo of the three largest customers build new homes, so orders fall when housing starts fall. New York sales are paid in US dollars and are not hedged. The founder still approves every large purchase, and there is no written succession plan."
   }
 ]

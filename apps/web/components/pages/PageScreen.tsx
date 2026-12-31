@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 
+import { MEMO_STEPS, MemoDialog, MemoWarnings, ReviewLink, useMemoDraft } from "@/components/credit/memo";
+import { ReadFailed, Reading as Working } from "@/components/credit/Reading";
 import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
 import { DocumentPicker } from "@/components/notebook/DocumentPicker";
@@ -35,6 +37,7 @@ export function PageScreen({ id, version, roles }: { id: string; version: number
   const { data: page, isError, error } = useLive(queries.page(id, version));
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState(0); // goes up to start the editor again from the saved text
+  const memo = useMemoDraft(page?.memo?.review_id ?? "");
 
   async function reload() {
     await qc.invalidateQueries({ queryKey: ["page", id] });
@@ -90,8 +93,21 @@ export function PageScreen({ id, version, roles }: { id: string; version: number
       </div>
     );
   }
+  if (memo.drafting) {
+    return (
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto my-6 w-full max-w-3xl rounded-lg border border-slate-200 bg-white p-6">
+          <Working docs={memo.drafting} steps={MEMO_STEPS} />
+        </div>
+      </div>
+    );
+  }
+  async function redraft(docs: string[], extra: string[]) {
+    await memo.draft(docs, extra);
+    await reload(); // also after a failure, because the text on the screen was put away meanwhile
+  }
   const View = page.mine && page.status === "draft" ? Editing : Reading;
-  return <View key={`${page.version}-${page.status}-${opened}`} page={page} act={act} busy={busy} roles={roles} reload={reload} />;
+  return <View key={`${page.version}-${page.status}-${opened}`} page={page} act={act} busy={busy} roles={roles} reload={reload} redraft={redraft} failed={memo.failed} />;
 }
 
 interface ViewProps {
@@ -100,10 +116,12 @@ interface ViewProps {
   busy: boolean;
   roles: string[];
   reload: () => Promise<void>;
+  redraft: (docs: string[], extra: string[]) => Promise<void>; // of a credit memo
+  failed: string | null; // why the last redraft did not work
 }
 
 /** The bar on top, the sheet with the text, and the facts beside it. */
-function Layout({ page, busy, notice, actions, children, side }: { page: PageDetail; busy: boolean; notice?: ReactNode; actions: ReactNode; children: ReactNode; side: ReactNode }) {
+function Layout({ page, busy, notice, warnings, actions, children, side }: { page: PageDetail; busy: boolean; notice?: ReactNode; warnings?: ReactNode; actions: ReactNode; children: ReactNode; side: ReactNode }) {
   return (
     <>
       <div className="flex flex-shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-2.5">
@@ -119,6 +137,7 @@ function Layout({ page, busy, notice, actions, children, side }: { page: PageDet
         <div className="mx-auto grid w-full max-w-6xl gap-6 px-6 py-6 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="min-w-0">
             {notice}
+            {warnings}
             {/* Nothing can be typed while a step is on its way, because it would not be part of it. */}
             <article inert={busy} className="rounded-lg border border-slate-200 bg-white">
               {children}
@@ -217,8 +236,8 @@ function History({ page }: { page: PageDetail }) {
 
 const SAVE_WORDS: Record<SaveState["is"], string> = { saved: "Saved", saving: "Saving...", failed: "Not saved", conflict: "Not saved" };
 
-function Editing({ page, act, busy, roles, reload }: ViewProps) {
-  const { state, privateData, change, flush, revision } = usePageSave(page.id, page.revision, page.private);
+function Editing({ page, act, busy, roles, reload, redraft, failed }: ViewProps) {
+  const { state, privateData, toWrite, change, flush, revision } = usePageSave(page.id, page.revision, page.private, page.memo?.to_write);
   const [draft, setDraft] = useState<Draft>({
     title: page.title === "Untitled page" ? "" : page.title,
     body: page.body,
@@ -227,6 +246,8 @@ function Editing({ page, act, busy, roles, reload }: ViewProps) {
   });
   const [choosing, setChoosing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [again, setAgain] = useState(false); // asking about a new draft of the memo
+  const { memo } = page;
 
   const latest = useRef(draft); // two edits can arrive before the screen is drawn again
   const edit = (part: Partial<Draft>) => {
@@ -259,6 +280,24 @@ function Editing({ page, act, busy, roles, reload }: ViewProps) {
       }
       notice={
         <>
+          {failed && (
+            <div className="mb-4">
+              <ReadFailed reason={failed} what="The memo was not drafted again." />
+            </div>
+          )}
+          {memo && !memo.current && (
+            <Notice tone="red">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  <b className="font-semibold">The figures may be old.</b> The credit review was changed after this memo was drafted. Confirm{" "}
+                  <ReviewLink id={memo.review_id}>the review</ReviewLink>, then draft the memo again.
+                </span>
+                <button onClick={() => setAgain(true)} className={BUTTON.plain}>
+                  Draft again
+                </button>
+              </div>
+            </Notice>
+          )}
           {page.note && (
             <Notice tone="red">
               <b className="font-semibold">{page.decided_by} sent this back.</b> {page.note}
@@ -283,7 +322,30 @@ function Editing({ page, act, busy, roles, reload }: ViewProps) {
       }
       side={
         <>
-          <Sources docIds={draft.doc_ids} onChoose={() => setChoosing(true)} />
+          {memo && (
+            <Side
+              title="Still to write"
+              action={
+                <button onClick={() => setAgain(true)} className="text-[13px] font-medium text-blue-700 hover:text-blue-900">
+                  Draft again
+                </button>
+              }
+            >
+              {toWrite.length > 0 ? (
+                <ul className="flex list-disc flex-col gap-1 pl-4 leading-5 text-slate-800">
+                  {toWrite.map((h) => (
+                    <li key={h}>{h}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="leading-5 text-slate-700">Every part only you can write has text.</p>
+              )}
+              <p className="mt-2 leading-5 text-slate-600">
+                Drafted from <ReviewLink id={memo.review_id}>this credit review</ReviewLink>.
+              </p>
+            </Side>
+          )}
+          <Sources docIds={draft.doc_ids} onChoose={memo ? undefined : () => setChoosing(true)} />
           {draft.doc_ids.length === 0 && (
             <Side title="Who can read it">
               <p className="mb-2 leading-5 text-slate-600">With no source documents, choose which of your teams can read this page.</p>
@@ -329,6 +391,18 @@ function Editing({ page, act, busy, roles, reload }: ViewProps) {
           }}
         />
       )}
+      {again && memo && (
+        <MemoDialog
+          again
+          docs={page.doc_ids.filter((d) => !memo.extra_docs.includes(d))}
+          extraDocs={memo.extra_docs}
+          onClose={() => setAgain(false)}
+          onDraft={async (extra) => {
+            setAgain(false);
+            if (await flush()) await redraft(page.doc_ids.filter((d) => !memo.extra_docs.includes(d)), extra);
+          }}
+        />
+      )}
       {deleting && (
         <Modal
           title="Delete this draft?"
@@ -367,6 +441,7 @@ function Reading({ page, act, busy, roles }: ViewProps) {
   const newest = page.versions[page.versions.length - 1].number;
   const approvedNow = page.versions.filter((v) => v.status === "approved").at(-1)?.number;
   const canEdit = page.mine && page.status === "approved" && page.version === newest;
+  const { memo } = page;
 
   return (
     <Layout
@@ -379,7 +454,7 @@ function Reading({ page, act, busy, roles }: ViewProps) {
               <button onClick={() => setDeciding("return")} disabled={busy} className={BUTTON.plain}>
                 Send back
               </button>
-              <button onClick={() => setDeciding("approve")} disabled={busy} className={BUTTON.main}>
+              <button onClick={() => setDeciding("approve")} disabled={busy || page.memo?.current === false} className={BUTTON.main}>
                 Approve
               </button>
             </>
@@ -396,13 +471,31 @@ function Reading({ page, act, busy, roles }: ViewProps) {
           )}
         </>
       }
+      warnings={
+        memo && (
+          <>
+            {!memo.current && (
+              <Notice tone={page.status === "approved" ? "amber" : "red"}>
+                <b className="font-semibold">The figures may be old.</b> <ReviewLink id={memo.review_id}>The credit review</ReviewLink> was changed
+                after this memo was {page.status === "approved" ? "approved. The memo is kept as it was signed." : "drafted, so it cannot be approved. Send it back."}
+              </Notice>
+            )}
+            {page.status === "in_review" && <MemoWarnings memo={memo} />}
+          </>
+        )
+      }
       notice={
         page.can_decide ? (
           <Notice tone="amber">
-            <b className="font-semibold">{page.owner} asked for approval.</b> Check the text against its source documents, then approve it or send it back.
+            <b className="font-semibold">{page.owner} asked for approval.</b>{" "}
+            {memo
+              ? "The AI drafted this memo, so open the source numbers and check that they say the same. Approving it does not approve the loan."
+              : "Check the text against its source documents, then approve it or send it back."}
           </Notice>
         ) : page.status === "in_review" ? (
-          <Notice tone="amber">Waiting for a colleague who can read the same sources to approve it. It cannot be edited until then.</Notice>
+          <Notice tone="amber">
+            Waiting for {memo ? "someone in Commercial Lending or Risk" : "a colleague"} who can read the same sources to approve it. It cannot be edited until then.
+          </Notice>
         ) : approvedNow !== undefined && page.version < approvedNow ? (
           <Notice tone="blue">
             This is an older version. <Link href={`/navigator/pages/${page.id}?version=${approvedNow}`}>Open the current one</Link>
@@ -420,6 +513,11 @@ function Reading({ page, act, busy, roles }: ViewProps) {
               Written by {page.mine ? "you" : page.owner}.
               {page.status === "approved" && page.decided_at && ` Approved by ${page.decided_by} on ${when(page.decided_at)}.`}
             </p>
+            {memo && (
+              <p className="mt-1 leading-5 text-slate-700">
+                First drafted by the AI from <ReviewLink id={memo.review_id}>a credit review</ReviewLink>.
+              </p>
+            )}
           </Side>
           {page.doc_ids.length > 0 ? (
             <Sources docIds={page.doc_ids} />

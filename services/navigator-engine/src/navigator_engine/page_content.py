@@ -57,6 +57,11 @@ _NODES: dict[str, dict[str, Callable[[Any], bool]]] = {
     "tableRow": {},
     "tableHeader": _CELL,
     "tableCell": _CELL,
+    # A numbered reference to one passage of a source document. It has no text of its own.
+    "source": {
+        "doc_id": lambda v: isinstance(v, str) and 0 < len(v) <= 128 and "\x00" not in v,
+        "passage": _whole(0, 1_000_000),
+    },
 }
 _MARKS: dict[str, dict[str, Callable[[Any], bool]]] = {
     "bold": {},
@@ -96,6 +101,8 @@ def _clean(node: Any, depth: int) -> dict[str, Any]:
     if kind not in _NODES:
         raise BadContent("This page has something in it that is not supported, such as an image.")
     attrs = _attrs(node.get("attrs"), _NODES[kind])
+    if kind == "source" and len(attrs) < 2:
+        raise BadContent("This page has a source number that leads nowhere.")
     content = [_clean(child, depth + 1) for child in node.get("content") or []]
     return {"type": kind, **({"attrs": attrs} if attrs else {}), **({"content": content} if content else {})}
 
@@ -110,7 +117,14 @@ def clean(body: Any) -> dict[str, Any]:
     return out
 
 
-_INLINE = {"text", "hardBreak"}
+def cited(node: dict[str, Any]) -> set[str]:
+    """The documents its source numbers lead to."""
+    if node["type"] == "source":
+        return {node["attrs"]["doc_id"]}
+    return set().union(*(cited(c) for c in node.get("content", [])))
+
+
+_INLINE = {"text", "hardBreak", "source"}
 
 
 def plain_text(node: dict[str, Any]) -> str:
@@ -120,6 +134,8 @@ def plain_text(node: dict[str, Any]) -> str:
         return node["text"]
     if node["type"] == "hardBreak":
         return "\n"
+    if node["type"] == "source":
+        return ""
     children = node.get("content", [])
     inline = all(c["type"] in _INLINE for c in children)
     return ("" if inline else "\n").join(plain_text(c) for c in children)

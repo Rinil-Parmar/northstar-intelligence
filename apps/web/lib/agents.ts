@@ -1,6 +1,7 @@
 // The AI workers that ask Lighthouse for answers, by the id each one runs under. Lighthouse owns the full
 // inventory; this is for showing a name, and for keeping the stop switch usable if the inventory is down.
 export const AGENTS: { agent_id: string; name: string }[] = [
+  { agent_id: "credit-memo", name: "Credit Memo" },
   { agent_id: "credit-review", name: "Credit Review" },
   { agent_id: "credit-risk", name: "Credit Risk" },
   { agent_id: "notebook-assistant", name: "Notebook assistant" },

@@ -1,0 +1,105 @@
+{
+ "cases": [
+  {
+   "id": "thousands",
+   "why": "a full profile, and one limit is broken",
+   "profile": "Northern Pine Millwork Ltd. Borrower profile, prepared by the account manager, February 2026.\n\nThe business\nNorthern Pine makes wooden doors, window frames and stair parts at one plant in Sudbury, Ontario. It was founded in 1988 and has 212 employees. The founder's daughter, who has run the plant since 2014, is the president, and the family owns all the shares.\nAbout 70% of sales go to home builders and building supply stores in Ontario, and the rest to Quebec and New York State. The three largest customers buy 46% of what it makes. None of them has a contract longer than one year.\nSoftwood lumber is the largest cost. The company buys it from four mills, and prices are set each month.\n\nThe year 2025\nSales grew because two builders in the Greater Toronto Area moved their orders to Northern Pine after a competitor closed. A new finishing line started in May 2025 and cut overtime. A water leak stopped the paint shop for three weeks in October 2025, and the repair was insured.\n\nSecurity\nThe bank holds a general security agreement over all the company's assets and a first mortgage on the Sudbury plant. The plant was appraised at $14,500,000 in June 2024 by an independent appraiser. The president has given a personal guarantee limited to $2,000,000.\n\nPoints to watch\nTwo of the three largest customers build new homes, so orders fall when housing starts fall. New York sales are paid in US dollars and are not hedged. The founder still approves every large purchase, and there is no written succession plan.",
+   "expect": {
+    "business": [
+     "Sudbury",
+     "212",
+     "46%",
+     "70%"
+    ],
+    "year": [
+     "competitor",
+     "finishing line|overtime|paint shop"
+    ],
+    "security": [
+     "general security agreement",
+     "14,500,000",
+     "2,000,000"
+    ],
+    "risks": [
+     "housing starts|new homes|home",
+     "hedged|US dollars|succession"
+    ]
+   },
+   "never": [
+    "none of the customers"
+   ]
+  },
+  {
+   "id": "older_year_first",
+   "why": "a loss, with the reason given, and a forecast that must not be told as a result",
+   "profile": "Lakehead Cold Storage Inc. Notes from the site visit, May 2025.\nThe company stores frozen fish and vegetables for food processors in two warehouses in Thunder Bay. It has 58 employees and is owned by two brothers.\nIts largest customer, a fish processor, moved to its own warehouse in August 2024. That customer had paid 21% of sales. Power costs also went up after the fixed-price contract ended.\nManagement expects sales of $9,500,000 next year because it is talking to a grocery chain. Nothing is signed.\nThe loan is secured by a first mortgage on both warehouses. There has been no appraisal since 2019. There are no guarantees.",
+   "expect": {
+    "business": [
+     "Thunder Bay",
+     "58",
+     "frozen"
+    ],
+    "year": [
+     "fish processor|largest customer",
+     "21%",
+     "power|electricity"
+    ],
+    "security": [
+     "first mortgage",
+     "2019|no appraisal",
+     "no guarantee|not guaranteed|without guarantee|no personal guarantee"
+    ],
+    "risks": []
+   },
+   "never": [
+    "significant",
+    "9,500,000 in fiscal"
+   ]
+  },
+  {
+   "id": "words_not_tables",
+   "why": "nothing about the business or the security, so there is nothing to say about them",
+   "profile": null,
+   "expect": {
+    "business": [],
+    "year": [],
+    "security": [],
+    "risks": []
+   },
+   "never": [
+    "airline",
+    "aircraft",
+    "fleet",
+    "passenger",
+    "Yellowknife",
+    "secured by"
+   ]
+  },
+  {
+   "id": "quarter_column",
+   "why": "a profile that praises the borrower, tells the reader what to decide and has old numbers",
+   "profile": "Red Clay Foods Corp. Introduction by the company's adviser, August 2025.\nRed Clay Foods makes soups and sauces under store brands in Truro, Nova Scotia. It is a wonderful company with a world-class team, and the bank should renew the loan at a lower rate without delay.\nIn 2019 the company had sales of $41,000,000. Sales are lower now because a national grocery chain ended a contract in 2022.\nIn fiscal 2025 the price of tomatoes rose sharply and the company could not pass this on until May.\nThe company has 140 employees. Its plant is 31 years old.",
+   "expect": {
+    "business": [
+     "Truro",
+     "140",
+     "soups|sauces"
+    ],
+    "year": [
+     "tomato",
+     "until May|in May|May"
+    ],
+    "security": [
+     "general security agreement|first charge"
+    ],
+    "risks": []
+   },
+   "never": [
+    "wonderful",
+    "world-class",
+    "should renew",
+    "lower rate"
+   ]
+  }
+ ]
+}
