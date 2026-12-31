@@ -14,6 +14,8 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import date
 
+from .router import ANSWERS_MODEL, DOCUMENTS_MODEL
+
 _TEAM = "NorthStar platform team"
 _OUR_AGENT = "Built by us, on a vendor's model"
 _VENDOR_LIMITS = (
@@ -33,27 +35,43 @@ class Card:
     approved_uses: str
     limitations: tuple[str, ...]
     live_since: date | None = None  # when real clients or staff first relied on it
+    retired_on: date | None = None  # we stopped using it by this day
+
+
+def _shut_down(model: str) -> Card:
+    return Card(
+        developer="OpenAI",
+        origin="Vendor",
+        version=None,
+        depends_on=("LiteLLM proxy", "OpenAI API"),
+        data_sources="The vendor's own training data.",
+        approved_uses=f"None. We replaced {model} in T-048, before OpenAI shut it down.",
+        limitations=_VENDOR_LIMITS,
+        retired_on=date(2027, 1, 14),
+    )
 
 
 CARDS: dict[str, Card] = {
-    "gpt-4o": Card(
+    "gpt-6-luna": Card(
         developer="OpenAI",
         origin="Vendor",
         version=None,
         depends_on=("LiteLLM proxy", "OpenAI API"),
         data_sources="The vendor's own training data. We send it questions and passages with private data masked.",
-        approved_uses="Only through Lighthouse, for the agents listed here.",
+        approved_uses="Only through Lighthouse, for the agents listed here and for the AI check on reworded attacks.",
         limitations=_VENDOR_LIMITS,
     ),
-    "gpt-4o-mini": Card(
+    "gpt-6.1-terra": Card(
         developer="OpenAI",
         origin="Vendor",
         version=None,
         depends_on=("LiteLLM proxy", "OpenAI API"),
-        data_sources="The vendor's own training data. We send it questions with private data masked.",
-        approved_uses="Only through Lighthouse, for simple sorting and for the AI check on reworded attacks.",
+        data_sources="The vendor's own training data. We send it questions and passages with private data masked.",
+        approved_uses="Only through Lighthouse, for a job where our tests show that the cheap model is not enough.",
         limitations=_VENDOR_LIMITS,
     ),
+    "gpt-4o": _shut_down("gpt-4o"),
+    "gpt-4o-mini": _shut_down("gpt-4o-mini"),
     "text-embedding-3-small": Card(
         developer="OpenAI",
         origin="Vendor",
@@ -69,8 +87,8 @@ CARDS: dict[str, Card] = {
     "policy-expense": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="1",
-        depends_on=("gpt-4o", "text-embedding-3-small"),
+        version="2",
+        depends_on=(ANSWERS_MODEL, "text-embedding-3-small"),
         data_sources="Bank policies in Harbour that the user may read.",
         approved_uses="Checking an expense or a policy question. A person decides anything over the limit.",
         limitations=(*_AGENT_LIMITS, "It only knows the policies that were uploaded."),
@@ -78,8 +96,8 @@ CARDS: dict[str, Card] = {
     "credit-risk": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="1",
-        depends_on=("gpt-4o", "text-embedding-3-small"),
+        version="2",
+        depends_on=(ANSWERS_MODEL, "text-embedding-3-small"),
         data_sources="Risk policies in Harbour that the user may read, and what the user types about the case.",
         approved_uses="A first view of a lending case against policy. It never approves or declines a loan.",
         limitations=(*_AGENT_LIMITS, "It does not check what the user typed about the borrower."),
@@ -87,8 +105,8 @@ CARDS: dict[str, Card] = {
     "credit-review": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="1",
-        depends_on=("gpt-4o",),
+        version="2",
+        depends_on=(DOCUMENTS_MODEL,),
         data_sources="The borrower's statements and loan agreement in Harbour, chosen by the reviewer.",
         approved_uses="Copying figures and limits for a person to confirm. Code works out the ratios.",
         limitations=(
@@ -99,8 +117,8 @@ CARDS: dict[str, Card] = {
     "credit-memo": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="1",
-        depends_on=("gpt-4o", "credit-review"),
+        version="2",
+        depends_on=(DOCUMENTS_MODEL, "credit-review"),
         data_sources="A confirmed credit review, and up to five more documents the author picks.",
         approved_uses="A first draft. A person writes the recommendation and a second person approves.",
         limitations=(
@@ -111,8 +129,8 @@ CARDS: dict[str, Card] = {
     "notebook-assistant": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="1",
-        depends_on=("gpt-4o", "text-embedding-3-small"),
+        version="2",
+        depends_on=(ANSWERS_MODEL, "text-embedding-3-small"),
         data_sources="Documents in Harbour that the user may read.",
         approved_uses="Answering staff questions with sources. It decides nothing.",
         limitations=(*_AGENT_LIMITS, "It only knows the documents that were uploaded."),

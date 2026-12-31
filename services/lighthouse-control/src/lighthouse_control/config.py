@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # Max inference requests per agent per minute. 0 disables the limit. A cheap Redis counter
     # enforces it; if Redis is unreachable the limiter fails open (the budget still holds in Postgres).
     rate_limit_per_min: int = 120
+    # Which model does which job. The cheap one does all of them; router.py lists what can be chosen.
+    model_answers: str = Field(default="gpt-6-luna", validation_alias="MODEL_ANSWERS")
+    model_documents: str = Field(default="gpt-6-luna", validation_alias="MODEL_DOCUMENTS")
+    model_safety: str = Field(default="gpt-6-luna", validation_alias="MODEL_SAFETY")
 
 
 @lru_cache

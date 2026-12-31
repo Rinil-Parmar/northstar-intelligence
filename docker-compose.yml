@@ -1,9 +1,11 @@
 # Local dev stack for NorthStar Intelligence (T-002).
 # One command: `make up`. Needs a local .env (copy from .env.example).
 # Ports are published on this machine only, so nobody else on the network can reach the data stores.
+# Images are pinned to one exact build (the sha256). A tag can be moved to other code: in October 2026 the
+# LiteLLM tag main-stable pointed at an infected build for two hours. To update, change the tag and the sha256.
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     container_name: northstar-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-northstar}
@@ -20,7 +22,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: northstar-redis
     # No persistence: kill-switch state is transient control-plane data, not a source of record.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -33,7 +35,7 @@ services:
       retries: 10
 
   litellm:
-    image: ghcr.io/berriai/litellm:main-stable
+    image: ghcr.io/berriai/litellm:v1.114.3@sha256:7a0601d48a654c4712630e5aa91a3c1cf65194b5dbf9d91a29922e91a064021a
     container_name: northstar-litellm
     # The single inference egress. Pillars call this proxy, never an LLM SDK directly.
     environment:
@@ -54,7 +56,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 40s
+      start_period: 240s # it loads for two to four minutes on a laptop
 
 volumes:
   pgdata:

@@ -47,14 +47,14 @@ def _infer(client: TestClient, agent_id: str = "nav-1", task: str = "analysis"):
 
 
 def test_cost_is_priced_from_input_and_output_tokens(session_factory, redis_client, settings):
-    # gpt-4o: input $0.0025/1k, output $0.01/1k. 1000 in + 500 out = 0.0025 + 0.005 = 0.0075.
+    # gpt-6-luna: $0.10 per 1M in, $0.50 per 1M out. 1000 in + 500 out = 0.0001 + 0.00025.
     llm = FakeLiteLLM(prompt_tokens=1000, completion_tokens=500)
     client = _client(session_factory, redis_client, settings, litellm=llm)
     assert _infer(client).status_code == 200
 
     m = client.get("/v1/metrics").json()
     assert m["tokens_used"] == 1500
-    assert m["cost_usd"] == 0.0075
+    assert m["cost_usd"] == 0.00035
 
 
 def test_budget_blocks_once_exhausted(session_factory, redis_client, settings):
@@ -101,5 +101,5 @@ def test_a_blocked_answer_still_counts_toward_the_budget(session_factory, redis_
     client = _client(session_factory, redis_client, s, litellm=Leaky(prompt_tokens=1000, completion_tokens=500))
     assert _infer(client).status_code == 502
     m = client.get("/v1/metrics").json()
-    assert (m["tokens_used"], m["cost_usd"]) == (1500, 0.0075)
+    assert (m["tokens_used"], m["cost_usd"]) == (1500, 0.00035)
     assert _infer(client).status_code == 429

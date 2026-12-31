@@ -32,19 +32,19 @@ The CI quality and safety gate. It runs two layers:
    spread over passages, the question follows on from the last one, two documents disagree, or only part of
    it is there. It checks that every fact is in the answer and that the answer is marked grounded, partial
    or neither. Before T-043: 15 complete and 14 marked correctly. After, over three runs: 53 of 54 and 54
-   of 54. `tests/test_reading.py` checks the scoring and the dataset without a model.
+   of 54. Since T-048 with gpt-6-luna, over four runs: 71 and 69 of 72. `tests/test_reading.py` checks the scoring and the dataset without a model.
 
 6. **Credit figures** (`credit.py`, needs the services and a model). Runs real credit reviews on four made-up
    borrowers in awkward layouts (older year first, losses in brackets, numbers inside sentences, a quarter
    column) and compares every figure and limit with the right one. The number to watch is "wrong and not
-   flagged". On 2026-12-29 with gpt-4o: 786 of 786 right over 24 reviews, about 1.5 cents a review. We wrote
+   flagged". On 2026-12-31 with gpt-6-luna: 393 of 393 right over 12 reviews, well under a cent a review. We wrote
    the borrowers ourselves and they are short, so real statements will score lower. `tests/test_credit.py`
    checks the scoring and the dataset without a model.
 
 7. **Credit memos** (`memo.py`, needs the services and a model). Drafts memos for the same four borrowers and
    asks whether each sentence is backed by its passages (a second model call reads them side by side), whether
-   the facts a lender needs are there, and whether praise or advice got in. On 2026-12-30 with gpt-4o, over 24
-   memos: 199 sentences, none marked as unsupported, 155 of 156 facts found. The judge is the same model that
+   the facts a lender needs are there, and whether praise or advice got in. On 2026-12-31 with gpt-6-luna, over 12
+   memos: 81 sentences, one marked as unsupported, 78 of 78 facts found. The judge is the same model that
    writes, and we wrote the documents, so read the sentences too (`--show`). `tests/test_memo.py` checks the
    scoring and the dataset without a model.
 
@@ -74,10 +74,10 @@ uv run python report.py
 # the keyword/vector/hybrid ablation (shows what the embeddings add over keyword search)
 uv run python ablation.py
 
-# real notebook answers, complete and marked honestly (about 20 model calls, 5 cents)
+# real notebook answers, complete and marked honestly (about 20 model calls, under a cent)
 uv run --env-file ../.env python reading.py
 
-# credit figures and limits, three runs over the four borrowers (about 24 model calls, 17 cents)
+# credit figures and limits, three runs over the four borrowers (about 24 model calls, one cent)
 uv run --env-file ../.env python credit.py 3
 
 # credit memos, six runs over the four borrowers (about 48 model calls, half a minute)

@@ -14,8 +14,8 @@ Postgres with pgvector, Redis, and LiteLLM in front of OpenAI.
 1. One local stack via `docker compose`: `postgres` (pgvector/pgvector:pg16), `redis` (kill-switch
    state), and `litellm` (the single inference egress to OpenAI). Brought up with `make up`.
 2. LiteLLM config lives in `infra/litellm/config.yaml` and reads `OPENAI_API_KEY` from the environment.
-   It registers `gpt-4o` and `gpt-4o-mini`; the routing policy (Token Economics) is enforced in
-   lighthouse-control (T-004), not here.
+   It registers `gpt-4o` and `gpt-4o-mini` (replaced in ADR-011); the routing policy (Token Economics) is
+   enforced in lighthouse-control (T-004), not here.
 3. Secrets stay in a local `.env` (gitignored); `.env.example` documents the variables.
 4. CI (`.github/workflows/ci.yml`) runs two required jobs on every PR to `main`: `lint-and-test` (ruff,
    plus pytest once tests exist) and `security-scan` (Gitleaks + Semgrep).

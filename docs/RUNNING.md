@@ -43,6 +43,10 @@ built-in `NORTHSTAR_SERVICE_KEY`, the key that signs who the user is on every ca
 your own, put the same value in `apps/web/.env.local`, or every call is refused with a 401. `.env` is gitignored;
 never commit it.
 
+To use the stronger model for notebook answers, set `MODEL_ANSWERS=gpt-6.1-terra` and restart Lighthouse. It costs about
+ten times as much and leaves out less (ADR-011). `MODEL_DOCUMENTS` and `MODEL_SAFETY` do the same for credit work and
+for the AI check.
+
 > If port 5432 is already taken by a local Postgres, set `POSTGRES_PORT=55432` in `.env` and change
 > `DATABASE_URL` to `postgresql+psycopg://northstar:northstar@127.0.0.1:55432/northstar` so the services
 > and the container agree.
@@ -53,6 +57,9 @@ never commit it.
 docker compose up -d     # Postgres (pgvector), Redis, LiteLLM proxy on 4000
 docker compose ps        # watch until all three are healthy
 ```
+
+The proxy loads for two to four minutes. After pulling a change to `infra/litellm/config.yaml` or to an image, run
+`docker compose up -d --force-recreate litellm`, or it keeps the old list of models.
 
 `docker compose logs -f` tails them; `docker compose down` stops them. (If you have `make` installed,
 the Makefile wraps these as `make up`, `make ps`, `make logs`, `make down` - but `make` is optional.)

@@ -1,14 +1,18 @@
 # LiteLLM proxy config: the single inference egress for NorthStar.
 # Navigator and all pillars call this proxy, never an LLM provider SDK directly.
+# These models can think before they answer. "low" was the fastest setting we timed, and it still thinks when a
+# question needs it (ADR-011). Run the evals again after changing it.
 model_list:
-  - model_name: gpt-4o
+  - model_name: gpt-6-luna
     litellm_params:
-      model: openai/gpt-4o
+      model: openai/gpt-6-luna
       api_key: os.environ/OPENAI_API_KEY
-  - model_name: gpt-4o-mini
+      reasoning_effort: low
+  - model_name: gpt-6.1-terra
     litellm_params:
-      model: openai/gpt-4o-mini
+      model: openai/gpt-6.1-terra
       api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: low
   - model_name: text-embedding-3-small
     litellm_params:
       model: openai/text-embedding-3-small
@@ -16,8 +20,7 @@ model_list:
 
 litellm_settings:
   drop_params: true
-  # Token Economics idea: cheap extraction to gpt-4o-mini, deep analysis to gpt-4o.
-  # The routing policy itself is enforced in lighthouse-control (T-004); here we just register models.
+  # Which model does which job is decided in lighthouse-control (router.py); here we just register them.
   # Langfuse tracing for every model call (T-008). Off until the proxy has the Langfuse keys in its
   # environment (LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, optionally LANGFUSE_HOST). Lighthouse already
   # sends the trace_id as request metadata, so each generation lines up with the pillar trace. Uncomment:

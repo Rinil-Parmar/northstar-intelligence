@@ -38,7 +38,7 @@ class _Inference:
         self.calls += 1
         return InferenceResponse(
             trace_id="eval",
-            model_id="gpt-4o",
+            model_id="gpt-6-luna",
             content="Grounded answer from the entitled sources [1].",
             decision="allow",
             cost_estimate=0.0,

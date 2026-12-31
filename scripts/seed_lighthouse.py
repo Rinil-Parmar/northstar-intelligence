@@ -26,16 +26,16 @@ DATABASE_URL = os.environ.get(
 )
 
 # (agent_id, model_id, task, tokens, minutes_ago). Token counts are realistic per-request totals:
-# cheap work on gpt-4o-mini, harder analysis on gpt-4o.
+# the cheap model does all of it.
 SAMPLES = [
-    ("policy-expense", "gpt-4o-mini", "classification", 420, 2),
-    ("policy-expense", "gpt-4o-mini", "extraction", 680, 7),
-    ("credit-risk", "gpt-4o", "analysis", 2100, 12),
-    ("notebook-assistant", "gpt-4o-mini", "summary", 540, 20),
-    ("credit-risk", "gpt-4o", "discrepancy", 1850, 33),
-    ("policy-expense", "gpt-4o-mini", "classification", 390, 41),
-    ("notebook-assistant", "gpt-4o", "analysis", 2340, 55),
-    ("policy-expense", "gpt-4o-mini", "extraction", 610, 68),
+    ("policy-expense", "gpt-6-luna", "classification", 420, 2),
+    ("policy-expense", "gpt-6-luna", "extraction", 680, 7),
+    ("credit-risk", "gpt-6-luna", "analysis", 2100, 12),
+    ("notebook-assistant", "gpt-6-luna", "summary", 540, 20),
+    ("credit-risk", "gpt-6-luna", "discrepancy", 1850, 33),
+    ("policy-expense", "gpt-6-luna", "classification", 390, 41),
+    ("notebook-assistant", "gpt-6-luna", "analysis", 2340, 55),
+    ("policy-expense", "gpt-6-luna", "extraction", 610, 68),
 ]
 
 

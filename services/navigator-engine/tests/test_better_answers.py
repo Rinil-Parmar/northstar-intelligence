@@ -50,6 +50,8 @@ def _run(answer: str, hits=HITS, retrieval=None, previous=(), **req):
         (f"Staff may spend $80 [1].\n{NOT_FOUND} the limit for visitors.", False, True, [1]),
         ("Staff may spend $80 [1]. The sources do not mention visitors [2][3].", False, True, [1]),
         ("Staff may spend $80 [1]. I could not find a limit for visitors.", False, True, [1]),
+        ("Staff may spend $80 [1]. The limit for visitors is not in your documents.", False, True, [1]),
+        ("Staff may spend $80 [1]. I couldn’t find a limit for visitors.", False, True, [1]),
         (f"{NOT_FOUND} the dinner limit.", False, False, []),
         ("The documents do not contain a dinner limit [1][2].", False, False, []),
         ("The documents do not contain a dinner limit. [1]", False, False, []),
@@ -75,6 +77,7 @@ def test_passages_are_grouped_by_document_and_the_question_comes_last():
     assert prompt.count("Document travel:") == 1 and prompt.count("Document cards:") == 1
     assert prompt.index("[1] Staff") < prompt.index("[2] Managers") < prompt.index("Document cards:")
     assert prompt.endswith("Question: What is the dinner limit?")
+    assert "only in some cases" in prompt  # the cheap model left out duties that depend on something
 
 
 def test_a_question_asks_for_the_text_around_each_match():

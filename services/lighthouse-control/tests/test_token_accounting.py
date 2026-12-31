@@ -36,8 +36,8 @@ def test_metrics_report_tokens_cost_and_remaining(session_factory, redis_client,
     assert m["tokens_used"] == 1000
     assert m["token_budget"] == settings.token_budget
     assert m["tokens_remaining"] == settings.token_budget - 1000
-    # gpt-4o is $0.0025 / 1k tokens, so 1000 tokens is $0.0025.
-    assert m["cost_usd"] == 0.0025
+    # gpt-6-luna is $0.10 per 1M tokens, so 1000 tokens is $0.0001.
+    assert m["cost_usd"] == 0.0001
 
 
 def test_tokens_estimated_when_proxy_reports_zero(session_factory, redis_client, settings):
