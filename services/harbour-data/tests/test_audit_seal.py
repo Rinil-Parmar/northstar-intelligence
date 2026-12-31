@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from northstar_contracts.identity import HEADER, sign
@@ -9,6 +11,7 @@ from sqlalchemy import text
 
 from harbour_data.api import create_app
 from harbour_data.audit import record_audit
+from harbour_data.quality import DUPLICATE
 
 
 @pytest.fixture()
@@ -33,3 +36,24 @@ def test_a_changed_record_is_found(client, session_factory):
 def test_only_compliance_can_run_the_check(client):
     risk = {HEADER: sign("riya@northstar.test", ["Risk"])}
     assert client.get("/audit/verify", headers=risk).status_code == 403
+
+
+def test_the_evidence_for_the_regulator_is_counts_only(client, session_factory):
+    today = datetime.now(UTC).date().isoformat()
+    for decision, detail in (
+        ("reveal", "riya unmasked <CA_SIN_1> in 'acme': fraud case"),
+        ("reject", "content: empty document"),
+        ("reject", DUPLICATE),
+    ):
+        record_audit(session_factory, trace_id="t", policy_decision=decision, detail=detail)
+    r = client.get("/evidence", params={"since": today, "until": today})
+    found = {c["label"]: c["count"] for c in r.json()["counts"]}
+    assert found["Times someone unmasked private data, with a reason"] == 1
+    assert found["Documents refused by the quality checks"] == 1  # the repeat does not count
+    assert found["Documents added, private data masked"] == 0  # nor does our note that the log was sealed
+    assert r.json()["logs"][0]["intact"] and "acme" not in r.text
+
+    past = client.get("/evidence", params={"since": "2026-01-01", "until": "2026-01-31"}).json()
+    assert {c["count"] for c in past["counts"]} == {0}
+    risk = {HEADER: sign("riya@northstar.test", ["Risk"])}
+    assert client.get("/evidence", params={"since": today, "until": today}, headers=risk).status_code == 403

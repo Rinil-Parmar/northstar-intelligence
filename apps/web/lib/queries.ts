@@ -13,6 +13,7 @@ import type {
   CreditPortfolioView,
   CreditReview,
   CreditReviewList,
+  EvidenceReport,
   GuardrailsResponse,
   KillSwitchState,
   MetricsResponse,
@@ -169,6 +170,12 @@ export const queries = {
     queryOptions({
       queryKey: ["controls", "switch", agentId],
       queryFn: get<KillSwitchState>(`/api/killswitch/${encodeURIComponent(agentId)}`),
+    }),
+  // Under "controls", because every control change can alter it.
+  evidence: (since: string, until: string) =>
+    queryOptions({
+      queryKey: ["controls", "evidence", since, until],
+      queryFn: get<EvidenceReport>(`/api/evidence?${new URLSearchParams({ since, until })}`),
     }),
   changes: () => queryOptions({ queryKey: ["approvals", "changes"], queryFn: get<ControlChangeList>("/api/changes") }),
   pageReviews: () =>

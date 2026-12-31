@@ -132,6 +132,10 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    `prairie_cedar_statements_2025` with `prairie_cedar_credit_agreement`, in the same way. Then open **Portfolio**
    in Credit Review: Northern Pine is first with a broken limit, Georgian Shore is heading for one, and Prairie
    Cedar is fine. The numbers at the top filter the list.
+9. **Make the evidence file.** Sign in as Compliance and open **Lighthouse -> Evidence for OSFI E-23**. Write a
+   review of an agent, then sign in as Avni and approve it. Download the file, change one letter in it, and choose
+   **Check a file** for both copies: only the untouched one is confirmed. To fill in the test results, run the evals
+   with `--save` (see `evals/README.md`).
 
 ## 6. Run the tests
 

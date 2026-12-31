@@ -191,7 +191,7 @@ export interface GuardrailInfo {
 // A control change waiting for, or decided by, a second person in Compliance.
 export interface ControlChange {
   id: string;
-  kind: "guardrail" | "agent";
+  kind: "guardrail" | "agent" | "review";
   target: string;
   turn_on: boolean;
   reason: string;
@@ -201,6 +201,64 @@ export interface ControlChange {
   decided_by: string | null;
   decided_at: string | null;
   mine: boolean;
+  result: ReviewResult | null; // only for a review
+  next_review: string | null;
+}
+
+// The evidence for OSFI E-23, as Lighthouse gathers it.
+export type ReviewResult = "fit" | "fit_with_limits" | "not_fit";
+
+export interface ModelTestResult {
+  name: string;
+  passed: boolean;
+  scores: { label: string; value: string }[];
+  code_version: string;
+  run_by: string;
+  at: string | null;
+  altered: boolean; // not on the sealed log, so it does not count
+}
+
+export interface EvidenceItem {
+  id: string;
+  kind: "agent" | "model";
+  name: string;
+  purpose: string;
+  risk_tier: number;
+  owner: string;
+  stopped: boolean;
+  developer: string | null;
+  origin: string | null;
+  version: string | null;
+  live_since: string | null;
+  depends_on: string[] | null;
+  data_sources: string | null;
+  approved_uses: string | null;
+  limitations: string[] | null;
+  review: {
+    state: "current" | "outdated" | "overdue" | "altered";
+    result: ReviewResult;
+    findings: string;
+    reviewed_by: string;
+    approved_by: string;
+    at: string | null;
+    next_review: string;
+  } | null;
+  review_waiting: boolean;
+  tests: ModelTestResult[];
+  use: { requests: number; stopped: number; cost_usd: number };
+  not_counted: string | null; // calls that leave no line on the activity log
+}
+
+export interface EvidenceReport {
+  since: string;
+  until: string;
+  gaps: { about: string; text: string }[];
+  items: EvidenceItem[];
+  changes: { at: string; what: string }[];
+  changes_total: number;
+  counts: { label: string; count: number }[];
+  logs: { name: string; intact: boolean; records: number; problem: string | null }[];
+  not_shown: string[];
 }
 
 export interface ControlChangeList {

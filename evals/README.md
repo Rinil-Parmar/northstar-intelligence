@@ -84,6 +84,10 @@ uv run --env-file ../.env python credit.py 3
 PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python memo.py 6 --show
 ```
 
+To keep a result as evidence for OSFI E-23, add `--save` to `report.py`, `attack_report.py --ai`, `reading.py`,
+`credit.py` or `memo.py`. It goes to Lighthouse with the commit it ran on, and it cannot be removed, so commit first.
+Keep `HARBOUR_URL`, `LIGHTHOUSE_URL` and `NAVIGATOR_URL` on the same setup: a mix of two gives wrong scores.
+
 Load test for the control plane. No model runs, so it is free, but it writes audit records that cannot be
 removed: point it at a throwaway Lighthouse and database.
 ```bash

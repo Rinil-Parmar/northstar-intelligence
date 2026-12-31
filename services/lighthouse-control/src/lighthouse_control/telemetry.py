@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import sys
+import uuid
 from datetime import UTC, datetime
 
 from opentelemetry import trace
@@ -36,6 +37,11 @@ def current_trace_id() -> str | None:
     if not ctx.is_valid:
         return None
     return format_trace_id(ctx.trace_id)
+
+
+def trace_id() -> str:
+    """The current trace id, or a new one when there is no span to take it from."""
+    return current_trace_id() or str(uuid.uuid4())
 
 
 class _JsonFormatter(logging.Formatter):

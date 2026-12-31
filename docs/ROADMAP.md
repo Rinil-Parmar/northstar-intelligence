@@ -9,13 +9,15 @@ behind the big choices are in `docs/adr/`.
 - **Navigator**: notebooks with streamed, cited answers from chosen documents; Pages that a colleague approves;
   Credit Review with a drafted credit memo and a portfolio view for managers; two Knowledge Agents that stop for a person.
 - **Lighthouse**: guardrails and an agent registry in the database, stop switches that survive a restart, two
-  people for risky changes, real token and cost numbers, budgets and rate limits.
+  people for risky changes, real token and cost numbers, budgets and rate limits, and an evidence file for OSFI E-23
+  that lists its own gaps first.
 - **Across all of it**: sign-in with roles every service checks, one `trace_id` per request, sealed audit logs
   that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
 
 ## Next
-1. **An evidence file for OSFI E-23**, built from the registry, the evals and the audit logs.
-2. **PDF export** of an approved memo, with the rest of the UI polish (**T-014**).
+1. **PDF export** of an approved memo, with the rest of the UI polish (**T-014**).
+2. **Close the gaps the evidence file shows**: tests for Policy & Expense, Credit Risk and gpt-4o, and a first
+   review of every model and agent.
 
 ## Then
 - **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is
@@ -23,4 +25,5 @@ behind the big choices are in `docs/adr/`.
 - **T-010 Part B** Create: decks.
 
 ## Open decision for me
-Whether to turn on the AI check for reworded attacks in Lighthouse (T-041 Part B). It is built, measured and off.
+Whether to turn on the AI check for reworded attacks in Lighthouse (T-041 Part B). It is built,
+measured and off by default.

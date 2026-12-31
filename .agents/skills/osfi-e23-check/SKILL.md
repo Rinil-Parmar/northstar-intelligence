@@ -31,11 +31,16 @@ Before executing, every agent MUST check the Lighthouse Redis kill-switch state 
 Any new model or agent is registered in the Lighthouse OSFI E-23 registry with: owner, risk tier
 (Tier 1-3), purpose, and data scope.
 
+It also needs a card in `services/lighthouse-control/src/lighthouse_control/cards.py`, which holds the other facts
+E-23 asks for. When you change what an agent does (its prompt, its rules, its data), raise the `version` on its card.
+That makes its last review outdated, which is the point.
+
 ## PR checklist (block the PR if any fail)
 - [ ] Audit record written with all four fields, on success **and** failure.
 - [ ] Audit store is append-only (no mutation of past records).
 - [ ] Kill-switch checked before inference/tool use; tripped → clean halt.
-- [ ] New model/agent added to the E-23 registry with owner + risk tier.
+- [ ] New model/agent added to the E-23 registry with owner + risk tier, and a card in `cards.py`.
+- [ ] Changed agent: `version` raised on its card.
 - [ ] A test exists proving the kill switch halts the agent.
 
 If any item fails, the change is not E-23 compliant - fix it before merge; do not waive.

@@ -1,7 +1,7 @@
 """Control changes that need two people: one Compliance officer asks, a different one approves.
 
-Covers turning a guardrail on or off, and restarting a stopped agent. Stopping an agent is not here on
-purpose: a brake that waits for a second signature is not a brake.
+Covers turning a guardrail on or off, restarting a stopped agent, and signing off the review of a model or an
+agent. Stopping an agent is not here on purpose: a brake that waits for a second signature is not a brake.
 """
 
 from __future__ import annotations
@@ -17,11 +17,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from .audit import add_audit
 from .db import ControlChange
 from .guardrail_registry import GuardrailRegistry
+from .inventory import inventory
 from .killswitch import KillSwitch
 
 logger = logging.getLogger("lighthouse.changes")
 
-GUARDRAIL, AGENT = "guardrail", "agent"
+GUARDRAIL, AGENT, REVIEW = "guardrail", "agent", "review"
+
+_RESULTS = {"fit": "fit for use", "fit_with_limits": "fit for use with limits", "not_fit": "not fit for use"}
 
 
 class ChangeError(Exception):
@@ -36,7 +39,18 @@ class ChangeError(Exception):
 def _asked_for(c: ControlChange) -> str:
     if c.kind == AGENT:
         return f"restart agent '{c.target}'"
+    if c.kind == REVIEW:
+        d = c.details
+        return (
+            f"sign off '{c.target}' as {_RESULTS[d['result']]}, next review by {d['next_review']}, "
+            f"description {d['fingerprint'][:16]}"
+        )
     return f"turn {'on' if c.turn_on else 'off'} guardrail '{c.target}'"
+
+
+def approval_line(c: ControlChange) -> str:
+    """What the sealed log says when this change is approved. Evidence checks a sign-off against it."""
+    return f"{c.decided_by} approved: {_asked_for(c)}: {c.reason} (asked by {c.proposed_by})"
 
 
 def _view(c: ControlChange, viewer: str) -> dict[str, Any]:
@@ -52,6 +66,8 @@ def _view(c: ControlChange, viewer: str) -> dict[str, Any]:
         "decided_by": c.decided_by,
         "decided_at": c.decided_at.isoformat() if c.decided_at else None,
         "mine": c.proposed_by == viewer,
+        "result": c.details["result"] if c.details else None,
+        "next_review": c.details["next_review"] if c.details else None,
     }
 
 
@@ -80,14 +96,30 @@ class ControlChanges:
         self, kind: str, target: str, turn_on: bool, *, actor: str, reason: str, trace_id: str
     ) -> dict[str, Any]:
         self._check(kind, target, turn_on)
-        change = ControlChange(kind=kind, target=target, turn_on=turn_on, reason=reason, proposed_by=actor)
+        return self._ask(
+            ControlChange(kind=kind, target=target, turn_on=turn_on, reason=reason, proposed_by=actor), trace_id
+        )
+
+    def propose_review(
+        self, target: str, details: dict[str, Any], *, actor: str, findings: str, trace_id: str
+    ) -> dict[str, Any]:
+        return self._ask(
+            ControlChange(
+                kind=REVIEW, target=target, turn_on=True, reason=findings, proposed_by=actor, details=details
+            ),
+            trace_id,
+        )
+
+    def _ask(self, change: ControlChange, trace_id: str) -> dict[str, Any]:
+        actor = change.proposed_by
         with self._sf() as s:
             s.add(change)
             try:
                 s.flush()
             except IntegrityError as e:  # the unique index allows one open request per control
-                raise ChangeError(409, "A change to this control is already waiting for approval.") from e
-            self._log(s, trace_id, f"{actor} asked to {_asked_for(change)}: {reason}")
+                what = "review of this" if change.kind == REVIEW else "change to this control"
+                raise ChangeError(409, f"A {what} is already waiting for approval.") from e
+            self._log(s, trace_id, f"{actor} asked to {_asked_for(change)}: {change.reason}")
             s.commit()
             s.refresh(change)
         logger.info("change proposed: %s by %s", _asked_for(change), actor)
@@ -103,6 +135,10 @@ class ControlChanges:
                 raise ChangeError(409, "This change has already been decided.")
             if approve and change.proposed_by == actor:
                 raise ChangeError(403, "You asked for this change, so someone else in Compliance must approve it.")
+            if approve and change.kind == REVIEW:
+                item = inventory(s).get(change.target)
+                if item is None or item.fingerprint != change.details["fingerprint"]:
+                    raise ChangeError(409, "Its description changed after this review was written. Review it again.")
             what, asked = _asked_for(change), change.proposed_by
             change.status = "approved" if approve else "rejected"
             change.decided_by = actor
@@ -115,8 +151,9 @@ class ControlChanges:
                 if change.kind == AGENT:
                     self._killswitch.restart(s, change.target, actor=actor, reason=reason, trace_id=trace_id)
                 else:
-                    self._guard.set_enabled(s, change.target, change.turn_on, actor, reason)
-                    self._log(s, trace_id, f"{actor} approved: {what}: {reason}")
+                    if change.kind == GUARDRAIL:
+                        self._guard.set_enabled(s, change.target, change.turn_on, actor, reason)
+                    self._log(s, trace_id, approval_line(change))
             s.commit()
         self._guard.reload()
         logger.info("change %s: %s by %s", change.status, what, actor)

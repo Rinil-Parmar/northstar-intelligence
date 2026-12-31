@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Skeleton, SkeletonLines } from "@/components/Skeleton";
-import { agentName } from "@/lib/agents";
+import { agentName, changeText } from "@/lib/agents";
 import { queries } from "@/lib/queries";
 import type { Approval } from "@/lib/types";
 import { useLive } from "@/lib/use-live";
@@ -164,12 +164,9 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
       .filter((c) => !c.mine)
       .map((c) => ({
         id: c.id,
-        title:
-          c.kind === "agent"
-            ? `Restart ${agentName(c.target)}`
-            : `Turn ${c.turn_on ? "on" : "off"} ${guardrails?.find((g) => g.key === c.target)?.name ?? c.target}`,
-        note: `Control change asked by ${c.proposed_by}`,
-        href: "/lighthouse",
+        title: changeText(c, guardrails),
+        note: `${c.kind === "review" ? "Written" : "Control change asked"} by ${c.proposed_by}`,
+        href: c.kind === "review" ? "/lighthouse/evidence" : "/lighthouse",
       })),
     ...(reviewsQ.data?.runs ?? []).map((r) => ({
       id: r.id,

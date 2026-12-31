@@ -1,6 +1,6 @@
 """Credit memo eval (T-044 step 2): is what the AI writes true, useful, and nothing more?
 
-    PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python memo.py [runs] [--show]
+    PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python memo.py [runs] [--show] [--save]
 
 It drafts memos for the borrowers of the credit eval, from their correct figures, and asks:
 
@@ -31,6 +31,7 @@ from pydantic import BaseModel
 from credit import doc_ids as credit_docs
 from loaders import load_credit, load_memo
 from retrieval import _ingest_one, harbour_reachable
+from saving import save
 
 LIGHTHOUSE_URL = os.getenv("LIGHTHOUSE_URL", "http://127.0.0.1:8002").rstrip("/")
 HARBOUR_URL = os.getenv("HARBOUR_URL", "http://127.0.0.1:8001").rstrip("/")
@@ -187,7 +188,16 @@ def main() -> int:
                     print(f"     - {s.text}")
     print(f"\nsentences {kept}, left out by the checks {removed}, not backed by their source {unbacked}")
     print(f"facts found {facts - missing}/{facts}   words that should not be there {unwanted}   failed memos {failed}")
-    return 0 if not (unbacked or unwanted or failed) and missing <= facts // 10 else 1
+    ok = not (unbacked or unwanted or failed) and missing <= facts // 10
+    save("credit-memo", "Sentences backed by their sources", ok, "every sentence backed, 9 in 10 facts found", {
+        "Memos on made-up borrowers": str(len(jobs)),
+        "Sentences": str(kept),
+        "Not backed, by a second model's reading": str(unbacked),
+        "Expected facts found": f"{facts - missing} of {facts}",
+        "Praise, advice or guesses": str(unwanted),
+        "Failed memos": str(failed),
+    })
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
