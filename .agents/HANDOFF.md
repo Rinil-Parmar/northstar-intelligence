@@ -919,3 +919,24 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Next recommended task: close the gaps the evidence file shows (tests for Policy & Expense, Credit Risk and gpt-4o,
   and a first review of every model and agent). Whoever audits this should start with `export_pdf` in
   `page_store.py` and `_Layout` in `page_pdf.py`.
+
+## [T-048] Cheap models by default, chosen per job
+- Agent: claude
+- Branch: `feat/T-048-models` (PR #57)
+- What changed: OpenAI shuts gpt-4o and gpt-4o-mini down on 2027-01-14, so `gpt-6-luna` now does every job.
+  `MODEL_ANSWERS`, `MODEL_DOCUMENTS` and `MODEL_SAFETY` switch one job to `gpt-6.1-terra` (`router.py`). LiteLLM
+  1.114.3, Postgres and Redis are pinned to exact builds. The notebook prompt asks for duties that apply only in some
+  cases, and the honesty check knows more ways of saying that something is missing. The reasons and scores are in
+  ADR-011.
+- How to test: `tests/test_router.py` in Lighthouse, then the evals in `evals/README.md`. Run `docker compose up -d`
+  and restart Lighthouse and Navigator. The proxy takes two to four minutes to load.
+- Good to know: a new model needs a price in `router.py`, a card in `cards.py`, a row in `registry.py` and an entry in
+  `infra/litellm/config.yaml`, and a test checks all four. Changing a model makes the sign-off of the agents that use it
+  outdated.
+- Not covered: the cheap model can still miss a duty that applies only in some cases (71 of 72 answers complete, the
+  stronger one 72 of 72). The Knowledge Agents have no eval yet. Nobody updates the pinned images automatically.
+- Found on the way: the token budget counts from the first day and never resets, so all AI stops at 2 million tokens.
+  It is on the roadmap.
+- Verified: 2026-12-31 yes
+- Next recommended task: T-047, evals for Policy & Expense and Credit Risk, and a safer rule for when they stop for a
+  person. Whoever audits this should start with `router.py` and `_assess` in `pipeline.py`.

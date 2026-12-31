@@ -1,6 +1,6 @@
 # ADR-011: A cheap model by default, chosen per job
 
-- Status: proposed (T-048, 2026-12-31)
+- Status: accepted (T-048, 2026-12-31)
 - Decider: Rinil
 
 ## Context
