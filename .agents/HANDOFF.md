@@ -806,3 +806,30 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-29 yes, I merged it. CI was green.
 - Next recommended task: a commercial credit review built on Pages and the Credit Risk agent, before Create
   decks. Codex should audit `page_store.py`.
+
+## [T-044] Step 1, Credit Review: trusted figures and loan limits
+- Agent: claude
+- Branch: `feat/T-044-credit-review` (PR #52)
+- What changed: a new Credit Review screen in Navigator. The AI copies figures and limits out of a borrower's
+  documents (`credit_reading.py`), code checks each one against its passage and works out the ratios
+  (`credit_maths.py`), and a person confirms the result (`credit_store.py`). It runs as its own agent,
+  `credit-review`, and has its own sealed log. `access.py` now holds the access rules that pages and reviews
+  share. I also wrote ADR-005 (the T-041 security decisions, which were missing), ADR-006 (credit reviews) and
+  a note on what Canadian banks do (`docs/research/`), and brought the README, roadmap and guides up to date.
+- How to test: the three service suites and `evals`; then step 6 of `docs/RUNNING.md`. Run
+  `python scripts/seed_harbour.py` first, or the sample borrower is not there. Harbour, Lighthouse and Navigator
+  need a restart together.
+- Good to know: run the service suites two at a time at most, because they share one Postgres. Navigator's tests
+  used to leave a connection pool open for every app they made, and `conftest.py` closes them now. If reading
+  fails, the new review is deleted and the form stays open with the reason.
+- Measured with gpt-4o: 786 of 786 figures and limits right over 24 reviews of four made-up borrowers. They are
+  short and we wrote them ourselves, so real statements will score lower.
+- Not covered: about one answer in forty came back in a shape we could not use, so it asks a second time. The
+  cause is unknown and is logged now. The passage check proves a number is in the document, not that it is on
+  the right line. Accepting a doubtful number, editing limits, reopening and deleting from the review screen were
+  not clicked through, only tested in the service. The web screens have no automated tests.
+- Open for me: `STACK.md` lists tools that are not among the project's dependencies, such as LLM-Guard, MinIO
+  and Recharts.
+- Verified: 2026-12-30 yes
+- Next recommended task: T-044 step 2, a credit memo drafted into Pages from confirmed figures, with sources and
+  a second person's approval. Whoever audits this should start with `_check_figures` and `work_out`.
