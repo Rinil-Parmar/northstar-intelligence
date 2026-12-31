@@ -87,19 +87,19 @@ CARDS: dict[str, Card] = {
     "policy-expense": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="2",
+        version="3",
         depends_on=(ANSWERS_MODEL, "text-embedding-3-small"),
         data_sources="Bank policies in Harbour that the user may read.",
-        approved_uses="Checking an expense or a policy question. A person decides anything over the limit.",
+        approved_uses="Checking an expense or a policy question. A person decides unless the policy clearly allows it.",
         limitations=(*_AGENT_LIMITS, "It only knows the policies that were uploaded."),
     ),
     "credit-risk": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="2",
+        version="3",
         depends_on=(ANSWERS_MODEL, "text-embedding-3-small"),
         data_sources="Risk policies in Harbour that the user may read, and what the user types about the case.",
-        approved_uses="A first view of a lending case against policy. It never approves or declines a loan.",
+        approved_uses="A first view of a lending case. A person decides unless it clearly meets the policy.",
         limitations=(*_AGENT_LIMITS, "It does not check what the user typed about the borrower."),
     ),
     "credit-review": Card(

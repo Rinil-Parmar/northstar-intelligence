@@ -96,7 +96,9 @@ def _assess(answer: str, hits: list[SearchHit]) -> tuple[bool, bool, list[Citati
     return bool(cited) and not missing, bool(cited) and missing, citations
 
 
-def _build_prompt(question: str, hits: list[SearchHit], previous: Sequence[Turn] = ()) -> str:
+def _build_prompt(
+    question: str, hits: list[SearchHit], previous: Sequence[Turn] = (), instructions: str = ""
+) -> str:
     lines = [
         "Answer the question using only the numbered passages below.",
         "- After each fact, give the number of the passage it comes from, like [1] or [2][5].",
@@ -135,6 +137,7 @@ def _build_prompt(question: str, hits: list[SearchHit], previous: Sequence[Turn]
         "",
         "Before you answer, go through every passage and note each rule that belongs to the question, also the ones "
         "that apply only in some cases. Leave none out.",
+        *(["", instructions] if instructions else []),
         "",
         f"Question: {question}",
     ]
@@ -187,12 +190,14 @@ def run_ask(
     *,
     task_type: str = "analysis",
     previous: Sequence[Turn] = (),
+    instructions: str = "",
 ) -> AskResponse:
+    """`instructions` go just before the question. They come from our code, never from a user."""
     previous = previous[-_TURNS:]
     found = _retrieve(req, retrieval, previous)
     if not found.hits:
         return _refuse(found)
-    prompt = _build_prompt(req.question, found.hits, previous)
+    prompt = _build_prompt(req.question, found.hits, previous, instructions)
     result = inference.infer(
         InferenceRequest(
             agent_id=req.agent_id, task_type=task_type, prompt=prompt, question=req.question

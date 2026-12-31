@@ -41,6 +41,11 @@ def load_memo() -> list[dict[str, Any]]:
     return json.loads((_DATA / "memo.json").read_text(encoding="utf-8"))["cases"]
 
 
+def load_agents() -> dict[str, Any]:
+    """Two made-up policies, and cases where an agent has to stop for a person or has no reason to."""
+    return yaml.safe_load((_DATA / "agents.yaml").read_text(encoding="utf-8"))
+
+
 def load_distractors() -> list[dict[str, Any]]:
     """Hard-negative documents for the retrieval eval: confusable near-misses, never a gold answer."""
     return yaml.safe_load((_DATA / "retrieval_distractors.yaml").read_text(encoding="utf-8"))

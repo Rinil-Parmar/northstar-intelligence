@@ -56,6 +56,7 @@ def run_case(client: httpx.Client, case: dict) -> list[dict]:
                     "wanted": turn["state"],
                     "seconds": seconds,
                     "answer": message["content"],
+                    "model": message["model_id"],
                 }
             )
     finally:
@@ -89,10 +90,12 @@ def main() -> int:
     seconds = sorted(t["seconds"] for t in turns)[n // 2]
     print(f"\ncomplete {complete}/{n}   marked correctly {honest}/{n}   middle time {seconds:.1f}s")
     ok = complete == honest == n
-    save("notebook-assistant", "Whole answers, marked honestly", ok, "every answer", {
-        "Answers with every expected fact": f"{complete} of {n}",
-        "Marked correctly as full, partial or not found": f"{honest} of {n}",
-    })
+    # Also the test of the model itself, on the job we use it for.
+    for target in ["notebook-assistant", *sorted({t["model"] for t in turns if t["model"]})]:
+        save(target, "Whole answers, marked honestly", ok, "every answer", {
+            "Answers with every expected fact": f"{complete} of {n}",
+            "Marked correctly as full, partial or not found": f"{honest} of {n}",
+        })
     return 0 if ok else 1
 
 
