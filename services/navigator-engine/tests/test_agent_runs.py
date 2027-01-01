@@ -17,11 +17,11 @@ BOB = {HEADER: sign("bob@northstar.test", ["Compliance", "Risk"])}
 WILL = {HEADER: sign("will@northstar.test", ["Wealth"])}
 
 
-def _client(session_factory, sample_hits, ok_response) -> TestClient:
+def _client(session_factory, sample_hits, agent_response) -> TestClient:
     return TestClient(
         create_app(
             retrieval=FakeRetrieval(sample_hits),
-            inference=FakeInference(response=ok_response),
+            inference=FakeInference(response=agent_response),
             session_factory=session_factory,
         )
     )
@@ -35,8 +35,8 @@ def _run(c, inputs, headers=ALICE):
     )
 
 
-def test_completed_run_is_persisted_and_owner_scoped(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_completed_run_is_persisted_and_owner_scoped(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     r = _run(c, {"question": "Can I expense a 40 dollar lunch?", "amount": "40"})
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "completed"
@@ -52,8 +52,8 @@ def test_completed_run_is_persisted_and_owner_scoped(session_factory, sample_hit
     assert c.get("/v1/agents/runs", headers=BOB).json() == {"runs": [], "total": 0}
 
 
-def test_hitl_decision_is_recorded_on_the_run(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_hitl_decision_is_recorded_on_the_run(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     paused = _run(c, {"question": "Expense a 5000 dollar dinner?", "amount": "5000"}).json()
     assert paused["status"] == "awaiting_human"
 
@@ -76,8 +76,8 @@ def test_hitl_decision_is_recorded_on_the_run(session_factory, sample_hits, ok_r
     assert after["review"] is None  # resolved gate no longer shows a pending review
 
 
-def test_a_run_needs_a_signed_user(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_a_run_needs_a_signed_user(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     r = c.post(
         "/v1/agents/policy-expense/run",
         json={"roles": ["Compliance"], "inputs": {"amount": "40"}},
@@ -86,16 +86,16 @@ def test_a_run_needs_a_signed_user(session_factory, sample_hits, ok_response):
     assert r.status_code == 401
 
 
-def test_a_run_detail_is_owner_scoped(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_a_run_detail_is_owner_scoped(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     _run(c, {"question": "lunch?", "amount": "40"})
     run_id = c.get("/v1/agents/runs", headers=ALICE).json()["runs"][0]["id"]
     assert c.get(f"/v1/agents/runs/{run_id}", headers=BOB).status_code == 404
     assert c.get("/v1/agents/runs/does-not-exist", headers=ALICE).status_code == 404
 
 
-def test_run_history_pages_do_not_overlap(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_run_history_pages_do_not_overlap(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     for i in range(3):
         _run(c, {"question": f"lunch {i}?", "amount": "40"})
     pages = [
@@ -123,8 +123,8 @@ def _stored(c) -> dict:
     return c.get("/v1/agents/runs", headers=ALICE).json()["runs"][0]
 
 
-def test_the_person_who_started_a_run_cannot_decide_it(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_the_person_who_started_a_run_cannot_decide_it(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     thread_id = _pause(c)
     for action in ("approve", "reject", "override"):
         r = _resume(c, thread_id, action, headers=ALICE)
@@ -136,8 +136,8 @@ def test_the_person_who_started_a_run_cannot_decide_it(session_factory, sample_h
     assert _stored(c)["decision"] == {"action": "reject", "note": "checked"}
 
 
-def test_only_the_right_role_sees_and_decides_a_waiting_run(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_only_the_right_role_sees_and_decides_a_waiting_run(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     thread_id = _pause(c)
     run = _stored(c)
     assert (run["approver_role"], run["can_decide"]) == ("Compliance", False)
@@ -157,10 +157,10 @@ def test_only_the_right_role_sees_and_decides_a_waiting_run(session_factory, sam
     assert c.get(f"/v1/agents/runs/{run['id']}", headers=carol).status_code == 404
 
 
-def test_a_paused_run_survives_a_restart(session_factory, sample_hits, ok_response):
-    thread_id = _pause(_client(session_factory, sample_hits, ok_response))
+def test_a_paused_run_survives_a_restart(session_factory, sample_hits, agent_response):
+    thread_id = _pause(_client(session_factory, sample_hits, agent_response))
 
-    restarted = _client(session_factory, sample_hits, ok_response)
+    restarted = _client(session_factory, sample_hits, agent_response)
     done = _resume(restarted, thread_id)
     assert done.status_code == 200, done.text
     assert done.json()["decision"] == {"action": "approve", "note": "checked"}
@@ -169,16 +169,16 @@ def test_a_paused_run_survives_a_restart(session_factory, sample_hits, ok_respon
     assert row["decision"] == {"action": "approve", "note": "checked"}
 
 
-def test_a_decision_is_final(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_a_decision_is_final(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     thread_id = _pause(c)
     assert _resume(c, thread_id, action="reject").status_code == 200
     assert _resume(c, thread_id, action="approve").status_code == 409
     assert _stored(c)["decision"]["action"] == "reject"
 
 
-def test_a_run_with_no_paused_state_is_never_marked_decided(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_a_run_with_no_paused_state_is_never_marked_decided(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     thread_id = _pause(c)
     with session_factory() as s:  # a run paused before state was durable has a row but no checkpoint
         s.execute(update(AgentRun).where(AgentRun.thread_id == thread_id).values(thread_id="lost"))
@@ -189,9 +189,9 @@ def test_a_run_with_no_paused_state_is_never_marked_decided(session_factory, sam
 
 
 def test_a_decision_the_first_attempt_failed_to_record_is_recovered(
-    session_factory, sample_hits, ok_response
+    session_factory, sample_hits, agent_response
 ):
-    c = _client(session_factory, sample_hits, ok_response)
+    c = _client(session_factory, sample_hits, agent_response)
     thread_id = _pause(c)
     assert _resume(c, thread_id, action="reject").status_code == 200
     with session_factory() as s:  # the graph finished, but the row was never updated
@@ -201,8 +201,8 @@ def test_a_decision_the_first_attempt_failed_to_record_is_recovered(
     assert _stored(c)["decision"]["action"] == "reject"  # the decision the graph acted on wins
 
 
-def test_resume_rejects_an_unknown_action_or_the_wrong_agent(session_factory, sample_hits, ok_response):
-    c = _client(session_factory, sample_hits, ok_response)
+def test_resume_rejects_an_unknown_action_or_the_wrong_agent(session_factory, sample_hits, agent_response):
+    c = _client(session_factory, sample_hits, agent_response)
     thread_id = _pause(c)
     assert _resume(c, thread_id, action="rejcet").status_code == 422
     assert _resume(c, thread_id, key="credit-risk").status_code == 404

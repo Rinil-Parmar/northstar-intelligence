@@ -1,6 +1,6 @@
 """The governed Knowledge Agent graph: one control flow, configured per agent.
 
-Every reasoning step composes the closed loop (Harbour retrieve, then Lighthouse infer, via `run_ask`),
+Every reasoning step composes the closed loop (Harbour retrieve, then Lighthouse infer, see assess.py),
 so RBAC, the CISO guardrails, the kill switch, the trace_id, and the eval gate all extend to agent runs.
 The graph never calls an LLM SDK and never queries raw documents; it only drives the injected clients.
 
@@ -16,10 +16,9 @@ from typing import Any, TypedDict
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
-from northstar_contracts import AskRequest
 
 from ..clients import InferenceGateway, RetrievalClient
-from ..pipeline import run_ask
+from .assess import assess
 from .registry import AgentConfig
 
 
@@ -51,33 +50,20 @@ def build_graph(
     unit tests can pass an in-memory one.
     """
 
-    def assess(state: AgentState) -> dict[str, Any]:
-        inputs = state.get("inputs", {})
-        question = f"{state.get('question') or cfg.description} {cfg.facts(inputs)}".strip()
+    def assess_node(state: AgentState) -> dict[str, Any]:
         roles = state.get("roles") or list(cfg.roles)
-        req = AskRequest(question=question, roles=roles, agent_id=cfg.key)
-        resp = run_ask(req, retrieval, inference, task_type=cfg.assessment_task)
-        if not resp.grounded:
-            # No entitled sources: refuse without ever reaching a model, same as the closed loop.
-            return {
-                "status": "refused",
-                "assessment": resp.answer,
-                "answer": resp.answer,
-                "citations": [],
-                "grounded": False,
-                "flagged": False,
-                "trace_id": resp.trace_id,
-            }
-        reason = cfg.review_reason(inputs, resp.answer)
+        done = assess(cfg, state.get("inputs", {}), roles, retrieval, inference)
+        resp = done.response
         return {
-            "status": "assessed",
-            "assessment": resp.answer,
+            "status": "refused" if done.refused else "assessed",
+            "assessment": done.text,
+            "answer": done.text,
             "citations": [c.model_dump() for c in resp.citations],
-            "grounded": True,
+            "grounded": resp.grounded,
             "model_id": resp.model_id,
             "trace_id": resp.trace_id,
-            "flagged": reason is not None,
-            "review_reason": reason,
+            "flagged": done.review_reason is not None,
+            "review_reason": done.review_reason,
         }
 
     def human_review(state: AgentState) -> dict[str, Any]:
@@ -109,7 +95,7 @@ def build_graph(
         return "human_review" if state.get("flagged") else "finalize"
 
     graph = StateGraph(AgentState)
-    graph.add_node("assess", assess)
+    graph.add_node("assess", assess_node)
     graph.add_node("human_review", human_review)
     graph.add_node("finalize", finalize)
     graph.add_edge(START, "assess")

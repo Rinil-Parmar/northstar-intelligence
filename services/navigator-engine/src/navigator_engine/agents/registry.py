@@ -6,7 +6,7 @@ the governance is written once in `graph.py` and audited once.
 
 from __future__ import annotations
 
-import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -20,34 +20,48 @@ class AgentConfig:
     approver_role: str  # who signs off a paused run, and never the person who started it
     assessment_task: str
     review_prompt: str
-    # Gate over (inputs, assessment): why a human must sign off, or None to finalize without one.
-    review_reason: Callable[[dict, str], str | None]
+    # What the form alone says: why a person has to sign off, or None. The AI's verdict comes on top (assess.py).
+    must_review: Callable[[dict], str | None]
     # Form inputs worded for the model, added to the question.
     facts: Callable[[dict], str]
+    # True when the form shows a real case, so a verdict of "only a question" cannot be right.
+    is_a_request: Callable[[dict], bool] = lambda inputs: False
+    verdict_note: str = ""  # added to what the model is told about its verdict
 
 
 EXPENSE_LIMIT = 1000
+_OK_TIERS = {"standard", "low"}
+
+_AMOUNT = re.compile(r"\$?\s?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)")
+_BIG_WORDS = re.compile(r"\b(?:thousand|million|grand)\b|\d\s?k\b", re.IGNORECASE)
+_NUMBER = re.compile(r"(\$\s?)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)")
 
 
 def _amount(inputs: dict) -> float | None:
-    """The amount in dollars: 0 when left blank, None when it cannot be read."""
-    raw = str(inputs.get("amount") or "0").strip().lstrip("$").replace(",", "")
-    try:
-        value = float(raw)
-    except ValueError:
-        return None
-    return value if math.isfinite(value) else None
+    """The amount in dollars: 0 when left blank, None when it cannot be read for certain."""
+    match = _AMOUNT.fullmatch(str(inputs.get("amount") or "0").strip())
+    return float(match[1].replace(",", "")) if match else None
 
 
-def _expense_review_reason(inputs: dict, assessment: str) -> str | None:
+def _mentions_more_than_the_limit(question: str) -> bool:
+    if _BIG_WORDS.search(question):
+        return True
+    for sign, number in _NUMBER.findall(question):
+        looks_like_a_year = not sign and re.fullmatch(r"(?:19|20)\d\d", number)
+        if not looks_like_a_year and float(number.replace(",", "")) > EXPENSE_LIMIT:
+            return True
+    return False
+
+
+def _expense_must_review(inputs: dict) -> str | None:
     amount = _amount(inputs)
     if amount is None:
         return "The amount could not be read, so the limit could not be checked."
     if amount > EXPENSE_LIMIT:
         shown = f"{amount:,.2f}".removesuffix(".00")
         return f"The amount is ${shown}, over the ${EXPENSE_LIMIT:,} limit."
-    if any(w in assessment.lower() for w in ("exceeds", "non-compliant", "not compliant", "flag")):
-        return "The assessment says this may not follow policy."
+    if _mentions_more_than_the_limit(str(inputs.get("question") or "")):
+        return f"The question mentions more than the ${EXPENSE_LIMIT:,} limit."
     return None
 
 
@@ -56,13 +70,11 @@ def _expense_facts(inputs: dict) -> str:
     return f"The amount is {amount} CAD." if amount else ""
 
 
-def _credit_review_reason(inputs: dict, assessment: str) -> str | None:
-    tier = str(inputs.get("risk_tier", "")).lower()
-    if tier in {"high", "elevated"}:
-        return f"The risk tier is {tier}."
-    if any(w in assessment.lower() for w in ("high risk", "elevated", "decline")):
-        return "The assessment points to elevated risk."
-    return None
+def _credit_must_review(inputs: dict) -> str | None:
+    tier = str(inputs.get("risk_tier") or "").strip().lower()
+    if tier in _OK_TIERS:
+        return None
+    return f"The risk tier is {tier}." if tier else "No risk tier was given."
 
 
 def _credit_facts(inputs: dict) -> str:
@@ -75,28 +87,30 @@ AGENTS: tuple[AgentConfig, ...] = (
         key="policy-expense",
         name="Policy & Expense",
         description=(
-            "Checks an expense or policy question against Harbour policy sources, with human sign-off on "
-            "anything over the reimbursement limit."
+            "Checks an expense or policy question against Harbour policy sources, with human sign-off unless "
+            "the policy clearly allows it."
         ),
         roles=("Compliance", "Wealth"),
         approver_role="Compliance",
         assessment_task="analysis",
         review_prompt="Do you accept this expense recommendation?",
-        review_reason=_expense_review_reason,
+        must_review=_expense_must_review,
         facts=_expense_facts,
+        is_a_request=lambda inputs: bool(_amount(inputs)),
+        verdict_note=f"A claim above ${EXPENSE_LIMIT:,} in total is always AGAINST, because a person signs it off.",
     ),
     AgentConfig(
         key="credit-risk",
         name="Credit Risk",
         description=(
-            "Assesses a credit scenario against Harbour risk policy, with a risk officer sign-off on "
-            "elevated risk."
+            "Assesses a credit scenario against Harbour risk policy, with a risk officer sign-off unless "
+            "it clearly meets the policy."
         ),
         roles=("Risk",),
         approver_role="Risk",
         assessment_task="analysis",
         review_prompt="Do you accept this credit risk recommendation?",
-        review_reason=_credit_review_reason,
+        must_review=_credit_must_review,
         facts=_credit_facts,
     ),
 )

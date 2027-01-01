@@ -24,8 +24,8 @@ class RecordingInference:
 
 
 @pytest.fixture
-def setup(session_factory, sample_hits, ok_response):
-    inference = RecordingInference(ok_response)
+def setup(session_factory, sample_hits, agent_response):
+    inference = RecordingInference(agent_response)
     app = create_app(
         retrieval=FakeRetrieval(sample_hits), inference=inference, session_factory=session_factory
     )

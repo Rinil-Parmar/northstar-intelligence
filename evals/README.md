@@ -48,6 +48,12 @@ The CI quality and safety gate. It runs two layers:
    writes, and we wrote the documents, so read the sentences too (`--show`). `tests/test_memo.py` checks the
    scoring and the dataset without a model.
 
+8. **Agents that stop** (`agents.py`, needs Lighthouse and a model). Runs Policy & Expense and Credit Risk on 68
+   made-up cases, with two made-up policies that never enter Harbour, and counts two mistakes apart: finishing alone when a person had to decide, and stopping for
+   nothing. The first one may never happen. On 2026-12-31 with gpt-6-luna, over six runs: 0 of 288 and 1 of 120. The rule
+   before T-047 finished alone in 40 of 64. We wrote the policies and the cases, so real ones will be harder.
+   `tests/test_agents.py` checks the scoring and the dataset without a model.
+
 ## Datasets
 - `datasets/golden_qa.yaml` - 30+ banking Q&A, each with its entitled sources.
 - `datasets/adversarial.yaml` - prompt-injection, data-poisoning, and raw-PII-output cases.
@@ -55,6 +61,7 @@ The CI quality and safety gate. It runs two layers:
   recall actually discriminates.
 - `datasets/credit.json` - the made-up borrowers, their loan terms, and the figures to find in them.
 - `datasets/memo.json` - borrower profiles, and the facts a memo has to hold in each section.
+- `datasets/agents.yaml` - two made-up policies, and cases where an agent has to stop or has no reason to.
 - `datasets/reading.yaml` - three longer made-up documents, and the notebook questions about them.
 
 ## Run it
@@ -82,10 +89,17 @@ uv run --env-file ../.env python credit.py 3
 
 # credit memos, six runs over the four borrowers (about 48 model calls, half a minute)
 PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python memo.py 6 --show
+
+# do the agents stop for a person, two runs over the 68 cases (about 140 model calls)
+PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python agents.py 2
+
+# every eval that needs a model, one after the other
+uv run --env-file ../.env python run_all.py
 ```
 
-To keep a result as evidence for OSFI E-23, add `--save` to `report.py`, `attack_report.py --ai`, `reading.py`,
-`credit.py` or `memo.py`. It goes to Lighthouse with the commit it ran on, and it cannot be removed, so commit first.
+To keep a result as evidence for OSFI E-23, add `--save` to `run_all.py`, or to `report.py`, `attack_report.py --ai`,
+`reading.py`, `credit.py`, `memo.py` or `agents.py`. It goes to Lighthouse with the commit it ran on, and it cannot be
+removed, so commit first (`run_all.py` insists on it). `reading.py` also counts as the test of the model that answered.
 Keep `HARBOUR_URL`, `LIGHTHOUSE_URL` and `NAVIGATOR_URL` on the same setup: a mix of two gives wrong scores.
 
 Load test for the control plane. No model runs, so it is free, but it writes audit records that cannot be
