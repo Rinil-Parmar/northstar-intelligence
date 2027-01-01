@@ -36,11 +36,37 @@ export async function sameBytes(r: Response): Promise<Response> {
   return new Response(await r.arrayBuffer(), { status: r.status, headers });
 }
 
+function randomHex(bytes: number): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// One JSON line, like the pillars write. Only the path is logged: a query or a body can hold what someone typed.
+function logFailure(url: string, init: RequestInit, traceId: string, why: Record<string, unknown>): void {
+  const { origin, pathname } = new URL(url);
+  const line = { ts: new Date().toISOString(), level: "ERROR", service: "web", message: "pillar call failed" };
+  console.error(JSON.stringify({ ...line, method: init.method ?? "GET", pillar: origin, path: pathname, ...why, trace_id: traceId }));
+}
+
 // The only way to call a pillar: fetch, as the signed-in user. With no session nothing is signed, and the
-// pillar refuses the call.
+// pillar refuses the call. The trace starts here (W3C traceparent), so one trace_id finds the call in this log and
+// in every pillar's. Routes turn a failure into a short message for the user, so the reason is logged here.
 export async function callPillar(url: string, init: RequestInit = {}): Promise<Response> {
-  const session = await getSession();
-  const headers = new Headers(init.headers);
-  if (session) headers.set("x-ns-identity", await identityToken(session.email, session.roles));
-  return fetch(url, { cache: "no-store", ...init, headers });
+  const traceId = randomHex(16);
+  try {
+    const session = await getSession();
+    const headers = new Headers(init.headers);
+    headers.set("traceparent", `00-${traceId}-${randomHex(8)}-01`);
+    if (session) headers.set("x-ns-identity", await identityToken(session.email, session.roles));
+    const r = await fetch(url, { cache: "no-store", ...init, headers });
+    // A 401 for someone who is signed in means that this key and the pillar's are not the same.
+    if (r.status >= 500 || (session && r.status === 401)) logFailure(url, init, traceId, { status: r.status });
+    return r;
+  } catch (error) {
+    // Someone who leaves the page or stops an answer is not a failure.
+    if (!init.signal?.aborted) {
+      const cause = error instanceof Error ? (error.cause as { code?: string } | undefined) : undefined;
+      logFailure(url, init, traceId, { error: error instanceof Error ? error.message : String(error), code: cause?.code });
+    }
+    throw error;
+  }
 }

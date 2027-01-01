@@ -22,12 +22,13 @@ class Settings(BaseSettings):
     # Asked for their part of the E-23 evidence, and for nothing else.
     harbour_url: str = "http://127.0.0.1:8001"
     navigator_url: str = "http://127.0.0.1:8003"
-    # Token budget for the current period. Spend is measured against this in the control plane so an
-    # operator sees how much headroom is left. Tune per environment.
+    # Tokens all agents together may use in a calendar month (UTC). At the limit every request is refused until
+    # the 1st. 0 disables the budget.
     token_budget: int = 2_000_000
-    # Max inference requests per agent per minute. 0 disables the limit. A cheap Redis counter
-    # enforces it; if Redis is unreachable the limiter fails open (the budget still holds in Postgres).
+    # Requests a minute, for each agent and for each person. 0 disables a limit. Redis counts them, and if it
+    # cannot be reached the limits do not apply (the budget still holds, it is in Postgres).
     rate_limit_per_min: int = 120
+    rate_limit_per_person: int = 30
     # Which model does which job. The cheap one does all of them; router.py lists what can be chosen.
     model_answers: str = Field(default="gpt-6-luna", validation_alias="MODEL_ANSWERS")
     model_documents: str = Field(default="gpt-6-luna", validation_alias="MODEL_DOCUMENTS")

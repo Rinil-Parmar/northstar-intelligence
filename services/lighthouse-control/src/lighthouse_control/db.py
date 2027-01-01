@@ -177,6 +177,13 @@ def init_db(engine: Engine) -> None:
             text("ALTER TABLE lh_audit_log ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0")
         )
         conn.execute(text("ALTER TABLE control_change ADD COLUMN IF NOT EXISTS details JSON"))
+        # The budget is checked before every request. This keeps it reading one month and not the whole log.
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_lh_audit_log_month "
+                "ON lh_audit_log (created_at) INCLUDE (tokens, cost_usd)"
+            )
+        )
     AUDIT_CHAIN.install(
         engine,
         lambda rows: LhAuditLog(

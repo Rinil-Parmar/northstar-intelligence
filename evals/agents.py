@@ -58,7 +58,7 @@ def outcome(want: str, did: str) -> str:
 def run_case(case: dict, policies: OwnPolicies, lighthouse: LighthouseClient) -> dict:
     cfg = CONFIGS[case["agent"]]
     roles = [cfg.approver_role]
-    with acting_as(sign("eval@northstar.test", roles)):
+    with acting_as(sign("eval@northstar.test", [*roles, "Evals"])):
         a = assess(cfg, case["inputs"], roles, policies, lighthouse)
     did = "refused" if a.refused else "stop" if a.review_reason else "finish"
     return {

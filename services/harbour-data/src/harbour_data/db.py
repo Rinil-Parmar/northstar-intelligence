@@ -119,6 +119,10 @@ def init_db(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
+    with engine.begin() as conn:  # the same words as WORDS in index.py, or Postgres does not use it
+        conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_chunks_words ON chunks USING gin (to_tsvector('english', content))")
+        )
     AUDIT_CHAIN.install(
         engine,
         lambda rows: AuditLog(

@@ -416,7 +416,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                 {/* Token budget: how much has been spent and how much headroom is left. */}
                 <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">Token budget</span>
+                    <span className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">Token budget this month</span>
                     <span className="text-[11px] font-semibold text-slate-700 tabular-nums">${(metrics.cost_usd ?? 0).toFixed(4)} spent</span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-200">
@@ -435,14 +435,19 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                   </div>
                   {metrics.token_budget > 0 && (metrics.tokens_remaining ?? 0) <= 0 && (
                     <div className="mt-2 rounded bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700">
-                      Budget exhausted: new requests are blocked until the budget is raised or the period resets.
+                      The budget is used up, so new requests are blocked until it starts again.
                     </div>
                   )}
-                  {typeof metrics.rate_limit_per_min === "number" && metrics.rate_limit_per_min > 0 && (
-                    <div className="mt-1.5 text-[11px] text-slate-500">
-                      Rate limit: {fmtInt(metrics.rate_limit_per_min)} requests/min per agent
-                    </div>
-                  )}
+                  <div className="mt-1.5 text-[11px] text-slate-500">
+                    {metrics.budget_resets_on && (
+                      <p>
+                        Starts again on{" "}
+                        {new Date(metrics.budget_resets_on).toLocaleDateString([], { month: "long", day: "numeric", timeZone: "UTC" })}.
+                      </p>
+                    )}
+                    {(metrics.rate_limit_per_min ?? 0) > 0 && <p>At most {fmtInt(metrics.rate_limit_per_min ?? 0)} requests a minute per agent.</p>}
+                    {(metrics.rate_limit_per_person ?? 0) > 0 && <p>At most {fmtInt(metrics.rate_limit_per_person ?? 0)} a minute per person.</p>}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Stat label="Requests" value={String(metrics.total_requests)} />

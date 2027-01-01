@@ -179,6 +179,12 @@ uvx ruff check .
 
 - **A service can't reach Postgres.** Make sure `make up` is running and healthy (`make ps`), and that
   `DATABASE_URL` in `.env` matches the published Postgres port (see the 5432 vs 55432 note in step 1).
+- **A page says a service is unreachable, or stays empty.** Look for `pillar call failed` in the terminal that runs the
+  web app. It names the service and the reason, and its `trace_id` finds the same request in that service's log.
+  `ECONNREFUSED` means the service is not running. A 401 means `NORTHSTAR_SERVICE_KEY` is not the same in `.env` and
+  `apps/web/.env.local`.
+- **The browser refuses a script (`Content Security Policy` in its console).** Only our own scripts may run. The rules are
+  in `apps/web/middleware.ts`.
 - **The LiteLLM proxy won't start.** It refuses to boot without `OPENAI_API_KEY` and `LITELLM_MASTER_KEY`
   in `.env`. Check `docker compose logs litellm`.
 - **`EADDRINUSE` / `EPERM` on the web build or dev server (Windows).** A stale `next dev` on port 3000

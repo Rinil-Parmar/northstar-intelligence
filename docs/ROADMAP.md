@@ -10,7 +10,7 @@ behind the big choices are in `docs/adr/`.
   a PDF of any approved page; Credit Review with a drafted credit memo and a portfolio view for managers; two
   Knowledge Agents that finish alone only when the rules clearly allow it.
 - **Lighthouse**: guardrails and an agent registry in the database, stop switches that survive a restart, two
-  people for risky changes, real token and cost numbers, budgets and rate limits, and an evidence file for OSFI E-23
+  people for risky changes, real token and cost numbers, a monthly budget and rate limits, and an evidence file for OSFI E-23
   that lists its own gaps first.
 - **Across all of it**: sign-in with roles every service checks, one `trace_id` per request, sealed audit logs
   that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
@@ -18,8 +18,8 @@ behind the big choices are in `docs/adr/`.
 ## Next
 1. **Close the gaps the evidence file shows**: run `evals/run_all.py --save` on the real setup and sign off a first
    review of every model and agent. The drafts are in `docs/model-reviews.md`.
-2. **Make the token budget a monthly one.** Today it counts every token since the first day, so the platform would stop
-   answering for good at 2 million.
+2. **T-050** Credit Review: trends worked out by code, questions the AI suggests, and a record of what people change in
+   its drafts.
 
 ## Then
 - **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is

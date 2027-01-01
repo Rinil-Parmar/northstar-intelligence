@@ -4,6 +4,7 @@ import hashlib
 import re
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from harbour_data.api import create_app
 from harbour_data.index import chunk_text, index_document, search
@@ -153,3 +154,23 @@ def test_search_endpoint_returns_lineage(session_factory, settings):
         "/search", json={"query": "x", "roles": ["Compliance"], "top_k": 3, "mode": "bogus"}
     )
     assert bad.status_code == 422
+
+
+def test_word_search_can_use_its_index(session_factory, fake_embed):
+    """Without it, every search reads every passage. The query has to match the index word for word."""
+    seen = []
+    engine = session_factory.kw["bind"]
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        if "ts_rank" in statement:
+            seen.append((statement, parameters))
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        search(session_factory, fake_embed, query="wire limit", roles=["Risk"], mode="keyword")
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    with engine.connect() as c:
+        c.exec_driver_sql("SET LOCAL enable_seqscan = off")
+        plan = "\n".join(r[0] for r in c.exec_driver_sql("EXPLAIN " + seen[0][0], seen[0][1]))
+    assert "ix_chunks_words" in plan

@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import ColumnElement, Text, and_, cast, func, or_, select
+from sqlalchemy import ColumnElement, Text, and_, cast, func, literal_column, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import sessionmaker
 
@@ -21,6 +21,11 @@ from .embeddings import EmbeddingClient
 
 # Reciprocal-rank-fusion constant. Larger flattens the contribution of top ranks.
 _RRF_K = 60
+
+# What the word index holds (ix_chunks_words, see init_db). A parameter for the language would hide the index from
+# Postgres once it reuses a plan. There is no index on the embeddings: it would be approximate, see ADR-013.
+_ENGLISH = literal_column("'english'")
+WORDS = func.to_tsvector(_ENGLISH, Chunk.content)
 
 # Split on sentence-ending punctuation followed by whitespace. Good enough for prose;
 # a tokenizer-aware splitter (tiktoken) is the future upgrade.
@@ -145,10 +150,9 @@ def search(
     with session_factory() as s:
         rankings = [base.order_by(Chunk.embedding.cosine_distance(v)) for v in vectors]
         if mode != "vector":
-            tsv = func.to_tsvector("english", Chunk.content)
             for q in queries:
-                tsq = func.plainto_tsquery("english", q)
-                rankings.append(base.where(tsv.op("@@")(tsq)).order_by(func.ts_rank(tsv, tsq).desc()))
+                tsq = func.plainto_tsquery(_ENGLISH, q)
+                rankings.append(base.where(WORDS.op("@@")(tsq)).order_by(func.ts_rank(WORDS, tsq).desc()))
         for ranking in rankings:
             for rank, (chunk_id, *row) in enumerate(s.execute(ranking), start=1):
                 scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (_RRF_K + rank)
