@@ -144,6 +144,11 @@ def test_last_month_does_not_count_toward_the_budget(session_factory, redis_clie
     assert m["budget_resets_on"] == resets.date().isoformat()
     assert _infer(client).status_code == 200
 
+    m = client.get("/v1/metrics").json()
+    assert m["tokens_used"] == 200
+    assert m["tokens_total"] == 1100  # since day one, so last month stays in it
+    assert m["cost_usd_total"] == pytest.approx(1.0 + m["cost_usd"])
+
 
 def test_a_person_has_their_own_limit(session_factory, redis_client, settings):
     client = _client(session_factory, redis_client, _settings(settings, rate_limit_per_person=2))

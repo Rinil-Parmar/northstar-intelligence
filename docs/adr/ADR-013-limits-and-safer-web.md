@@ -11,6 +11,7 @@ reason. The browser got no security headers, and every search read every passage
 ## Decision
 1. **The budget is per calendar month, in UTC**, like the logs and the evidence file. The spend comes from the audit log
    through an index on the date, so there is no second counter that can drift from it.
+   The screen also shows the total since day one. Nobody can reset either number, because that would hide spending.
 2. **Two rate limits: 30 requests a minute per person and 120 per agent.** The person is checked first, and a request
    refused there does not count against the agent. Only the agent limit applies to the test scripts, which sign in
    with the `Evals` role that no user has.

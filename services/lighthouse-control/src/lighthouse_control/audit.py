@@ -147,7 +147,13 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
             .where(LhAuditLog.model_id.is_not(None))
             .group_by(LhAuditLog.model_id)
         ).all()
-        pii_total = s.scalar(select(func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0))) or 0
+        pii_total, tokens_total, cost_total = s.execute(
+            select(
+                func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0),
+                func.coalesce(func.sum(LhAuditLog.tokens), 0),
+                func.coalesce(func.sum(LhAuditLog.cost_usd), 0.0),
+            )
+        ).one()
 
     tokens_used, cost_used = spent_this_month(session_factory)
     model_total = sum(count for _, count, _ in model_rows)
@@ -167,5 +173,7 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
         "pii_redacted_total": int(pii_total),
         "tokens_used": tokens_used,
         "cost_usd": round(cost_used, 6),
+        "tokens_total": int(tokens_total),
+        "cost_usd_total": round(float(cost_total), 6),
         "tokens_by_model": {model_id: int(tok) for model_id, _, tok in model_rows},
     }

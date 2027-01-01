@@ -445,6 +445,11 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
                         {new Date(metrics.budget_resets_on).toLocaleDateString([], { month: "long", day: "numeric", timeZone: "UTC" })}.
                       </p>
                     )}
+                    {metrics.tokens_total !== undefined && (
+                      <p>
+                        Since day one: {fmtInt(metrics.tokens_total)} tokens, ${(metrics.cost_usd_total ?? 0).toFixed(4)}.
+                      </p>
+                    )}
                     {(metrics.rate_limit_per_min ?? 0) > 0 && <p>At most {fmtInt(metrics.rate_limit_per_min ?? 0)} requests a minute per agent.</p>}
                     {(metrics.rate_limit_per_person ?? 0) > 0 && <p>At most {fmtInt(metrics.rate_limit_per_person ?? 0)} a minute per person.</p>}
                   </div>

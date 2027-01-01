@@ -148,6 +148,9 @@ export interface MetricsResponse {
   tokens_remaining: number;
   cost_usd: number;
   budget_resets_on?: string;
+  // Since day one. Added up from the audit log, so it never starts again.
+  tokens_total?: number;
+  cost_usd_total?: number;
   rate_limit_per_min?: number;
   rate_limit_per_person?: number;
 }
