@@ -121,10 +121,10 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    the Harbour sources your role is entitled to, routed through Lighthouse, and returned with citations
    and a `trace_id`. Switch the role (top right) to see entitlement filtering change what comes back.
 3. **Run a Knowledge Agent.** In **Navigator -> Knowledge Agents**, pick Policy & Expense or Credit Risk,
-   fill the form, and run it. A decision that crosses policy (an expense over the limit, elevated credit
-   risk) pauses with the agent's assessment and an Approve / Reject / Override card; resolving it returns
-   the final cited result and the trace. The same flow is on the API: `GET /v1/agents`,
-   `POST /v1/agents/{key}/run`, `POST /v1/agents/{key}/resume`.
+   fill the form, and run it. A run finishes alone only when the rules clearly allow it. Ask Policy & Expense
+   "What is the limit for a client meal?" and it finishes. Ask "Can I claim a cash gift for a client?" with 50 and it
+   waits for a person. Someone else in the reviewing team gets the reason and an Approve / Reject / Override card. The
+   same flow is on the API: `GET /v1/agents`, `POST /v1/agents/{key}/run`, `POST /v1/agents/{key}/resume`.
 4. **Pull the kill switch.** In **Lighthouse**, sign in as Compliance, stop an agent with a reason and watch
    inference halt. Restart Redis or Lighthouse and it stays stopped until Compliance restarts it.
 5. **Write a page.** In **Navigator -> Pages**, start one, add a source document and send it for review. Sign in
@@ -141,8 +141,8 @@ and `:8002` - so with the services on the ports above, no extra config is needed
    Cedar is fine. The numbers at the top filter the list.
 9. **Make the evidence file.** Sign in as Compliance and open **Lighthouse -> Evidence for OSFI E-23**. Write a
    review of an agent, then sign in as Avni and approve it. Download the file, change one letter in it, and choose
-   **Check a file** for both copies: only the untouched one is confirmed. To fill in the test results, run the evals
-   with `--save` (see `evals/README.md`).
+   **Check a file** for both copies: only the untouched one is confirmed. To fill in the test results, run `run_all.py --save`
+   (see `evals/README.md`). `docs/model-reviews.md` has draft texts for the reviews.
 10. **Download a memo as a PDF.** Open an approved page and choose **Download PDF**. A draft has no such button, and
     the server refuses one anyway. The file shows who approved it and when, and lists its sources at the end.
 

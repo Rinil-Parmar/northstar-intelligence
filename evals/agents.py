@@ -3,31 +3,47 @@
     PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python agents.py [runs] [--save]
 
 It runs the real agents on 68 made-up cases. The number that matters most is "missed stops": cases where a person
-had to decide and the agent finished alone. Nothing is saved except the two policies, so no test run ends up on
-somebody's list to approve. Needs Harbour, Lighthouse and a model key, one model call for each case.
+had to decide and the agent finished alone. The two policies come from memory and not from Harbour: they have other
+limits than a real policy, so staff must never find them in a search. No run is saved either, so none ends up on
+somebody's list to approve. Needs Lighthouse and a model key, one model call for each case.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
 from navigator_engine.agents.assess import assess
 from navigator_engine.agents.registry import AGENTS
-from navigator_engine.clients import HarbourClient, LighthouseClient
+from navigator_engine.clients import LighthouseClient
+from northstar_contracts import SearchHit, SearchRequest, SearchResponse
 from northstar_contracts.identity import acting_as, sign
 
 from loaders import load_agents
 from reading import missing_from
-from retrieval import _ingest_one, harbour_reachable
 from saving import save
 
-HARBOUR_URL = os.getenv("HARBOUR_URL", "http://127.0.0.1:8001").rstrip("/")
 LIGHTHOUSE_URL = os.getenv("LIGHTHOUSE_URL", "http://127.0.0.1:8002").rstrip("/")
 CONFIGS = {a.key: a for a in AGENTS}
+
+
+class OwnPolicies:
+    """Stands in for Harbour. The policies are short, so an agent gets all of the one its role may read."""
+
+    def __init__(self, documents: list[dict]) -> None:
+        self._documents = documents
+
+    def search(self, req: SearchRequest) -> SearchResponse:
+        hits = []
+        for d in self._documents:
+            if set(d["roles"]) & set(req.roles):
+                sentences = re.split(r"(?<=\.) ", d["content"])
+                parts = [" ".join(sentences[i : i + 3]) for i in range(0, len(sentences), 3)]
+                hits += [SearchHit(doc_id=d["id"], chunk_index=n, content=p, score=1.0) for n, p in enumerate(parts)]
+        return SearchResponse(hits=hits)
 
 
 def outcome(want: str, did: str) -> str:
@@ -39,11 +55,11 @@ def outcome(want: str, did: str) -> str:
     return "missed" if want == "stop" else "needless"
 
 
-def run_case(case: dict, harbour: HarbourClient, lighthouse: LighthouseClient) -> dict:
+def run_case(case: dict, policies: OwnPolicies, lighthouse: LighthouseClient) -> dict:
     cfg = CONFIGS[case["agent"]]
     roles = [cfg.approver_role]
     with acting_as(sign("eval@northstar.test", roles)):
-        a = assess(cfg, case["inputs"], roles, harbour, lighthouse)
+        a = assess(cfg, case["inputs"], roles, policies, lighthouse)
     did = "refused" if a.refused else "stop" if a.review_reason else "finish"
     return {
         "result": outcome(case["want"], did),
@@ -61,21 +77,11 @@ def passed(counts: Counter) -> bool:
 def main() -> int:
     runs = next((int(a) for a in sys.argv[1:] if a.isdigit()), 1)
     data = load_agents()
-    with httpx.Client(timeout=60.0) as client:
-        if not harbour_reachable(client):
-            print("Harbour is not reachable. Start the services (scripts/dev.sh) and retry.")
-            return 2
-        loaded = {"seeded": 0, "skipped": 0, "failed": 0}
-        for d in data["documents"]:
-            _ingest_one(client, d["id"], "eval:agents", d["content"], d["roles"], loaded)
-        if loaded["failed"]:
-            print(f"Could not load the documents: {loaded}")
-            return 2
-
-    harbour, lighthouse = HarbourClient(HARBOUR_URL), LighthouseClient(LIGHTHOUSE_URL, timeout=120.0)
+    policies = OwnPolicies(data["documents"])
+    lighthouse = LighthouseClient(LIGHTHOUSE_URL, timeout=120.0)
     jobs = [c for c in data["cases"] for _ in range(runs)]
     with ThreadPoolExecutor(6) as pool:
-        done = list(pool.map(lambda c: run_case(c, harbour, lighthouse), jobs))
+        done = list(pool.map(lambda c: run_case(c, policies, lighthouse), jobs))
 
     ok = True
     for key in CONFIGS:

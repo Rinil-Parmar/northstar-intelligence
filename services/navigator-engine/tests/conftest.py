@@ -102,3 +102,9 @@ def ok_response() -> InferenceResponse:
         decision="allow",
         cost_estimate=0.0021,
     )
+
+
+@pytest.fixture
+def agent_response(ok_response) -> InferenceResponse:
+    """An agent's answer that lets the run finish alone."""
+    return ok_response.model_copy(update={"content": f"{ok_response.content}\nVERDICT: WITHIN"})

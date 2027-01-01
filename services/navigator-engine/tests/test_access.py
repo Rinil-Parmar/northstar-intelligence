@@ -12,8 +12,8 @@ from navigator_engine.clients import HarbourClient, LighthouseClient
 
 ALICE = {HEADER: sign("alice@northstar.test", ["Risk"])}
 HIT = {"doc_id": "policy-1", "chunk_index": 0, "content": "The wire limit is fifty thousand.", "score": 0.9}
-ANSWER = {"trace_id": "t-1", "model_id": "gpt-4o", "content": "Fifty thousand [1].", "decision": "allow",
-          "cost_estimate": 0.001}
+ANSWER = {"trace_id": "t-1", "model_id": "gpt-4o", "content": "Fifty thousand [1].\nVERDICT: WITHIN",
+          "decision": "allow", "cost_estimate": 0.001}
 STREAM = (
     'data: {"type": "delta", "text": "Fifty thousand [1]."}\n\n'
     'data: {"type": "done", "trace_id": "t-1", "model_id": "gpt-4o", "decision": "allow", "cost_estimate": 0.001}\n\n'
