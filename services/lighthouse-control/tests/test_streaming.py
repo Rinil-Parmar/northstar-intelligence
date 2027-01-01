@@ -103,12 +103,12 @@ def test_stream_releases_text_then_finishes_with_real_cost(session_factory, redi
     *deltas, done = _events(r)
     assert [d["text"] for d in deltas] == ["One. ", "Two."]
     assert done["type"] == "done" and done["decision"] == "allow" and done["model_id"]
-    assert done["cost_estimate"] == 0.0075
+    assert done["cost_estimate"] == 0.00035
 
     (row,) = _audit(client)
     assert row["policy_decision"] == "allow" and row["trace_id"] == done["trace_id"]
     m = client.get("/v1/metrics").json()
-    assert (m["tokens_used"], m["cost_usd"]) == (1500, 0.0075)
+    assert (m["tokens_used"], m["cost_usd"]) == (1500, 0.00035)
 
 
 def test_a_blocked_sentence_ends_the_stream_and_is_audited_and_charged(
@@ -239,7 +239,7 @@ def _chunk(text: str) -> str:
 def test_litellm_stream_yields_text_then_usage():
     usage = {"choices": [], "usage": {"prompt_tokens": 15, "completion_tokens": 6, "total_tokens": 21}}
     body = _chunk("") + _chunk("One\u2028two") + f"data: {json.dumps(usage)}\n\ndata: [DONE]\n\n"
-    assert list(_litellm(body).stream("gpt-4o", "hi")) == [
+    assert list(_litellm(body).stream("gpt-6-luna", "hi")) == [
         {"content": "One\u2028two"},
         {"tokens": 21, "prompt_tokens": 15, "completion_tokens": 6},
     ]
@@ -248,9 +248,9 @@ def test_litellm_stream_yields_text_then_usage():
 @pytest.mark.parametrize("tail", ["", 'data: {"error": {"message": "x"}}\n\n'])
 def test_a_cut_off_or_failed_model_stream_is_an_error(tail):
     with pytest.raises(ModelStreamError):
-        list(_litellm(_chunk("One") + tail).stream("gpt-4o", "hi"))
+        list(_litellm(_chunk("One") + tail).stream("gpt-6-luna", "hi"))
 
 
 def test_a_refused_model_call_is_an_error():
     with pytest.raises(httpx.HTTPStatusError):
-        list(_litellm("nope", 500).stream("gpt-4o", "hi"))
+        list(_litellm("nope", 500).stream("gpt-6-luna", "hi"))

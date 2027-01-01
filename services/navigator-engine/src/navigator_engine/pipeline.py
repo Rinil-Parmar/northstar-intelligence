@@ -50,8 +50,9 @@ NOT_FOUND = "Not in your documents:"
 # Phrases where the model honestly says the sources do not answer the question. Such an answer is safe
 # (no hallucination) but it is NOT grounded, so it must not wear the Grounded badge.
 _UNSUPPORTED = re.compile(
-    r"do(?:es)? not contain|not contained in|no information|could ?n[o']t find|not found in|"
-    r"do(?:es)? not have|do ?n[o']t have|not mentioned|not specified|not stated|unable to find|"
+    r"do(?:es)? not contain|not contained in|no information|could ?n[o'’]t find|not found in|"
+    r"not in (?:your|the|these|any) (?:document|source|passage)s?\b|"
+    r"do(?:es)? not have|do ?n[o'’]t have|not mentioned|not specified|not stated|unable to find|"
     r"no relevant|do(?:es)? not (?:mention|specify|state|provide|include|say|cover)",
     re.IGNORECASE,
 )
@@ -128,8 +129,15 @@ def _build_prompt(question: str, hits: list[SearchHit], previous: Sequence[Turn]
             doc_id = hit.doc_id
             lines.append(f"Document {doc_id}:")
         lines.append(f"[{i}] {hit.content}")
-    # Lighthouse finds the question by looking for it from the end, so it stays last.
-    lines += ["", f"Question: {question}"]
+    # Lighthouse finds the question by looking for it from the end, so it stays last. The reminder is here because
+    # the cheap model left out duties that depend on something, and next to the question it works best (ADR-011).
+    lines += [
+        "",
+        "Before you answer, go through every passage and note each rule that belongs to the question, also the ones "
+        "that apply only in some cases. Leave none out.",
+        "",
+        f"Question: {question}",
+    ]
     return "\n".join(lines)
 
 

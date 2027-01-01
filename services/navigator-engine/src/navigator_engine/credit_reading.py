@@ -23,7 +23,7 @@ from .credit_maths import FIGURES, METRICS, UNITS, parse_number
 logger = logging.getLogger("navigator.credit")
 
 CREDIT_REVIEW = "credit-review"  # the name it runs under at Lighthouse, where it can be stopped
-_TASK = "analysis"
+_TASK = "extraction"  # Lighthouse picks the model by task: see MODEL_DOCUMENTS
 _TRIES = 2  # about one answer in forty is not in the agreed shape
 
 _WHOLE_UP_TO = 200  # passages, about 10,000 words. A longer document is searched instead of read whole.

@@ -22,7 +22,7 @@ def _client(session_factory, redis_client, settings):
     return TestClient(app), llm
 
 
-def test_inference_allows_and_routes_to_frontier(session_factory, redis_client, settings):
+def test_inference_allows_and_names_the_model(session_factory, redis_client, settings):
     client, llm = _client(session_factory, redis_client, settings)
     resp = client.post(
         "/v1/inference",
@@ -30,7 +30,7 @@ def test_inference_allows_and_routes_to_frontier(session_factory, redis_client, 
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
-    assert data["model_id"] == "gpt-4o"
+    assert data["model_id"] == "gpt-6-luna"
     assert data["decision"] == "allow"
     assert data["trace_id"]
     assert llm.calls == 1
@@ -69,4 +69,4 @@ def test_registry_is_seeded(session_factory, redis_client, settings):
     client, _ = _client(session_factory, redis_client, settings)
     models = client.get("/v1/registry").json()["models"]
     ids = {m["model_id"] for m in models}
-    assert {"gpt-4o", "gpt-4o-mini"} <= ids
+    assert {"gpt-6-luna", "gpt-6.1-terra"} <= ids

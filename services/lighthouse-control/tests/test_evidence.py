@@ -18,6 +18,7 @@ from lighthouse_control import cards
 from lighthouse_control.api import create_app
 from lighthouse_control.audit import record_audit
 from lighthouse_control.pillars import HttpPillars
+from lighthouse_control.registry import register_model
 
 TODAY = datetime.now(UTC).date()
 RISK = {HEADER: sign("riya@northstar.test", ["Risk"])}
@@ -95,7 +96,7 @@ def _why(r) -> str:
 
 def test_every_model_and_agent_we_run_has_a_card(client):
     items = _evidence(client)["items"]
-    assert {i["id"] for i in items} == set(cards.CARDS)
+    assert {i["id"] for i in items} == {name for name, card in cards.CARDS.items() if not card.retired_on}
     for i in items:
         missing = [f for f in ("developer", "origin", "depends_on", "data_sources", "approved_uses", "limitations")
                    if not i[f]]  # fmt: skip
@@ -103,13 +104,21 @@ def test_every_model_and_agent_we_run_has_a_card(client):
 
 
 def test_what_we_do_not_know_is_a_gap(client):
-    assert "its exact version" in _gaps(client, "gpt-4o")
+    assert "its exact version" in _gaps(client, "gpt-6-luna")
     assert "exact version" not in _gaps(client, "credit-review")
 
 
 def test_a_model_or_agent_that_nobody_registered_is_a_gap(client, session_factory):
     record_audit(session_factory, trace_id="t", agent_id="mystery", policy_decision="allow", model_id="gpt-9")
     assert "not in the registry" in _gaps(client, "mystery") and "not in the registry" in _gaps(client, "gpt-9")
+
+
+def test_a_model_we_stopped_using_is_listed_as_retired(client, session_factory):
+    register_model(session_factory, "gpt-4o", "lighthouse-platform", 2, "The old model")  # from before T-048
+    evidence = _evidence(client)
+    assert "gpt-4o" in {r["id"] for r in evidence["retired"]}
+    assert not _gaps(client, "gpt-4o") and "gpt-4o" not in {i["id"] for i in evidence["items"]}
+    assert "gpt-4o" not in {m["model_id"] for m in client.get("/v1/registry").json()["models"]}
 
 
 # --- reviews ---
@@ -132,14 +141,14 @@ def test_a_review_counts_only_after_a_second_person_approves_it(client):
 
 def test_a_change_to_the_agent_makes_its_review_outdated(client, monkeypatch):
     approve(client, _review(client))
-    monkeypatch.setitem(cards.CARDS, "credit-review", replace(cards.CARDS["credit-review"], version="2"))
+    monkeypatch.setitem(cards.CARDS, "credit-review", replace(cards.CARDS["credit-review"], version="next"))
     assert _item(client)["review"]["state"] == "outdated"
     assert "changed after it was signed off" in _gaps(client)
 
 
 def test_a_review_of_an_older_description_cannot_be_approved(client, monkeypatch):
     asked = _review(client)
-    monkeypatch.setitem(cards.CARDS, "credit-review", replace(cards.CARDS["credit-review"], version="2"))
+    monkeypatch.setitem(cards.CARDS, "credit-review", replace(cards.CARDS["credit-review"], version="next"))
     r = approve(client, asked)
     assert r.status_code == 409 and "Review it again" in _why(r)
 
@@ -186,7 +195,7 @@ def test_a_review_has_to_make_sense(client, change, status, why):
 
 
 def test_a_lower_risk_model_may_wait_longer(client):
-    assert _review(client, "gpt-4o-mini", days=1000).status_code == 202
+    assert _review(client, "text-embedding-3-small", days=1000).status_code == 202
 
 
 # --- test results ---
@@ -228,11 +237,11 @@ def test_only_compliance_sees_it(client):
 def test_use_is_counted_for_the_period(client, session_factory):
     for decision in ("allow", "allow", "block"):
         record_audit(
-            session_factory, trace_id="t", agent_id="credit-review", model_id="gpt-4o", policy_decision=decision,
+            session_factory, trace_id="t", agent_id="credit-review", model_id="gpt-6-luna", policy_decision=decision,
             cost_usd=0.5,
         )  # fmt: skip
     assert _item(client)["use"] == {"requests": 3, "stopped": 1, "cost_usd": 1.5}
-    assert _item(client, "gpt-4o")["use"]["requests"] == 3
+    assert _item(client, "gpt-6-luna")["use"]["requests"] == 3
     assert _item(client)["not_counted"] is None
     assert "not counted" in _item(client, "text-embedding-3-small")["not_counted"]
     before = _evidence(client, since="2025-01-01", until="2025-01-31")

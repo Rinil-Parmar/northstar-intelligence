@@ -16,8 +16,10 @@ behind the big choices are in `docs/adr/`.
   that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
 
 ## Next
-1. **Close the gaps the evidence file shows**: tests for Policy & Expense, Credit Risk and gpt-4o, and a first
-   review of every model and agent.
+1. **Close the gaps the evidence file shows**: tests for Policy & Expense and Credit Risk, and a first review of every
+   model and agent.
+2. **Make the token budget a monthly one.** Today it counts every token since the first day, so the platform would stop
+   answering for good at 2 million.
 
 ## Then
 - **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is
@@ -25,6 +27,8 @@ behind the big choices are in `docs/adr/`.
 - **T-010 Part B** Create: decks.
 
 ## Decided
+The cheap model does every job, and a setting per job switches to the stronger one (T-048, ADR-011).
+
 The AI check for reworded attacks in Lighthouse (T-041 Part B) stays on. The rules alone catch none of the reworded
-attacks we test with. It costs about 0.8 seconds and $0.00003 a question. A new database still starts with it off,
+attacks we test with. It costs about 1.3 seconds and $0.00003 a question. A new database still starts with it off,
 so Compliance has to turn it on there, with a second person, as with any other rule.

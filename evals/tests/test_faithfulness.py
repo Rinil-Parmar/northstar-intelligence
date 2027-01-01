@@ -24,6 +24,7 @@ _SUBSET = [c for c in load_golden() if c["id"] in _SMOKE_IDS]
 
 def _answer_via_proxy(question: str, sources: list[str]) -> str:
     import httpx
+    from lighthouse_control.router import ANSWERS_MODEL
 
     base = os.getenv("LITELLM_BASE_URL", "http://localhost:4000").rstrip("/")
     key = os.getenv("LITELLM_API_KEY") or os.getenv("LITELLM_MASTER_KEY") or ""
@@ -35,7 +36,7 @@ def _answer_via_proxy(question: str, sources: list[str]) -> str:
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     resp = httpx.post(
         f"{base}/chat/completions",
-        json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": prompt}]},
+        json={"model": ANSWERS_MODEL, "messages": [{"role": "user", "content": prompt}]},
         headers=headers,
         timeout=60.0,
     )
