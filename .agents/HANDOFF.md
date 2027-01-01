@@ -940,3 +940,22 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2026-12-31 yes
 - Next recommended task: T-047, evals for Policy & Expense and Credit Risk, and a safer rule for when they stop for a
   person. Whoever audits this should start with `router.py` and `_assess` in `pipeline.py`.
+
+## [T-047] Agents finish alone only on a clear verdict
+- Agent: claude
+- Branch: `feat/T-047-agent-tests` (PR #58, built on PR #57)
+- What changed: Policy & Expense and Credit Risk end their answer with a verdict. `agents/assess.py` lets a run finish
+  alone only when the verdict is clear, the documents back the answer and the form passes the rules in
+  `agents/registry.py`. Everything else waits for a person, with the reason. `evals/agents.py` tests it on 68 made-up
+  cases, `evals/run_all.py` runs every eval that needs a model, and the README is new. The reasons and scores are in
+  ADR-012.
+- How to test: `tests/test_agents.py` in Navigator, then `evals/agents.py 2`. Restart Lighthouse and Navigator first.
+- Good to know: the old rule finished alone in 40 of 64 runs where a person had to decide, the new one in 0 of 288.
+  Small changes to the verdict prompt made the model forget its verdict more often, so run the eval after any change.
+  The agent eval keeps its two policies in memory, because in Harbour they showed up in the answers of normal users.
+- Not covered: the verdict is the AI's opinion, so a wrong yes on a small amount would get through. We wrote the cases
+  ourselves. The notebook and memo evals miss their bar of every answer (17 of 18 marked correctly, 90 of 91 sentences
+  backed). No result or review is saved on the real setup yet.
+- Verified: 2027-01-01 yes
+- Next recommended task: T-049, a monthly token budget, a limit per person, logged errors in the web routes, browser
+  security headers and search indexes. Whoever audits this should start with `read_verdict` and `assess` in `assess.py`.

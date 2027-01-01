@@ -1,6 +1,6 @@
 # ADR-012: An agent finishes alone only on a clear verdict
 
-- Status: proposed (T-047, 2026-12-31)
+- Status: accepted (T-047, 2027-01-01)
 - Decider: Rinil
 
 ## Context
