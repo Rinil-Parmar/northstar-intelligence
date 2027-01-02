@@ -44,6 +44,8 @@ def test_what_people_decided_is_counted_without_names(api, session_factory):
     assert counts["Pages a second person approved, memos included"] == 1
     assert (counts["Agent answers a person approved"], counts["Agent answers a person rejected"]) == (1, 1)
     assert (counts["Agent answers a person replaced"], counts["Agent answers waiting for a person now"]) == (0, 1)
+    assert counts["Figures and limits by the AI that people kept"] == 21  # 18 figures and 3 limits
+    assert counts["Memo sentences by the AI that people kept"] == 1
     assert "Northern Pine" not in _evidence(api).text
 
     before = _counts(api, since="2026-01-01", until="2026-01-31")

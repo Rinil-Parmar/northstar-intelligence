@@ -5,6 +5,7 @@
 
 It needs the three services and the proxy, takes several minutes and costs a few cents. Evidence cannot be removed and
 names the commit it was measured on, so --save refuses to start while there are changes that are not committed.
+EVIDENCE_URL sends the results to another Lighthouse than the one that is tested, see saving.py.
 The evals run one after the other: together they would hit the limit on requests per agent.
 """
 
@@ -27,6 +28,7 @@ EVALS = (
     ("Agents stop for a person", ["agents.py", "2"]),
     ("Credit figures", ["credit.py", "3"]),
     ("Credit memos", ["memo.py", "3"]),
+    ("Questions for the borrower", ["questions.py", "3"]),
 )
 
 

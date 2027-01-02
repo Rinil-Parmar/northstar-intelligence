@@ -7,8 +7,9 @@ import { type ReactNode, useState } from "react";
 
 import { FigureDialog, LimitDialog, type Source } from "@/components/credit/dialogs";
 import { MEMO_STEPS, MemoDialog, useMemoDraft } from "@/components/credit/memo";
+import { Questions } from "@/components/credit/Questions";
 import { ReadFailed, Reading } from "@/components/credit/Reading";
-import { day, dollars, limitText, OutcomeTag, ReviewStatus } from "@/components/credit/words";
+import { day, dollars, limitText, OutcomeTag, ReviewStatus, TrendTag } from "@/components/credit/words";
 import { DocumentModal } from "@/components/DocumentModal";
 import { Modal } from "@/components/Modal";
 import { BUTTON, when } from "@/components/pages/status";
@@ -157,6 +158,7 @@ export function ReviewScreen({ id }: { id: string }) {
                 <Notices review={review} editable={editable} />
                 <Limits review={review} editable={editable} onOpen={setOpen} />
                 <Ratios review={review} />
+                {review.status === "confirmed" && <Questions review={review} busy={busy} act={act} onSource={(source) => setOpen({ is: "source", source })} />}
                 <Figures review={review} editable={editable} onOpen={setOpen} />
               </>
             )}
@@ -290,6 +292,7 @@ type Opener = (open: Open) => void;
 
 function Limits({ review, editable, onOpen }: { review: CreditReview; editable: boolean; onOpen: Opener }) {
   const results = new Map(review.results.limits.map((x) => [x.id, x]));
+  const room = new Map(review.trends.room.map((x) => [x.id, x.percent]));
   return (
     <Section
       title={`Loan limits, checked on fiscal ${review.years[0]}`}
@@ -328,6 +331,11 @@ function Limits({ review, editable, onOpen }: { review: CreditReview; editable: 
                   <td className={`${CELL} text-right font-medium tabular-nums text-slate-900`}>{result?.actual ?? ""}</td>
                   <td className={CELL}>
                     {result && <OutcomeTag outcome={result.outcome} />}
+                    {room.has(x.id) && (
+                      <div className="mt-1 max-w-56 text-[12px] leading-4 text-slate-600">
+                        {room.get(x.id) ? `EBITDA can fall ${room.get(x.id)}% before this breaks.` : "Almost any fall in EBITDA breaks this."}
+                      </div>
+                    )}
                     {(result?.why ?? x.why) && <div className="mt-1 max-w-56 text-[12px] leading-4 text-slate-600">{result?.why ?? x.why}</div>}
                   </td>
                 </tr>
@@ -350,6 +358,8 @@ function YearHeads({ years }: { years: number[] }) {
 
 function Ratios({ review }: { review: CreditReview }) {
   const years = review.results.years;
+  const ways = review.trends.ratios;
+  const two = years.length > 1;
   return (
     <Section title="Ratios" note="Worked out by formula, not by the AI">
       <table className="w-full min-w-[460px]">
@@ -357,6 +367,7 @@ function Ratios({ review }: { review: CreditReview }) {
           <tr>
             <th className={HEAD}>Ratio</th>
             <YearHeads years={years.map((y) => y.year)} />
+            {two && <th className={`${HEAD} w-32`}>Since {years[1].year}</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 border-t border-slate-100">
@@ -368,6 +379,7 @@ function Ratios({ review }: { review: CreditReview }) {
             {years.map((y) => (
               <Value key={y.year} value={y.ebitda && dollars(y.ebitda)} why={y.ebitda_why} />
             ))}
+            {two && <td />}
           </tr>
           {Object.entries(review.metrics).map(([key, m]) => (
             <tr key={key}>
@@ -378,6 +390,7 @@ function Ratios({ review }: { review: CreditReview }) {
               {years.map((y) => (
                 <Value key={y.year} value={y.ratios[key]?.value} why={y.ratios[key]?.why} />
               ))}
+              {two && <td className={CELL}>{ways[key] && <TrendTag way={ways[key]} />}</td>}
             </tr>
           ))}
         </tbody>
@@ -482,6 +495,7 @@ const EVENTS: Record<CreditEvent["event"], string> = {
   changed: "Changed",
   confirmed: "Confirmed",
   reopened: "Reopened",
+  questions: "Questions suggested",
   deleted: "Deleted",
 };
 const SHOWN = 6;

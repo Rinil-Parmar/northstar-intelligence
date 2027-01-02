@@ -6,7 +6,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from navigator_engine.credit_maths import cross_checks, judge, parse_number, ratios, show
+from navigator_engine.credit_maths import METRICS, NO_EBITDA, compare, cross_checks, judge, parse_number, ratios, show
 
 GOOD = {
     "revenue": D(48_210_000),
@@ -133,3 +133,49 @@ def test_a_tax_recovery_adds_up_too():
 
 def test_a_cross_check_without_its_figures_is_left_out():
     assert cross_checks({"revenue": D(5)}, D(1)) == []
+
+
+def _results(now: dict, before: dict | None = None, limits=()) -> dict:
+    def ratio(value):
+        return {"value": None, "why": value} if value and "." == value[-1] else {"value": value, "why": None}
+
+    years = [{"ratios": {k: ratio(y.get(k)) for k in METRICS}} for y in (now, before) if y is not None]
+    return {"years": years, "limits": [{"id": i, "outcome": o, "actual": a} for i, o, a in limits]}
+
+
+@pytest.mark.parametrize(("metric", "now", "before", "way"), [
+    ("dscr", "1.40", "1.20", "better"),
+    ("dscr", "1.20", "1.40", "worse"),
+    ("debt_to_equity", "1.54", "1.79", "better"),  # less debt is better
+    ("debt_to_ebitda", "3.10", "2.50", "worse"),
+    ("current_ratio", "1.41", "1.40", "same"),
+    ("dscr", "-0.50", "-1.00", "better"),
+    ("dscr", "1,200.00", "900.00", "better"),
+    ("debt_to_ebitda", NO_EBITDA, "2.50", "worse"),
+    ("debt_to_ebitda", "2.50", NO_EBITDA, "better"),
+    ("debt_to_ebitda", NO_EBITDA, NO_EBITDA, None),
+    ("debt_to_ebitda", NO_EBITDA, None, None),
+    ("dscr", "1.20", None, None),
+])  # fmt: skip
+def test_better_or_worse_than_the_year_before(metric, now, before, way):
+    assert compare(_results({metric: now}, {metric: before}), [])["ratios"][metric] == way
+
+
+def test_one_year_has_nothing_to_compare():
+    assert compare(_results({"dscr": "1.40"}), []) == {"ratios": {}, "room": []}
+
+
+@pytest.mark.parametrize(("metric", "kind", "limit", "actual", "outcome", "percent"), [
+    ("dscr", "min", "1.25", "1.43", "pass", 12),  # 12.58, and never rounded up
+    ("debt_to_ebitda", "max", "3.5", "2.80", "pass", 20),
+    ("dscr", "min", "1.25", "1.2501", "close", 0),
+    ("dscr", "min", "1.25", "1.10", "breach", None),
+    ("current_ratio", "min", "1.20", "1.50", "pass", None),  # not about EBITDA
+    ("debt_to_ebitda", "max", "3.5", "0.00", "pass", None),  # no debt, so nothing to break
+    ("debt_to_ebitda", "max", "3.5", None, "unknown", None),
+])  # fmt: skip
+def test_how_far_ebitda_can_fall(metric, kind, limit, actual, outcome, percent):
+    found = compare(
+        _results({}, limits=[(1, outcome, actual)]), [{"id": 1, "metric": metric, "kind": kind, "value": limit}]
+    )
+    assert found["room"] == ([] if percent is None else [{"id": 1, "percent": percent}])

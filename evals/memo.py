@@ -21,7 +21,7 @@ from decimal import Decimal
 
 import httpx
 from navigator_engine.clients import HarbourClient, LighthouseClient
-from navigator_engine.credit_maths import FIGURES, METRICS, UNITS, work_out
+from navigator_engine.credit_maths import FIGURES, METRICS, UNITS, compare, work_out
 from navigator_engine.credit_reading import CannotRead, ask_json
 from navigator_engine.memo_writing import CREDIT_MEMO, SECTIONS, Draft, write_memo
 from northstar_contracts import SearchRequest
@@ -60,7 +60,7 @@ class _Verdict(BaseModel):
 
 def review_of(case: dict) -> dict:
     """The confirmed review of this borrower, with every figure right."""
-    statements, _ = credit_docs(case)
+    statements, terms = credit_docs(case)
     figures = []
     for name, value in case["figures"].items():
         key, year = name.split()
@@ -76,9 +76,11 @@ def review_of(case: dict) -> dict:
         for i, (metric, kind, value) in enumerate(case["limits"], start=1)
     ]  # fmt: skip
     years = sorted({f["year"] for f in figures}, reverse=True)[:2]
+    results = work_out(years, figures, limits)
     return {
         "id": case["id"], "borrower": case["statements"].split(".")[0], "years": years, "figures": figures,
-        "limits": limits, "results": work_out(years, figures, limits), "concerns": [], "names": FIGURES,
+        "statement_docs": [statements], "terms_docs": [terms], "limits": limits, "results": results,
+        "trends": compare(results, limits), "concerns": [], "names": FIGURES,
         "metrics": {k: {"label": m.label} for k, m in METRICS.items()},
     }  # fmt: skip
 
@@ -139,6 +141,22 @@ def profile_id(case: dict) -> str:
     return f"eval-memo-{case['id']}-profile"
 
 
+def load_borrowers(client: httpx.Client, borrowers: list[dict], profiles: dict[str, str] | None = None) -> bool:
+    """Put their documents in Harbour. False, with a word on why, when that did not work."""
+    counts = {"seeded": 0, "skipped": 0, "failed": 0}
+    texts = [
+        (doc_id, "eval:credit", text)
+        for b in borrowers
+        for doc_id, text in zip(credit_docs(b), (b["statements"], b["terms"]), strict=True)
+    ] + [(doc_id, "eval:memo", text) for doc_id, text in (profiles or {}).items()]
+    for doc_id, source, text in texts:
+        # The extra line keeps it apart from the sample data, because Harbour refuses the same text twice.
+        _ingest_one(client, doc_id, source, f"{text}\nCopy for the accuracy test.", ROLES, counts)
+    if counts["failed"]:
+        print(f"Could not load the documents: {counts}")
+    return not counts["failed"]
+
+
 def main() -> int:
     show = "--show" in sys.argv
     runs = next((int(a) for a in sys.argv[1:] if a.isdigit()), 1)
@@ -147,18 +165,8 @@ def main() -> int:
         if not harbour_reachable(client):
             print("Harbour is not reachable. Start the services (scripts/dev.sh) and retry.")
             return 2
-        counts = {"seeded": 0, "skipped": 0, "failed": 0}
-        for case in cases:
-            borrower = borrowers[case["id"]]
-            texts = zip(credit_docs(borrower), (borrower["statements"], borrower["terms"]), strict=True)
-            # The extra line keeps it apart from the sample data, because Harbour refuses the same text twice.
-            for doc_id, text in texts:
-                _ingest_one(client, doc_id, "eval:credit", f"{text}\nCopy for the accuracy test.", ROLES, counts)
-            if case["profile"]:
-                text = f"{case['profile']}\nCopy for the accuracy test."
-                _ingest_one(client, profile_id(case), "eval:memo", text, ROLES, counts)
-        if counts["failed"]:
-            print(f"Could not load the documents: {counts}")
+        profiles = {profile_id(c): c["profile"] for c in cases if c["profile"]}
+        if not load_borrowers(client, [borrowers[c["id"]] for c in cases], profiles):
             return 2
 
     harbour, lighthouse = HarbourClient(HARBOUR_URL), LighthouseClient(LIGHTHOUSE_URL, timeout=120.0)

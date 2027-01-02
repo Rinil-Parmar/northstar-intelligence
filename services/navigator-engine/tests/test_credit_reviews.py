@@ -303,3 +303,13 @@ def test_an_unconfirmed_review_can_be_deleted(api):
     assert api.delete(f"/v1/credit-reviews/{review_id}", headers=RIYA).status_code == 200
     assert _get(api, review_id).status_code == 404
     assert api.get("/v1/credit-reviews/log/verify", headers=AVNI).json()["intact"]
+
+
+def test_a_review_says_what_got_better_and_how_much_room_is_left(api):
+    review_id = _read(api)
+    found = _get(api, review_id).json()
+    assert found["trends"]["ratios"]["debt_to_equity"] == "better"  # 1.54 after 1.79
+    assert found["trends"]["ratios"]["dscr"] == "same"  # 2.20 after 2.19
+    assert found["trends"]["room"] == [{"id": 1, "percent": 43}]  # 2.20 down to 1.25
+    _confirm(api, review_id)
+    assert _get(api, review_id).json()["trends"] == found["trends"]

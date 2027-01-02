@@ -16,7 +16,7 @@ I built it to answer one question: what does it take before a bank can let its s
 | Feature | What you get |
 |---|---|
 | Notebooks | Ask questions about the documents you choose. The answer streams in with a source for each fact, and says so when something is not in the documents. |
-| Credit Review | The AI copies a borrower's figures and loan limits out of its statements. Code checks each number against its passage and works out the ratios, and a person confirms them. |
+| Credit Review | The AI copies a borrower's figures and loan limits out of its statements. Code checks each number against its passage and works out the ratios, and a person confirms them. It shows what got better or worse, and suggests questions for the borrower. |
 | Credit memo | A first draft from a confirmed review, where every sentence needs a source. A person writes the recommendation and a colleague approves the memo. |
 | Portfolio | Every reviewed borrower on one screen, the ones that break a limit first. |
 | Pages | Write a document with its sources, have a colleague approve that exact version, and download it as a PDF. |
@@ -36,7 +36,8 @@ I built it to answer one question: what does it take before a bank can let its s
 - Guardrails against prompt injection, hidden instructions in documents, requests for personal investment advice, and
   private data in answers. An extra AI check catches reworded attacks.
 - An inventory of every model and agent, with its owner, risk tier, tests and reviews.
-- Tokens and cost of every request, with a monthly budget and a rate limit for each person and each agent.
+- Tokens and cost of every request, with a monthly budget and a rate limit for each person and each agent. Finance asks for
+  a higher budget and Compliance approves it.
 - An evidence file for [OSFI guideline E-23](https://www.osfi-bsif.gc.ca/en/guidance/guidance-library/guideline-e-23-model-risk-management-2027), the Canadian
   regulator's rules for model risk. It lists its own gaps first.
 

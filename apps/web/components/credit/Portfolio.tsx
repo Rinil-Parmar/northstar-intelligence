@@ -170,6 +170,11 @@ function Findings({ b }: { b: CreditBorrower }) {
       ) : (
         b.unknown === 0 && <p className="mt-2 text-[13px] text-emerald-800">Within every limit we can check.</p>
       )}
+      {b.better + b.worse > 0 && (
+        <p className="mt-2 text-[12px] text-slate-600">
+          Ratios next to the year before: {[b.worse > 0 && `${b.worse} worse`, b.better > 0 && `${b.better} better`].filter(Boolean).join(", ")}.
+        </p>
+      )}
       {rest && <p className="mt-2 text-[12px] text-slate-500">Limits: {rest}.</p>}
     </>
   );

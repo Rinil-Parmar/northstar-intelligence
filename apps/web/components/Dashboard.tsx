@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Skeleton, SkeletonLines } from "@/components/Skeleton";
+import { BudgetWarning } from "@/components/TokenBudget";
 import { agentName, changeText } from "@/lib/agents";
 import { queries } from "@/lib/queries";
 import type { Approval } from "@/lib/types";
@@ -208,6 +209,8 @@ export function Dashboard({ user, isCompliance }: { user: { name: string; email:
           </h1>
           <p className="mt-1 text-sm text-slate-500">Platform overview{updatedAt > 0 && ` · as of ${new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}</p>
         </div>
+
+        <BudgetWarning metrics={metrics} />
 
         {/* Pillar cards */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">

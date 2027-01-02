@@ -148,6 +148,8 @@ export interface MetricsResponse {
   tokens_remaining: number;
   cost_usd: number;
   budget_resets_on?: string;
+  budget_low?: boolean; // 80% is used
+  budget_raised?: { normal: number; asked_by: string; approved_by: string } | null; // only for this month
   // Since day one. Added up from the audit log, so it never starts again.
   tokens_total?: number;
   cost_usd_total?: number;
@@ -197,7 +199,7 @@ export interface GuardrailInfo {
 // A control change waiting for, or decided by, a second person in Compliance.
 export interface ControlChange {
   id: string;
-  kind: "guardrail" | "agent" | "review";
+  kind: "guardrail" | "agent" | "review" | "budget";
   target: string;
   turn_on: boolean;
   reason: string;
@@ -209,6 +211,7 @@ export interface ControlChange {
   mine: boolean;
   result: ReviewResult | null; // only for a review
   next_review: string | null;
+  tokens: number | null; // only for a budget
 }
 
 // The evidence for OSFI E-23, as Lighthouse gathers it.
@@ -442,6 +445,8 @@ export interface CreditBorrower {
   watch: CreditWatch[];
   unknown: number;
   by_hand: number;
+  better: number; // ratios, next to the year before
+  worse: number;
   next_due: string | null; // a day, such as 2027-03-31
   overdue: boolean;
   due_soon: boolean;
@@ -480,10 +485,21 @@ export interface CreditLimit extends CreditEntry {
 }
 
 export interface CreditEvent {
-  event: "started" | "read" | "changed" | "confirmed" | "reopened" | "deleted";
+  event: "started" | "read" | "changed" | "confirmed" | "reopened" | "questions" | "deleted";
   actor: string;
   note: string | null;
   at: string;
+}
+
+export type CreditTrend = "better" | "worse" | "same";
+
+export interface CreditQuestion {
+  id: number;
+  question: string;
+  why: string;
+  facts: string[]; // written by code, from the confirmed figures
+  sources: [string, number][]; // document and passage
+  useful: boolean | null;
 }
 
 export interface CreditReview {
@@ -509,6 +525,11 @@ export interface CreditReview {
     }[];
     limits: { id: number; outcome: CreditOutcome; actual: string | null; why: string | null }[];
   };
+  trends: {
+    ratios: Record<string, CreditTrend | null>; // next to the year before, empty when there is only one year
+    room: { id: number; percent: number }[]; // how far EBITDA can fall before the limit breaks
+  };
+  questions: CreditQuestion[];
   concerns: string[];
   open: number; // how many entries still need a person
   names: Record<string, string>;

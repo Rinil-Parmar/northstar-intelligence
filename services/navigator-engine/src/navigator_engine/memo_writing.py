@@ -74,17 +74,29 @@ def allowed(limit: dict[str, Any]) -> str:
     return f"at {'least' if limit['kind'] == 'min' else 'most'} {limit['printed'] or limit['value']}"
 
 
-def _source(entry: dict[str, Any]) -> tuple[str, int] | None:
+def source_of(entry: dict[str, Any]) -> tuple[str, int] | None:
     return (entry["doc_id"], entry["passage"]) if entry["doc_id"] and entry["passage"] is not None else None
 
 
-def _year_figures(review: dict[str, Any]) -> list[Sentence]:
+def compared(name: str, now: Decimal, before: Decimal | None, year: int | None) -> str:
+    """A figure next to the year before, in a sentence."""
+    said = f"{name} was {_money(now)}"
+    if before is not None and before > 0 and now >= 0:
+        by = ((now - before) / before * 100).quantize(Decimal("0.1"), ROUND_HALF_UP)
+        change = f"{'up' if by > 0 else 'down'} {abs(by)}% from" if by else "about the same as"
+        said += f", {change} {_money(before)} in fiscal {year}"
+    elif before is not None:  # from or to a loss, a percentage says nothing
+        said += f", after {_money(before)} in fiscal {year}"
+    return f"{said}."
+
+
+def year_figures(review: dict[str, Any]) -> list[Sentence]:
     """Revenue, EBITDA and net income next to the year before."""
     values: dict[str, dict[int, Decimal]] = {"ebitda": {}}
     sources: dict[str, list[tuple[str, int]]] = {}
     for f in review["figures"]:
         values.setdefault(f["key"], {})[f["year"]] = Decimal(f["value"])
-        if source := _source(f):
+        if source := source_of(f):
             sources.setdefault(f["key"], []).append(source)
     for y in review["results"]["years"]:
         if y["ebitda"] is not None:
@@ -97,14 +109,8 @@ def _year_figures(review: dict[str, Any]) -> list[Sentence]:
         before = values.get(key, {}).get(earlier[0]) if earlier else None
         if now is None:
             continue
-        said = f"{name} was {_money(now)}"
-        if before is not None and before > 0 and now >= 0:
-            by = ((now - before) / before * 100).quantize(Decimal("0.1"), ROUND_HALF_UP)
-            change = f"{'up' if by > 0 else 'down'} {abs(by)}% from" if by else "about the same as"
-            said += f", {change} {_money(before)} in fiscal {earlier[0]}"
-        elif before is not None:  # from or to a loss, a percentage says nothing
-            said += f", after {_money(before)} in fiscal {earlier[0]}"
-        out.append(Sentence(f"{said}.", list(dict.fromkeys(sources.get(key, [])))))
+        said = compared(name, now, before, earlier[0] if earlier else None)
+        out.append(Sentence(said, list(dict.fromkeys(sources.get(key, [])))))
     return out
 
 
@@ -171,9 +177,9 @@ _WORDS = dict(
     )
 )
 _WORD_NUMBER = re.compile(rf"\b({'|'.join(_WORDS)})\b", re.IGNORECASE)
-_NO_SIZE = re.compile(r"\$\s?\d[\d,.]*\d(?!\s*(?:thousand|million|billion|%|\d))", re.IGNORECASE)
+NO_SIZE = re.compile(r"\$\s?\d[\d,.]*\d(?![.,]?\d)(?!\s*(?:thousand|million|billion|%))", re.IGNORECASE)
 
-_ADVICE = re.compile(
+ADVICE = re.compile(
     r"\brecommend|\bwe (?:advise|suggest|propose)\b"
     r"|\bshould (?:be )?(?:approve|decline|renew|waive|extend|grant|increase|refuse)d?\b",
     re.IGNORECASE,
@@ -191,20 +197,20 @@ _JUDGES = re.compile(
 _SECOND = re.compile(r"(?<!\bLtd)(?<!\bInc)(?<!\bCorp)(?<!\bCo)(?<!\bSt)(?<!\bNo)(?<!\bMr)(?<!\bMs)[.!?]\s+(?=[A-Z])")
 
 
-def _same(number: str) -> str:
+def same_number(number: str) -> str:
     """2.50 and 2.5 are the same number, and so are 1,200 and 1200."""
     return f"{Decimal(number.replace(',', '')).normalize():f}"
 
 
-def _numbers(text: str) -> set[str]:
+def numbers_in(text: str) -> set[str]:
     words = {_WORDS[w.lower()] for w in _WORD_NUMBER.findall(text)}
-    return {_same(n) for n in _NUMBER.findall(text)} | words
+    return {same_number(n) for n in _NUMBER.findall(text)} | words
 
 
 def _confirmed(review: dict[str, Any]) -> set[str]:
     """The confirmed figures as the statements print them. Shorter ones could be a number of anything."""
     printed = (n for f in review["figures"] if f["printed"] for n in _NUMBER.findall(f["printed"]))
-    return {_same(n) for n in printed if len(re.sub(r"\D", "", n)) > 2}
+    return {same_number(n) for n in printed if len(re.sub(r"\D", "", n)) > 2}
 
 
 def _check(out: _SentenceOut, hits: list[SearchHit], confirmed: set[str], scaled: set[str]) -> Sentence:
@@ -217,7 +223,7 @@ def _check(out: _SentenceOut, hits: list[SearchHit], confirmed: set[str], scaled
         raise _LeaveOut("more than one sentence")
     if "tok_" in text:  # stands for private data in Harbour's vault
         raise _LeaveOut("private data")
-    if _ADVICE.search(text):
+    if ADVICE.search(text):
         raise _LeaveOut("advice")
     if _WEIGHS.search(text):
         raise _LeaveOut("weighs instead of reports")
@@ -225,11 +231,11 @@ def _check(out: _SentenceOut, hits: list[SearchHit], confirmed: set[str], scaled
         raise _LeaveOut("judges a limit")
 
     read = [hits[p - 1] for p in out.passages]
-    if {_same(n) for n in _NUMBER.findall(text)} & confirmed:
+    if {same_number(n) for n in _NUMBER.findall(text)} & confirmed:
         raise _LeaveOut("a figure of the statements")
-    if _numbers(text) - set().union(*(_numbers(h.content) for h in read)):
+    if numbers_in(text) - set().union(*(numbers_in(h.content) for h in read)):
         raise _LeaveOut("number not in its source")
-    if _NO_SIZE.search(text) and any(h.doc_id in scaled for h in read):
+    if NO_SIZE.search(text) and any(h.doc_id in scaled for h in read):
         raise _LeaveOut("amount without thousands or millions")
 
     text = text[0].upper() + text[1:]
@@ -250,7 +256,7 @@ class Draft:
         return sum(len(s) for s in self.sections.values())
 
 
-def _fetch(doc_ids: list[str], roles: list[str], retrieval: RetrievalClient) -> tuple[list[SearchHit], list[dict]]:
+def fetch(doc_ids: list[str], roles: list[str], retrieval: RetrievalClient) -> tuple[list[SearchHit], list[dict]]:
     hits: dict[tuple[str, int], SearchHit] = {}
     totals: dict[str, int] = {}
     for query in _QUERIES:
@@ -279,7 +285,7 @@ def write_memo(
     retrieval: RetrievalClient,
     inference: InferenceGateway,
 ) -> Draft:
-    hits, documents = _fetch(doc_ids, roles, retrieval)
+    hits, documents = fetch(doc_ids, roles, retrieval)
     prompt = _PROMPT.format(
         borrower=review["borrower"],
         year=review["years"][0],
@@ -302,7 +308,7 @@ def write_memo(
             if good.text not in said:
                 said.add(good.text)
                 kept.append(good)
-    numbers = set().union(*(_numbers(h.content) for h in hits))
+    numbers = set().union(*(numbers_in(h.content) for h in hits))
     draft = Draft(sections, numbers, documents, model_id, removed.total())
     logger.info("memo sentences: kept=%s left_out=%s", draft.kept, dict(removed))
     return draft
@@ -373,7 +379,7 @@ def _summary(review: dict[str, Any]) -> list[Node]:
     if review["limits"]:
         rows = [
             [
-                [_text(_limit_name(x)), *_refs([s] if (s := _source(x)) else [])],
+                [_text(_limit_name(x)), *_refs([s] if (s := source_of(x)) else [])],
                 [_text(allowed(x).capitalize())],
                 [_text(results[x["id"]]["actual"] or "Not known")],
                 [_text(_OUTCOMES[outcome[x["id"]]], *(["bold"] if outcome[x["id"]] == "breach" else []))],
@@ -396,7 +402,7 @@ def _summary(review: dict[str, Any]) -> list[Node]:
     for key, name in review["names"].items():
         found = [figures.get((key, y)) for y in years]
         if any(found):
-            refs = _refs(s for f in found if f and (s := _source(f)))
+            refs = _refs(s for f in found if f and (s := source_of(f)))
             values = [[_text(_money(Decimal(f["value"])) if f else "Not found")] for f in found]
             rows.append([[_text(name), *refs], *values])
     return nodes + [_h(3, "Confirmed figures"), _table(["Figure", *heads], rows)]
@@ -417,7 +423,7 @@ def _limit_risks(review: dict[str, Any]) -> list[list[Node]]:
                 said = f"{_limit_name(x)} is {result['actual']}, {side} {limit}."
             else:
                 said = f"{_limit_name(x)} breaks {limit}. {result['why']}"
-            out.append([_text(said), *_refs([s] if (s := _source(x)) else [])])
+            out.append([_text(said), *_refs([s] if (s := source_of(x)) else [])])
     return out
 
 
@@ -452,7 +458,7 @@ def build(review: dict[str, Any], draft: Draft, written: dict[str, list[Node]]) 
     guard = plain_text({"type": "doc", "content": content[1:]})
     for key, title in SECTIONS.items():
         content.append(_h(2, title))
-        said = [*(_year_figures(review) if key == "year" else []), *draft.sections[key]]
+        said = [*(year_figures(review) if key == "year" else []), *draft.sections[key]]
         sentences = [[_text(s.text), *_refs(s.sources)] for s in said]
         if key == "risks":
             sentences = _limit_risks(review) + sentences
@@ -483,8 +489,9 @@ def build(review: dict[str, Any], draft: Draft, written: dict[str, list[Node]]) 
     # Not from what a person wrote, or a number they made up would count as known once we draft again.
     typed = [n for nodes in written.values() for n in nodes]
     ours = [n for n in content if not any(n is t for t in typed)]
-    numbers = draft.numbers | _numbers(plain_text({"type": "doc", "content": ours}))
-    return body, {"to_write": to_write, "summary": guard, "numbers": sorted(numbers)}
+    numbers = draft.numbers | numbers_in(plain_text({"type": "doc", "content": ours}))
+    sentences = [x.text for kept in draft.sections.values() for x in kept]
+    return body, {"to_write": to_write, "summary": guard, "numbers": sorted(numbers), "sentences": sentences}
 
 
 # --- Checking the page again after a person worked on it ---
@@ -537,6 +544,6 @@ def unknown_numbers(body: Node, drafted: dict[str, Any]) -> list[dict[str, str]]
     for line in plain_text(body).split("\n"):
         without = _DATE.sub(lambda m: " " * len(m[0]), line)
         for m in _NUMBER.finditer(without):
-            if _same(m[0]) not in known:
+            if same_number(m[0]) not in known:
                 out.append({"number": m[0], "around": line[max(m.start() - 50, 0) : m.end() + 40].strip()})
     return out[:_MOST]

@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .access import Reader
+from .credit_maths import compare
 from .credit_store import content_hash, readable_reviews, stands
 from .db import CreditEvent, CreditMemo, CreditReview, Page, PageVersion
 
@@ -100,6 +101,8 @@ def _row(
         "next_due": None,
         "overdue": False,
         "due_soon": False,
+        "better": 0,
+        "worse": 0,
         "memo": memo,
     }
     if r.status != "confirmed":
@@ -111,11 +114,14 @@ def _row(
     unknown = outcomes.count("unknown")
     level = "breach" if "breach" in outcomes else "watch" if watch else "unknown" if unknown else "ok"
     due = r.next_due
+    ways = list(compare(r.results, r.limits)["ratios"].values())
     return row | {
         "level": level,
         "watch": watch,
         "unknown": unknown,
         "by_hand": outcomes.count("by_hand"),
+        "better": ways.count("better"),
+        "worse": ways.count("worse"),
         "next_due": due.isoformat() if due else None,
         "overdue": due is not None and due < today,
         "due_soon": due is not None and due <= today + SOON,
