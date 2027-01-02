@@ -153,7 +153,7 @@ def create_app(
         except RedisError:
             return  # a warning is not worth stopping a request for
         if first:
-            logger.warning("token budget is running low: used=%s limit=%s", used, limit)
+            logger.warning("monthly AI budget is running low: used=%s limit=%s", used, limit)
 
     def admit(req: InferenceRequest, trace_id: str) -> Admitted:
         """Every check that runs before a model is called, whichever way the answer is delivered."""

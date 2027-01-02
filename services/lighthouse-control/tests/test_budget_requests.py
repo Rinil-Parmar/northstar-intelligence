@@ -142,5 +142,5 @@ def test_a_warning_at_eighty_percent_and_only_once(client, session_factory, capl
             assert _infer(client) == 200
     assert client.get("/v1/metrics").json()["budget_low"] is True
     assert [r.message for r in caplog.records if "running low" in r.message] == [
-        "token budget is running low: used=800 limit=1000"
+        "monthly AI budget is running low: used=800 limit=1000"
     ]
