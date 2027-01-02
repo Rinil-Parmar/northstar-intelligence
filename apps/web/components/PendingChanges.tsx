@@ -7,8 +7,8 @@ import { useToast } from "@/components/Toast";
 import { changeText } from "@/lib/agents";
 import type { ControlChange, GuardrailInfo } from "@/lib/types";
 
-// Control changes one Compliance officer asked for and a different one has to approve. The person who asked
-// can only take it back. Lighthouse enforces both; this only decides which buttons make sense.
+// Control changes one person asked for and a different one in Compliance has to approve. Finance asks for budget,
+// Compliance for the rest. The person who asked can only take it back. Lighthouse enforces both; this only decides which buttons make sense.
 export function PendingChanges({
   changes,
   total,
@@ -70,7 +70,7 @@ export function PendingChanges({
                 {new Date(c.proposed_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
               </div>
             </div>
-            {canManage && (
+            {(canManage || c.mine) && (
               <div className="flex flex-shrink-0 gap-2">
                 {!c.mine && (
                   <button

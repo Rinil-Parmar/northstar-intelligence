@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from . import ai_edits
 from .access import Reader, Refused
 from .credit_store import LENDING_ROLES, still_confirmed
 from .db import CreditMemo, PageVersion
@@ -71,12 +72,18 @@ def check_decide(s: Session, v: PageVersion, me: Reader, approve: bool) -> None:
         raise Refused(409, f"{_OUTDATED} Send it back to the author.")
 
 
+def count_edits(s: Session, v: PageVersion) -> None:
+    """Called when a memo is approved: how much of what the AI wrote is still there."""
+    memo = s.get(CreditMemo, v.id)
+    if memo is not None and memo.drafted.get("sentences"):
+        ai_edits.record(s, ai_edits.MEMO, v.id, ai_edits.memo_edits(memo.drafted["sentences"], v.body))
+
+
 def copy_to(s: Session, old: PageVersion, new: PageVersion) -> None:
     """A new version of a memo is still a memo from the same figures."""
     memo = s.get(CreditMemo, old.id)
     if memo is not None:
+        drafted = memo.drafted | {"sentences": []}  # they were counted when the old version was approved
         s.add(
-            CreditMemo(
-                version_id=new.id, review_id=memo.review_id, review_hash=memo.review_hash, drafted=memo.drafted
-            )
+            CreditMemo(version_id=new.id, review_id=memo.review_id, review_hash=memo.review_hash, drafted=drafted)
         )

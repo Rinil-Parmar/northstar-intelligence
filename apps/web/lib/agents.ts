@@ -27,8 +27,14 @@ export const REVIEW_RESULTS: Record<ReviewResult, string> = {
 };
 
 /** What someone asked for, in one line. */
+/** "January 2027", from 2027-01. */
+function monthName(month: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString([], { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
 export function changeText(c: ControlChange, guardrails?: GuardrailInfo[] | null): string {
   if (c.kind === "agent") return `Restart ${agentName(c.target)}`;
   if (c.kind === "review") return `Review of ${agentName(c.target)}: ${c.result ? REVIEW_RESULTS[c.result] : "no result"}`;
+  if (c.kind === "budget") return `Raise the token budget for ${monthName(c.target)} to ${(c.tokens ?? 0).toLocaleString("en-CA")}`;
   return `Turn ${c.turn_on ? "on" : "off"} ${guardrails?.find((g) => g.key === c.target)?.name ?? c.target}`;
 }

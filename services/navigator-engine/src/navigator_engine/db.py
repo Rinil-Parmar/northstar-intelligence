@@ -199,6 +199,8 @@ class CreditReview(Base):
     # The worked-out ratios as they were confirmed, so a later change to the maths cannot change an old review.
     results: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     model_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # What the AI read, before a person changed anything. Empty for reviews from before T-050.
+    ai_read: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)  # goes up with every change
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Set when it is confirmed. Not part of the content hash, because a memo does not depend on it. The note on
@@ -254,6 +256,41 @@ class CreditMemo(Base):
     drafted: Mapped[dict] = mapped_column(JSON)
 
 
+class CreditQuestion(Base):
+    """A question the AI suggests asking the borrower, and whether the analyst found it useful."""
+
+    __tablename__ = "nav_credit_question"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    review_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("nav_credit_review.id", ondelete="CASCADE"), index=True
+    )
+    review_hash: Mapped[str] = mapped_column(String(64))  # the figures it was asked about
+    question: Mapped[str] = mapped_column(Text)
+    why: Mapped[str] = mapped_column(Text)
+    facts: Mapped[list] = mapped_column(JSON)  # what code said that it is based on
+    sources: Mapped[list] = mapped_column(JSON)  # [document, passage]
+    model_id: Mapped[str] = mapped_column(String(80))
+    useful: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # None until somebody says
+    marked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AiEdit(Base):
+    """How much of the AI's work people kept in one confirmed review or approved memo. See ai_edits."""
+
+    __tablename__ = "nav_ai_edit"
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)  # figures | memo
+    subject: Mapped[str] = mapped_column(String(36), primary_key=True)  # the review or the version of the page
+    kept: Mapped[int] = mapped_column(Integer)
+    changed: Mapped[int] = mapped_column(Integer)
+    removed: Mapped[int] = mapped_column(Integer)
+    added: Mapped[int] = mapped_column(Integer)
+    counted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), index=True
+    )
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, future=True)
 
@@ -268,6 +305,7 @@ def init_db(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE nav_notebook ADD COLUMN IF NOT EXISTS doc_ids JSON"))
         conn.execute(text("ALTER TABLE nav_credit_review ADD COLUMN IF NOT EXISTS next_due DATE"))
+        conn.execute(text("ALTER TABLE nav_credit_review ADD COLUMN IF NOT EXISTS ai_read JSON"))
         conn.execute(
             text(
                 "ALTER TABLE nav_notebook_message "

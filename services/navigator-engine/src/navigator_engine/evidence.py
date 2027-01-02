@@ -13,7 +13,8 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import sessionmaker
 
 from . import credit_store, page_store
-from .db import AgentRun, CreditEvent, CreditMemo, PageEvent, PageVersion
+from .ai_edits import FIGURES, MEMO
+from .db import AgentRun, AiEdit, CreditEvent, CreditMemo, CreditQuestion, PageEvent, PageVersion
 
 _DECISIONS = {
     "approve": "Agent answers a person approved",
@@ -33,6 +34,13 @@ def evidence(sf: sessionmaker, start: datetime, end: datetime) -> PillarEvidence
     def events(record: type, event: str) -> Select:
         return select(func.count()).select_from(record).where(record.event == event, *within(record.created_at))
 
+    def edits(kind: str, column: Any) -> Select:
+        return select(func.sum(column)).where(AiEdit.kind == kind, *within(AiEdit.counted_at))
+
+    def marked(useful: bool) -> Select:
+        q = CreditQuestion
+        return select(func.count()).select_from(q).where(q.useful.is_(useful), *within(q.marked_at))
+
     memos = (
         events(PageEvent, "approved")
         .join(PageVersion, (PageVersion.page_id == PageEvent.page_id) & (PageVersion.number == PageEvent.version))
@@ -45,6 +53,15 @@ def evidence(sf: sessionmaker, start: datetime, end: datetime) -> PillarEvidence
         "Pages a second person approved, memos included": events(PageEvent, "approved"),
         "Pages a second person sent back": events(PageEvent, "returned"),
         "Approved pages downloaded as a PDF": events(PageEvent, "downloaded"),
+        "Figures and limits by the AI that people kept": edits(FIGURES, AiEdit.kept),
+        "Figures and limits by the AI that people corrected": edits(FIGURES, AiEdit.changed),
+        "Figures and limits by the AI that people removed": edits(FIGURES, AiEdit.removed),
+        "Figures and limits people added that the AI missed": edits(FIGURES, AiEdit.added),
+        "Memo sentences by the AI that people kept": edits(MEMO, AiEdit.kept),
+        "Memo sentences by the AI that people reworded": edits(MEMO, AiEdit.changed),
+        "Memo sentences by the AI that people removed": edits(MEMO, AiEdit.removed),
+        "Suggested questions people found useful": marked(True),
+        "Suggested questions people did not find useful": marked(False),
         "Agent answers waiting for a person now": select(func.count())
         .select_from(AgentRun)
         .where(AgentRun.status == "awaiting_human"),

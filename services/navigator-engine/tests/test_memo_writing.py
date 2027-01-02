@@ -9,6 +9,7 @@ from northstar_contracts import DocumentRead, InferenceResponse, SearchHit, Sear
 
 from navigator_engine.credit_maths import FIGURES, METRICS
 from navigator_engine.memo_writing import (
+    NO_SIZE,
     build,
     part,
     summary_changed,
@@ -144,6 +145,16 @@ def test_a_sentence_that_holds_up_is_kept(text, passages):
 ])  # fmt: skip
 def test_a_sentence_that_does_not_hold_up_is_left_out(text, passages):
     assert _kept(text, *passages) == []
+
+
+@pytest.mark.parametrize(("text", "bare"), [
+    ("It has $120.0 million of orders.", False),
+    ("It has $1,200 thousand of orders.", False),
+    ("It has $1,200 of orders.", True),
+    ("It has $120.5.", True),
+])  # fmt: skip
+def test_an_amount_without_its_size_is_recognized(text, bare):
+    assert bool(NO_SIZE.search(text)) is bare
 
 
 def test_what_was_left_out_is_counted():

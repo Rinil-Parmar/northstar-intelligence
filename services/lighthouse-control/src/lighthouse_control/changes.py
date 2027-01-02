@@ -1,7 +1,8 @@
 """Control changes that need two people: one Compliance officer asks, a different one approves.
 
-Covers turning a guardrail on or off, restarting a stopped agent, and signing off the review of a model or an
-agent. Stopping an agent is not here on purpose: a brake that waits for a second signature is not a brake.
+Covers turning a guardrail on or off, restarting a stopped agent, signing off the review of a model or an agent,
+and a higher token budget for this month, which Finance asks for. Stopping an agent is not here on purpose: a
+brake that waits for a second signature is not a brake.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .audit import add_audit
+from .budget import BUDGET, MOST_TIMES, limit_now, this_month
 from .db import ControlChange
 from .guardrail_registry import GuardrailRegistry
 from .inventory import inventory
@@ -45,6 +47,8 @@ def _asked_for(c: ControlChange) -> str:
             f"sign off '{c.target}' as {_RESULTS[d['result']]}, next review by {d['next_review']}, "
             f"description {d['fingerprint'][:16]}"
         )
+    if c.kind == BUDGET:
+        return f"raise the token budget for {c.target} to {c.details['tokens']:,}"
     return f"turn {'on' if c.turn_on else 'off'} guardrail '{c.target}'"
 
 
@@ -66,14 +70,18 @@ def _view(c: ControlChange, viewer: str) -> dict[str, Any]:
         "decided_by": c.decided_by,
         "decided_at": c.decided_at.isoformat() if c.decided_at else None,
         "mine": c.proposed_by == viewer,
-        "result": c.details["result"] if c.details else None,
-        "next_review": c.details["next_review"] if c.details else None,
+        "result": (c.details or {}).get("result"),
+        "next_review": (c.details or {}).get("next_review"),
+        "tokens": (c.details or {}).get("tokens"),
     }
 
 
 class ControlChanges:
-    def __init__(self, sf: sessionmaker, guard: GuardrailRegistry, killswitch: KillSwitch) -> None:
+    def __init__(
+        self, sf: sessionmaker, guard: GuardrailRegistry, killswitch: KillSwitch, normal_budget: int
+    ) -> None:
         self._sf = sf
+        self._normal_budget = normal_budget
         self._guard = guard
         self._killswitch = killswitch
 
@@ -110,6 +118,32 @@ class ControlChanges:
             trace_id,
         )
 
+    def _check_budget(self, s: Session, month: str, tokens: int) -> None:
+        if month != this_month():
+            raise ChangeError(409, "That month is over, so this request no longer counts. Turn it down.")
+        limit = limit_now(s, self._normal_budget)
+        if not limit.tokens:
+            raise ChangeError(409, "There is no token limit now, so there is nothing to raise.")
+        if tokens <= limit.tokens:
+            raise ChangeError(422, f"Ask for more than the {limit.tokens:,} tokens of this month.")
+        if tokens > limit.normal * MOST_TIMES:
+            most = limit.normal * MOST_TIMES
+            raise ChangeError(422, f"Ask for at most {most:,} tokens, {MOST_TIMES} times the normal budget.")
+
+    def propose_budget(self, tokens: int, *, actor: str, reason: str, trace_id: str) -> dict[str, Any]:
+        month = this_month()
+        with self._sf() as s:
+            self._check_budget(s, month, tokens)
+        change = ControlChange(
+            kind=BUDGET, target=month, turn_on=True, reason=reason, proposed_by=actor, details={"tokens": tokens}
+        )
+        return self._ask(change, trace_id)
+
+    def asked_by(self, change_id: str) -> str | None:
+        with self._sf() as s:
+            change = s.get(ControlChange, change_id)
+            return change.proposed_by if change else None
+
     def _ask(self, change: ControlChange, trace_id: str) -> dict[str, Any]:
         actor = change.proposed_by
         with self._sf() as s:
@@ -117,7 +151,9 @@ class ControlChanges:
             try:
                 s.flush()
             except IntegrityError as e:  # the unique index allows one open request per control
-                what = "review of this" if change.kind == REVIEW else "change to this control"
+                what = {REVIEW: "review of this", BUDGET: "raise for this month"}.get(
+                    change.kind, "change to this control"
+                )
                 raise ChangeError(409, f"A {what} is already waiting for approval.") from e
             self._log(s, trace_id, f"{actor} asked to {_asked_for(change)}: {change.reason}")
             s.commit()
@@ -139,6 +175,8 @@ class ControlChanges:
                 item = inventory(s).get(change.target)
                 if item is None or item.fingerprint != change.details["fingerprint"]:
                     raise ChangeError(409, "Its description changed after this review was written. Review it again.")
+            if approve and change.kind == BUDGET:
+                self._check_budget(s, change.target, change.details["tokens"])
             what, asked = _asked_for(change), change.proposed_by
             change.status = "approved" if approve else "rejected"
             change.decided_by = actor

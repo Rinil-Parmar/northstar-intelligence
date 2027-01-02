@@ -11,14 +11,11 @@ import { Pager } from "@/components/Pager";
 import { PendingChanges } from "@/components/PendingChanges";
 import { SkeletonLines } from "@/components/Skeleton";
 import { useToast } from "@/components/Toast";
+import { TokenBudget } from "@/components/TokenBudget";
 import { AGENTS, agentName } from "@/lib/agents";
 import { queries, refreshControls } from "@/lib/queries";
 import type { AgentRegistryEntry, GuardrailInfo, GuardrailTestResult } from "@/lib/types";
 import { useLive } from "@/lib/use-live";
-
-function fmtInt(n: number): string {
-  return n.toLocaleString("en-US");
-}
 
 // What each policy decision means, in plain words, with its colour. Shared by the legend and the
 // audit badges so an operator never has to guess what "quarantine" or "halt" implies.
@@ -113,7 +110,7 @@ function OfflineNote({ what }: { what: string }) {
   );
 }
 
-export function LighthouseControl({ canManage }: { canManage: boolean }) {
+export function LighthouseControl({ canManage, canAskBudget }: { canManage: boolean; canAskBudget: boolean }) {
   const router = useRouter();
   const qc = useQueryClient();
   const [auditPage, setAuditPage] = useState(1);
@@ -413,47 +410,7 @@ export function LighthouseControl({ canManage }: { canManage: boolean }) {
             </div>
             {metrics ? (
               <div className="flex flex-col gap-3">
-                {/* Token budget: how much has been spent and how much headroom is left. */}
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.4px] text-slate-500">Token budget this month</span>
-                    <span className="text-[11px] font-semibold text-slate-700 tabular-nums">${(metrics.cost_usd ?? 0).toFixed(4)} spent</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-200">
-                    <div
-                      className="h-full rounded-full bg-blue-500"
-                      style={{ width: `${Math.min(100, ((metrics.tokens_used ?? 0) / Math.max(metrics.token_budget ?? 0, 1)) * 100).toFixed(2)}%` }}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
-                    <span>
-                      <span className="font-semibold text-slate-800">{fmtInt(metrics.tokens_used ?? 0)}</span> tokens used
-                    </span>
-                    <span>
-                      {fmtInt(metrics.tokens_remaining ?? 0)} of {fmtInt(metrics.token_budget ?? 0)} left
-                    </span>
-                  </div>
-                  {metrics.token_budget > 0 && (metrics.tokens_remaining ?? 0) <= 0 && (
-                    <div className="mt-2 rounded bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700">
-                      The budget is used up, so new requests are blocked until it starts again.
-                    </div>
-                  )}
-                  <div className="mt-1.5 text-[11px] text-slate-500">
-                    {metrics.budget_resets_on && (
-                      <p>
-                        Starts again on{" "}
-                        {new Date(metrics.budget_resets_on).toLocaleDateString([], { month: "long", day: "numeric", timeZone: "UTC" })}.
-                      </p>
-                    )}
-                    {metrics.tokens_total !== undefined && (
-                      <p>
-                        Since day one: {fmtInt(metrics.tokens_total)} tokens, ${(metrics.cost_usd_total ?? 0).toFixed(4)}.
-                      </p>
-                    )}
-                    {(metrics.rate_limit_per_min ?? 0) > 0 && <p>At most {fmtInt(metrics.rate_limit_per_min ?? 0)} requests a minute per agent.</p>}
-                    {(metrics.rate_limit_per_person ?? 0) > 0 && <p>At most {fmtInt(metrics.rate_limit_per_person ?? 0)} a minute per person.</p>}
-                  </div>
-                </div>
+                <TokenBudget metrics={metrics} canAsk={canAskBudget} waiting={changes.changes.some((c) => c.kind === "budget" && c.target === new Date().toISOString().slice(0, 7))} />
                 <div className="flex flex-wrap gap-2">
                   <Stat label="Requests" value={String(metrics.total_requests)} />
                   <Stat label="Allowed" value={String(metrics.by_decision.allow ?? 0)} tone="emerald" />

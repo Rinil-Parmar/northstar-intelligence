@@ -7,6 +7,7 @@ The rules, all kept here and not in the routes:
 - A figure or limit the checks could not find in its document is left out of the maths until a person settles
   it, and a review cannot be confirmed while one is open.
 - A confirmed review is locked, with its results. Reopening it is allowed, needs a reason, and is recorded.
+- Suggested questions belong to one set of confirmed figures, and disappear when those change.
 - Every step and every correction is on a sealed log, with a hash of what the review said at that point.
 """
 
@@ -20,12 +21,15 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, func, select
+from sqlalchemy import delete as delete_from
 from sqlalchemy.orm import Session, sessionmaker
 
+from . import ai_edits
 from .access import Reader, Refused
-from .credit_maths import EBITDA_FORMULA, FIGURES, METRICS, parse_number, work_out
+from .credit_maths import EBITDA_FORMULA, FIGURES, METRICS, compare, parse_number, work_out
+from .credit_questions import Suggested
 from .credit_reading import Reading
-from .db import CREDIT_LOG, CreditEvent, CreditMemo, CreditReview, Page, PageVersion
+from .db import CREDIT_LOG, CreditEvent, CreditMemo, CreditQuestion, CreditReview, Page, PageVersion
 
 LENDING_ROLES = ("Commercial Lending", "Risk")
 _LARGEST = Decimal(10) ** 13  # ten trillion dollars, far above any borrower
@@ -165,6 +169,7 @@ def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
             "figures": r.figures,
             "limits": r.limits,
             "results": results,
+            "trends": compare(results, r.limits),
             "concerns": _concerns(r, results),
             "open": sum(x["state"] == "unsure" for x in [*r.figures, *r.limits]),
             "names": FIGURES,
@@ -172,6 +177,7 @@ def get_review(sf: sessionmaker, me: Reader, review_id: str) -> dict[str, Any]:
             "ebitda_formula": EBITDA_FORMULA,
             "next_due": r.next_due.isoformat() if r.next_due else None,
             "memo": _memo_for(s, r.id, me),
+            "questions": _questions(s, r),
             "history": [
                 {"event": e.event, "actor": e.actor, "note": e.note, "at": e.created_at.isoformat()} for e in events
             ],
@@ -217,18 +223,68 @@ def still_confirmed(s: Session, review_id: str, confirmed_as: str, hold: bool = 
     return r is not None and r.status == "confirmed" and content_hash(r) == confirmed_as
 
 
-def for_memo(sf: sessionmaker, me: Reader, review_id: str) -> tuple[dict[str, Any], str]:
-    """The confirmed review a memo is drafted from, and the hash that names exactly these figures."""
+def for_ai(sf: sessionmaker, me: Reader, review_id: str, what: str) -> tuple[dict[str, Any], str]:
+    """The confirmed review the AI may write a memo or questions from, and the hash that names exactly these
+    figures."""
     if not set(me.roles) & set(LENDING_ROLES):
-        raise Refused(403, "Only Commercial Lending and Risk can draft a credit memo.")
+        raise Refused(403, f"Only Commercial Lending and Risk can {what}.")
     review = get_review(sf, me, review_id)
     if not review["mine"]:
-        raise Refused(403, "Only the person who made this review can draft its memo.")
+        raise Refused(403, f"Only the person who made this review can {what}.")
     with sf() as s:
         r = s.get(CreditReview, review_id)
         if r is None or r.status != "confirmed" or r.revision != review["revision"]:
-            raise Refused(409, "Confirm the figures first. The memo is written from them.")
+            raise Refused(409, "Confirm the figures first. The AI works from them.")
         return review, content_hash(r)
+
+
+# --- Questions for the borrower ---
+
+
+def _questions(s: Session, r: CreditReview) -> list[dict[str, Any]]:
+    """The questions about exactly these confirmed figures."""
+    if r.status != "confirmed":
+        return []
+    mine = (CreditQuestion.review_id == r.id, CreditQuestion.review_hash == content_hash(r))
+    return [
+        {k: getattr(q, k) for k in ("id", "question", "why", "facts", "sources", "useful")}
+        for q in s.scalars(select(CreditQuestion).where(*mine).order_by(CreditQuestion.id))
+    ]
+
+
+def save_questions(
+    sf: sessionmaker, me: Reader, review_id: str, confirmed_as: str, found: Suggested, trace_id: str
+) -> None:
+    """Keep new suggestions. They take the place of the ones nobody marked; a marked one stays."""
+    with sf() as s:
+        r = _lock_mine(s, review_id, me)
+        if r.status != "confirmed" or content_hash(r) != confirmed_as:
+            raise Refused(409, "The review was changed while the questions were written. Try again.")
+        s.execute(
+            delete_from(CreditQuestion).where(CreditQuestion.review_id == r.id, CreditQuestion.useful.is_(None))
+        )
+        have = {q["question"].casefold() for q in _questions(s, r)}
+        for q in found.questions:
+            if q.text.casefold() not in have:
+                s.add(
+                    CreditQuestion(
+                        review_id=r.id, review_hash=confirmed_as, question=q.text, why=q.why, facts=q.facts,
+                        sources=[list(x) for x in q.sources], model_id=found.model_id,
+                    )
+                )  # fmt: skip
+        note = f"{len(found.questions)} questions suggested by {found.model_id}, {found.removed} left out by the checks"
+        _log(s, r, "questions", me.email, trace_id, note)
+        s.commit()
+
+
+def mark_question(sf: sessionmaker, me: Reader, review_id: str, question_id: int, useful: bool | None) -> None:
+    with sf() as s:
+        r = _lock_mine(s, review_id, me)
+        q = s.get(CreditQuestion, question_id)
+        if q is None or q.review_id != r.id or r.status != "confirmed" or q.review_hash != content_hash(r):
+            raise Refused(404, "This question is not there any more. Reload the review.")
+        q.useful, q.marked_at = useful, None if useful is None else datetime.now(UTC)
+        s.commit()
 
 
 # --- Working on it ---
@@ -265,6 +321,7 @@ def save_reading(sf: sessionmaker, me: Reader, review_id: str, revision: int, fo
         _same(r, revision)
         r.years, r.figures, r.limits, r.documents = found.years, found.figures, found.limits, found.documents
         r.model_id, r.status = found.model_id, "checking"
+        r.ai_read = ai_edits.what_was_read(r.figures, r.limits)
         _touch(r)
         unsure = sum(x["state"] == "unsure" for x in [*r.figures, *r.limits])
         note = f"{len(r.figures)} figures and {len(r.limits)} limits read by {r.model_id}, {unsure} to look at"
@@ -378,6 +435,8 @@ def confirm(
         if _concerns(r, results) and not note:
             raise Refused(422, "Say why this review is right even with the warnings.")
         r.results, r.status, r.next_due = results, "confirmed", due
+        if r.ai_read:
+            ai_edits.record(s, ai_edits.FIGURES, r.id, ai_edits.figure_edits(r.ai_read, r.figures, r.limits))
         _touch(r)
         _log(s, r, "confirmed", me.email, trace_id, f"Next review due {due.isoformat()}. {note}".strip())
         s.commit()

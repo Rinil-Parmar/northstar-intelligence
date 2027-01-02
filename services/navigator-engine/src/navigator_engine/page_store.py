@@ -347,7 +347,9 @@ def decide(
         v.status = "approved" if approve else "draft"
         v.note = note or None
         v.decided_by, v.decided_at = me.email, datetime.now(UTC)
-        if not approve:
+        if approve:
+            memo_store.count_edits(s, v)
+        else:
             v.submitted_at = None
         _log(s, v, "approved" if approve else "returned", me.email, trace_id, note or None)
         s.commit()

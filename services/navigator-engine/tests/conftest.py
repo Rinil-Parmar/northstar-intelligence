@@ -66,7 +66,7 @@ def session_factory(settings: Settings):
             text(
                 "TRUNCATE nav_notebook, nav_notebook_message, nav_agent_run, nav_page, nav_page_version, "
                 "nav_page_log, nav_page_log_head, nav_credit_review, nav_credit_log, nav_credit_log_head, "
-                "nav_credit_memo"
+                "nav_credit_memo, nav_credit_question, nav_ai_edit"
             )
         )
         for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):

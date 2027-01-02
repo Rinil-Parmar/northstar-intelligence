@@ -35,19 +35,22 @@ FIGURES: dict[str, str] = {
 class Metric:
     label: str
     formula: str
+    higher_is_better: bool = True
 
 
 METRICS: dict[str, Metric] = {
     "dscr": Metric("Debt service coverage", "EBITDA / (interest + long-term debt repaid in the year)"),
-    "debt_to_ebitda": Metric("Funded debt to EBITDA", "(bank indebtedness + all long-term debt) / EBITDA"),
+    "debt_to_ebitda": Metric("Funded debt to EBITDA", "(bank indebtedness + all long-term debt) / EBITDA", False),
     "current_ratio": Metric("Current ratio", "current assets / current liabilities"),
-    "debt_to_equity": Metric("Total liabilities to equity", "total liabilities / shareholders' equity"),
+    "debt_to_equity": Metric("Total liabilities to equity", "total liabilities / shareholders' equity", False),
     "interest_coverage": Metric("Interest coverage", "EBITDA / interest"),
 }
 EBITDA_FORMULA = "income before tax + interest + depreciation and amortization"
 
 UNITS = {"dollars": Decimal(1), "thousands": Decimal(1_000), "millions": Decimal(1_000_000)}
 CLOSE = Decimal("0.10")  # within this share of a limit is worth a warning
+SAME = Decimal("0.02")  # a ratio that moved by less than this share did not really move
+NO_EBITDA, NO_EQUITY = "EBITDA is zero or negative.", "Equity is zero or negative."
 
 
 @dataclass(frozen=True)
@@ -128,7 +131,7 @@ def ratios(figures: Mapping[str, Decimal]) -> dict[str, Ratio]:
     out["debt_to_equity"] = needs("total_liabilities", "shareholders_equity") or (
         Ratio(figures["total_liabilities"] / figures["shareholders_equity"])
         if figures["shareholders_equity"] > 0
-        else Ratio(None, "Equity is zero or negative.", hopeless=True)
+        else Ratio(None, NO_EQUITY, hopeless=True)
     )
     return {key: out[key] for key in METRICS}
 
@@ -137,7 +140,7 @@ def _debt_to_ebitda(figures: Mapping[str, Decimal], earnings: Decimal) -> Ratio:
     parts = ["bank_indebtedness", "current_portion_debt", "long_term_debt"]
     debt = sum((figures.get(k, Decimal(0)) for k in parts), Decimal(0))
     if debt and earnings <= 0:
-        return Ratio(None, "EBITDA is zero or negative.", hopeless=True)
+        return Ratio(None, NO_EBITDA, hopeless=True)
     absent = [k for k in parts if k not in figures]
     note = f"Counted as zero, because it was not found: {_names(absent)}." if absent else None
     return Ratio(debt / earnings, note) if earnings else Ratio(None, "There is no debt and no EBITDA.")
@@ -265,3 +268,50 @@ def work_out(years: list[int], figures: list[dict[str, Any]], limits: list[dict[
             out["actual"] = show(ratio.value, limit) if ratio.value is not None else None
         results.append(out)
     return {"years": by_year, "limits": results}
+
+
+# --- Better or worse than the year before ---
+
+_ON_EBITDA = ("dscr", "interest_coverage", "debt_to_ebitda")
+
+
+def _number(shown: str | None) -> Decimal | None:
+    return Decimal(shown.replace(",", "")) if shown else None
+
+
+def _direction(metric: Metric, now: Mapping[str, Any], before: Mapping[str, Any]) -> str | None:
+    hopeless = [x["why"] in (NO_EBITDA, NO_EQUITY) and x["value"] is None for x in (now, before)]
+    if any(hopeless):
+        if all(hopeless) or (before if hopeless[0] else now)["value"] is None:
+            return None
+        return "worse" if hopeless[0] else "better"
+    new, old = _number(now["value"]), _number(before["value"])
+    if new is None or old is None:
+        return None
+    if abs(new - old) <= abs(old) * SAME:
+        return "same"
+    return "better" if (new > old) == metric.higher_is_better else "worse"
+
+
+def _room(x: Mapping[str, Any], result: Mapping[str, Any]) -> int | None:
+    """How many percent EBITDA can fall before this limit breaks, if the debt stays as it is. Rounded down, so
+    it never promises more than there is."""
+    actual = _number(result["actual"])
+    if x["metric"] not in _ON_EBITDA or result["outcome"] not in ("pass", "close") or not actual or actual < 0:
+        return None
+    limit = Decimal(x["value"])
+    part = limit / actual if x["kind"] == "min" else actual / limit
+    return int((1 - part) * 100) if 0 < part <= 1 else None
+
+
+def compare(results: Mapping[str, Any], limits: list[dict[str, Any]]) -> dict[str, Any]:
+    """Each ratio next to the year before, and how far EBITDA is from breaking each limit that depends on it.
+
+    Worked out from the results when they are shown, and not kept with them. A confirmed review stays exactly
+    what was confirmed, and older ones have this too.
+    """
+    years = [y["ratios"] for y in results["years"]]
+    ways = {key: _direction(m, years[0][key], years[1][key]) for key, m in METRICS.items()} if len(years) > 1 else {}
+    by_id = {x["id"]: x for x in limits}
+    room = [{"id": r["id"], "percent": _room(by_id[r["id"]], r)} for r in results["limits"]]
+    return {"ratios": ways, "room": [r for r in room if r["percent"] is not None]}

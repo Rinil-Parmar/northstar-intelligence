@@ -1,4 +1,4 @@
-import type { CreditLimit, CreditOutcome, CreditStatus } from "@/lib/types";
+import type { CreditLimit, CreditOutcome, CreditStatus, CreditTrend } from "@/lib/types";
 
 const OUTCOMES: Record<CreditOutcome, { label: string; tone: string }> = {
   pass: { label: "Within limit", tone: "bg-emerald-50 text-emerald-800" },
@@ -20,6 +20,16 @@ export function OutcomeTag({ outcome, count }: { outcome: CreditOutcome; count?:
       {count === undefined ? label : label.toLowerCase()}
     </span>
   );
+}
+
+const TRENDS: Record<CreditTrend, { label: string; tone: string }> = {
+  better: { label: "Better", tone: "text-emerald-800" },
+  worse: { label: "Worse", tone: "text-red-700" },
+  same: { label: "About the same", tone: "text-slate-600" },
+};
+
+export function TrendTag({ way }: { way: CreditTrend }) {
+  return <span className={`whitespace-nowrap text-[12px] font-semibold ${TRENDS[way].tone}`}>{TRENDS[way].label}</span>;
 }
 
 const STATUSES: Record<CreditStatus, { label: string; tone: string }> = {

@@ -190,5 +190,5 @@ export function refreshPages(qc: QueryClient) {
 
 // After a control was changed, or a change was asked for or decided.
 export function refreshControls(qc: QueryClient) {
-  return Promise.all(["controls", "approvals", "audit"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  return Promise.all(["controls", "approvals", "audit", "metrics"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 }

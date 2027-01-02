@@ -105,19 +105,21 @@ CARDS: dict[str, Card] = {
     "credit-review": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="2",
+        version="3",
         depends_on=(DOCUMENTS_MODEL,),
         data_sources="The borrower's statements and loan agreement in Harbour, chosen by the reviewer.",
-        approved_uses="Copying figures and limits for a person to confirm. Code works out the ratios.",
+        approved_uses="Copying figures and limits for a person to confirm, and suggesting questions for the borrower "
+        "from a confirmed review. Code works out the ratios.",
         limitations=(
             "The checks prove a number is in the document, not that it is on the right line.",
             "It was tested on short borrowers we made up, so real statements will score lower.",
+            "A suggested question can miss what matters, so the lender still decides what to ask.",
         ),
     ),
     "credit-memo": Card(
         developer=_TEAM,
         origin=_OUR_AGENT,
-        version="2",
+        version="3",
         depends_on=(DOCUMENTS_MODEL, "credit-review"),
         data_sources="A confirmed credit review, and up to five more documents the author picks.",
         approved_uses="A first draft. A person writes the recommendation and a second person approves.",

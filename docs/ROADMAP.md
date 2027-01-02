@@ -7,27 +7,24 @@ behind the big choices are in `docs/adr/`.
 - **Harbour**: upload or paste documents, quality gates, private data masked and vaulted, hybrid search that
   applies roles before ranking, a document viewer with audited reveals.
 - **Navigator**: notebooks with streamed, cited answers from chosen documents; Pages that a colleague approves;
-  a PDF of any approved page; Credit Review with a drafted credit memo and a portfolio view for managers; two
+  a PDF of any approved page; Credit Review with better or worse than last year, suggested questions for the borrower,
+  a drafted credit memo and a portfolio view for managers; two
   Knowledge Agents that finish alone only when the rules clearly allow it.
 - **Lighthouse**: guardrails and an agent registry in the database, stop switches that survive a restart, two
-  people for risky changes, real token and cost numbers, a monthly budget and rate limits, and an evidence file for OSFI E-23
-  that lists its own gaps first.
+  people for risky changes, real token and cost numbers, a monthly budget that Finance can ask to raise, rate limits,
+  and an evidence file for OSFI E-23 that lists its own gaps first and counts how often people correct the AI.
 - **Across all of it**: sign-in with roles every service checks, one `trace_id` per request, sealed audit logs
   that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
 
 ## Next
-1. **T-050** Credit Review: trends worked out by code, questions the AI suggests, and a record of what people change in
-   its drafts.
-2. **T-051** Budget changes in the app: the Platform Lead asks with a reason, a Compliance officer approves, and the audit
-   log keeps both names. Plus a warning at 80%. Today only `TOKEN_BUDGET` in `.env` changes it, with no record.
-3. **Close the gaps the evidence file shows**: run `evals/run_all.py --save` on the real setup and sign off a first
-   review of every model and agent. The drafts are in `docs/model-reviews.md`. This comes after T-050, because a change
-   to the AI makes its sign-off outdated.
+1. **Close the gaps the evidence file shows**: save the eval results for the merged code and sign off a first review of
+   every model and agent we use. The drafts are in `docs/model-reviews.md`.
+2. **T-019** Deployment: Dockerfiles, database migrations, one cloud environment in Canada, company login. Until this is
+   done the platform runs on my machine only and must not hold real client data.
 
-## Then
-- **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is
-  done the platform runs on my machine only and must not hold real client data.
+## After deployment
 - **T-010 Part B** Create: decks.
+- Improvements that people ask for once they use it.
 
 ## Decided
 The cheap model does every job, and a setting per job switches to the stronger one (T-048, ADR-011).

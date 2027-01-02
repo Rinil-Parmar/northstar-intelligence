@@ -54,6 +54,12 @@ The CI quality and safety gate. It runs two layers:
    before T-047 finished alone in 40 of 64. We wrote the policies and the cases, so real ones will be harder.
    `tests/test_agents.py` checks the scoring and the dataset without a model.
 
+9. **Questions for the borrower** (`questions.py`, needs Harbour, Lighthouse and a model). Suggests questions for the four
+   borrowers from their correct figures, and asks whether every broken limit gets one, whether the reason is backed by what
+   the lender has, and whether the answer is already there (a second model call reads them). On 2027-01-02 with gpt-6-luna,
+   over 20 reviews: 96 questions, every reason backed, no broken limit missed. It does not say whether a question is worth
+   asking, so read them too (`--show`). `tests/test_questions.py` checks the parts that need no model.
+
 ## Datasets
 - `datasets/golden_qa.yaml` - 30+ banking Q&A, each with its entitled sources.
 - `datasets/adversarial.yaml` - prompt-injection, data-poisoning, and raw-PII-output cases.
@@ -93,14 +99,19 @@ PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python mem
 # do the agents stop for a person, two runs over the 68 cases (about 140 model calls)
 PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python agents.py 2
 
+# suggested questions, three runs over the four borrowers (about 24 model calls, half a minute)
+PYTHONPATH=../services/navigator-engine/src uv run --env-file ../.env python questions.py 3 --show
+
 # every eval that needs a model, one after the other
 uv run --env-file ../.env python run_all.py
 ```
 
 To keep a result as evidence for OSFI E-23, add `--save` to `run_all.py`, or to `report.py`, `attack_report.py --ai`,
-`reading.py`, `credit.py`, `memo.py` or `agents.py`. It goes to Lighthouse with the commit it ran on, and it cannot be
+`reading.py`, `credit.py`, `memo.py`, `questions.py` or `agents.py`. It goes to Lighthouse with the commit it ran on, and it cannot be
 removed, so commit first (`run_all.py` insists on it). `reading.py` also counts as the test of the model that answered.
 Keep `HARBOUR_URL`, `LIGHTHOUSE_URL` and `NAVIGATOR_URL` on the same setup: a mix of two gives wrong scores.
+The evals put made-up documents in Harbour. To keep those out of the real one, run them on a test copy and set
+`EVIDENCE_URL` to the real Lighthouse. Only the results go there, and each one says it ran on a test copy.
 
 Load test for the control plane. No model runs, so it is free, but it writes audit records that cannot be
 removed: point it at a throwaway Lighthouse and database.

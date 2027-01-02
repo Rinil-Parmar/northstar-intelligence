@@ -18,6 +18,7 @@ from . import page_store
 from .access import Reader, Refused, signed_in, trace
 from .clients import InferenceGateway, LighthouseError, RetrievalClient
 from .credit_portfolio import View, portfolio
+from .credit_questions import suggest
 from .credit_reading import CannotRead, read_documents
 from .memo_writing import write_memo
 
@@ -61,6 +62,10 @@ class ConfirmRequest(BaseModel):
 
 class ReopenRequest(BaseModel):
     note: Note
+
+
+class MarkRequest(BaseModel):
+    useful: bool | None  # None takes the mark away
 
 
 class MemoRequest(BaseModel):
@@ -171,10 +176,29 @@ def add_credit_routes(
         logger.info("credit review reopened: review=%s", review_id)
         return {"status": "checking"}
 
+    @routes.post("/{review_id}/questions")
+    def suggest_questions(review_id: str) -> dict:
+        who = me()
+        review, review_hash = store.for_ai(session_factory, who, review_id, "ask for questions")
+        try:
+            found = suggest(review, who.roles, documents, inference)
+        except (CannotRead, LighthouseError, httpx.HTTPError) as e:
+            logger.warning("credit questions not suggested: review=%s error=%r", review_id, e)
+            raise _no_answer(e) from e
+        store.save_questions(session_factory, who, review_id, review_hash, found, trace())
+        logger.info("credit questions suggested: review=%s kept=%s", review_id, len(found.questions))
+        return {"kept": len(found.questions), "removed": found.removed}
+
+    @routes.put("/{review_id}/questions/{question_id}")
+    def mark_question(review_id: str, question_id: int, req: MarkRequest) -> dict:
+        store.mark_question(session_factory, me(), review_id, question_id, req.useful)
+        logger.info("credit question marked: review=%s question=%s useful=%s", review_id, question_id, req.useful)
+        return {"useful": req.useful}
+
     @routes.post("/{review_id}/memo")
     def draft_memo(review_id: str, req: MemoRequest) -> dict:
         who = me()
-        review, review_hash = store.for_memo(session_factory, who, review_id)
+        review, review_hash = store.for_ai(session_factory, who, review_id, "draft a credit memo")
         extra = [d for d in dict.fromkeys(req.doc_ids) if d not in review["statement_docs"] + review["terms_docs"]]
         doc_ids = list(dict.fromkeys([*review["statement_docs"], *review["terms_docs"], *extra]))
         if not who.can_read_all(doc_ids):

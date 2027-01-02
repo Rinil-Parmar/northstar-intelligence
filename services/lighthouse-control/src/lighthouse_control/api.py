@@ -17,7 +17,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Response
 from northstar_contracts import DocumentScanRequest, DocumentScanResult, InferenceRequest
 from northstar_contracts.identity import current_identity, protect
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
@@ -34,6 +34,7 @@ from .audit import (
     record_audit,
     spent_this_month,
 )
+from .budget import limit_now
 from .changes import AGENT, GUARDRAIL, ChangeError, ControlChanges
 from .config import Settings, get_settings
 from .db import AUDIT_CHAIN, init_db, make_engine, make_session_factory
@@ -63,6 +64,11 @@ class Admitted:
 
 class ChangeDecisionRequest(BaseModel):
     action: Literal["approve", "reject"]
+
+
+class BudgetRequest(BaseModel):
+    tokens: int = Field(gt=0, le=10**12)
+    reason: str = Field(max_length=500)
 
 
 class KillSwitchRequest(BaseModel):
@@ -123,7 +129,7 @@ def create_app(
     protect(app)
     setup_telemetry(app, "lighthouse-control")
 
-    changes = ControlChanges(session_factory, guard, killswitch)
+    changes = ControlChanges(session_factory, guard, killswitch, settings.token_budget)
     pillars = pillars or HttpPillars(settings.harbour_url, settings.navigator_url)
     add_evidence_routes(app, session_factory, changes, killswitch, pillars)
 
@@ -138,6 +144,16 @@ def create_app(
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
+
+    def warn_once(limit: int, used: int) -> None:
+        """One line in the log for each month and limit, for whoever watches the logs. The screens show it too."""
+        key = f"budget-warned:{datetime.now(UTC):%Y-%m}:{limit}"
+        try:
+            first = redis_client.set(key, 1, nx=True, ex=60 * 60 * 24 * 32)
+        except RedisError:
+            return  # a warning is not worth stopping a request for
+        if first:
+            logger.warning("token budget is running low: used=%s limit=%s", used, limit)
 
     def admit(req: InferenceRequest, trace_id: str) -> Admitted:
         """Every check that runs before a model is called, whichever way the answer is delivered."""
@@ -170,13 +186,18 @@ def create_app(
                 reason = f"Rate limit reached ({limit} requests a minute for {whose}). Try again in a minute."
                 raise HTTPException(status_code=429, detail={"trace_id": trace_id, "reasons": [reason]})
 
-        if settings.token_budget and spent_this_month(session_factory)[0] >= settings.token_budget:
+        with session_factory() as s:
+            budget = limit_now(s, settings.token_budget)
+        used = spent_this_month(session_factory)[0] if budget.tokens else 0
+        if budget.low(used):
+            warn_once(budget.tokens, used)
+        if budget.used_up(used):
             record_audit(
                 session_factory,
                 trace_id=trace_id,
                 agent_id=req.agent_id,
                 policy_decision="budget",
-                detail=f"monthly token budget of {settings.token_budget:,} exhausted",
+                detail=f"monthly token budget of {budget.tokens:,} exhausted",
             )
             raise HTTPException(
                 status_code=429,
@@ -184,7 +205,7 @@ def create_app(
                     "trace_id": trace_id,
                     "reasons": [
                         "The AI budget for this month is used up. It starts again on "
-                        f"{month_of(datetime.now(UTC))[1]:%B} 1."
+                        f"{month_of(datetime.now(UTC))[1]:%B} 1. Finance can ask for more in Lighthouse."
                     ],
                 },
             )
@@ -425,9 +446,17 @@ def create_app(
         m["routes"] = TASK_ROUTES
         m.pop("tokens_by_model", None)
         # Spend is the sum of each request's real priced cost (audit_metrics["cost_usd"]), not a blended
-        # estimate. Headroom and the live rate limit come from settings.
-        m["token_budget"] = settings.token_budget
-        m["tokens_remaining"] = max(settings.token_budget - m["tokens_used"], 0)
+        # estimate. The limit is the normal one, or a raise that two people agreed on for this month.
+        with session_factory() as s:
+            budget = limit_now(s, settings.token_budget)
+        m["token_budget"] = budget.tokens
+        m["tokens_remaining"] = max(budget.tokens - m["tokens_used"], 0)
+        m["budget_low"] = budget.low(m["tokens_used"])
+        m["budget_raised"] = (
+            {"normal": budget.normal, "asked_by": budget.asked_by, "approved_by": budget.approved_by}
+            if budget.asked_by
+            else None
+        )
         m["budget_resets_on"] = month_of(datetime.now(UTC))[1].date().isoformat()
         m["rate_limit_per_min"] = settings.rate_limit_per_min
         m["rate_limit_per_person"] = settings.rate_limit_per_person
@@ -460,13 +489,30 @@ def create_app(
             raise HTTPException(status_code=400, detail="a reason is required")
         return {"change": propose(GUARDRAIL, key, req.enabled, reason)}
 
+    @app.post("/v1/budget/requests", status_code=202)
+    def raise_budget(req: BudgetRequest) -> dict:
+        # Nothing changes yet: someone in Compliance, and not the person who asked, has to approve it.
+        who, trace_id = current_identity(), current_trace_id() or str(uuid.uuid4())
+        if "Finance" not in who.roles:
+            logger.warning("refused a budget request by %s: not in Finance", who.email)
+            reasons = ["Only Finance can ask for more budget."]
+            raise HTTPException(403, detail={"trace_id": trace_id, "reasons": reasons})
+        if not (reason := req.reason.strip()):
+            raise HTTPException(422, detail={"trace_id": trace_id, "reasons": ["Say why more is needed."]})
+        try:
+            return {"change": changes.propose_budget(req.tokens, actor=who.email, reason=reason, trace_id=trace_id)}
+        except ChangeError as e:
+            raise HTTPException(e.status_code, detail={"trace_id": trace_id, "reasons": [e.reason]}) from e
+
     @app.get("/v1/changes")
     def list_changes(pending: bool = True, limit: int = 20, offset: int = 0) -> dict:
         return changes.list(current_identity().email, pending, min(max(limit, 1), 200), max(offset, 0))
 
     @app.post("/v1/changes/{change_id}/decide")
     def decide_change(change_id: str, req: ChangeDecisionRequest) -> dict:
-        actor = _compliance_officer()
+        actor = current_identity().email
+        if req.action == "approve" or changes.asked_by(change_id) != actor:  # anyone may take back their own
+            _compliance_officer()
         trace_id = current_trace_id() or str(uuid.uuid4())
         try:
             return changes.decide(change_id, req.action == "approve", actor=actor, trace_id=trace_id)
