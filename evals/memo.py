@@ -126,7 +126,7 @@ def judge(draft: Draft, harbour: HarbourClient, lighthouse: LighthouseClient) ->
 def run_case(case: dict, borrower: dict, harbour: HarbourClient, lighthouse: LighthouseClient) -> dict:
     review = review_of(borrower)
     docs = [*credit_docs(borrower), *([profile_id(case)] if case["profile"] else [])]
-    with acting_as(sign("eval@northstar.test", ROLES)):
+    with acting_as(sign("eval@northstar.test", [*ROLES, "Evals"])):
         try:
             draft = write_memo(review, docs, ROLES, harbour, lighthouse)
         except CannotRead as e:

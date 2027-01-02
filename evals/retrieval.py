@@ -27,7 +27,8 @@ TOP_K = 5
 
 
 def _as(roles: list[str]) -> dict[str, str]:
-    return {HEADER: sign("evals@northstar.test", roles)}
+    """The Evals role, which no user has, may send more requests a minute than one person."""
+    return {HEADER: sign("evals@northstar.test", [*roles, "Evals"])}
 
 
 def eval_doc_id(case_id: str, i: int, n: int) -> str:

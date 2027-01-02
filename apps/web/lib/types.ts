@@ -142,11 +142,17 @@ export interface MetricsResponse {
   pii_redacted_total: number;
   cost_rates: Record<string, number>;
   routes: Record<string, string>;
+  // This calendar month (UTC). The counts above are since day one.
   tokens_used: number;
   token_budget: number;
   tokens_remaining: number;
   cost_usd: number;
+  budget_resets_on?: string;
+  // Since day one. Added up from the audit log, so it never starts again.
+  tokens_total?: number;
+  cost_usd_total?: number;
   rate_limit_per_min?: number;
+  rate_limit_per_person?: number;
 }
 
 // Agent inventory (Lighthouse T-027): the governance registry for agent caller identities.

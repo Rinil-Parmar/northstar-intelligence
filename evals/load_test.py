@@ -38,7 +38,7 @@ STEPS = [
 
 
 def identity() -> dict[str, str]:
-    return {HEADER: sign("load-test@northstar.test", ["Compliance"])}
+    return {HEADER: sign("load-test@northstar.test", ["Compliance", "Evals"])}
 
 
 def user(base: str, number: int, stop_at: float) -> tuple[dict[str, list[float]], list[str]]:

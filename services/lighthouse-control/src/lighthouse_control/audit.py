@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Select, func, select
@@ -98,10 +99,23 @@ def count_audit(
         return int(s.scalar(stmt) or 0)
 
 
-def tokens_used(session_factory: sessionmaker) -> int:
-    """Total tokens recorded so far, checked against the budget before each request."""
+def month_of(moment: datetime) -> tuple[datetime, datetime]:
+    """When the month of this moment starts, and when the next one does. In UTC, like the log."""
+    start = moment.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    year, month = (start.year + 1, 1) if start.month == 12 else (start.year, start.month + 1)
+    return start, start.replace(year=year, month=month)
+
+
+def spent_this_month(session_factory: sessionmaker) -> tuple[int, float]:
+    """Tokens and dollars since the 1st. Checked against the budget before every request, so it has its own index."""
+    start, _ = month_of(datetime.now(UTC))
     with session_factory() as s:
-        return int(s.scalar(select(func.coalesce(func.sum(LhAuditLog.tokens), 0))) or 0)
+        tokens, cost = s.execute(
+            select(
+                func.coalesce(func.sum(LhAuditLog.tokens), 0), func.coalesce(func.sum(LhAuditLog.cost_usd), 0.0)
+            ).where(LhAuditLog.created_at >= start)
+        ).one()
+    return int(tokens), float(cost)
 
 
 def agent_ids_seen(session_factory: sessionmaker) -> list[str]:
@@ -114,7 +128,7 @@ def agent_ids_seen(session_factory: sessionmaker) -> list[str]:
 
 
 def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
-    """Aggregates the audit log: totals, decision mix, and per-model routing share."""
+    """Aggregates the audit log: totals, decision mix and per-model share since day one, and this month's spend."""
     with session_factory() as s:
         total = (
             s.scalar(select(func.count(LhAuditLog.id)).where(LhAuditLog.policy_decision != _CHANGE)) or 0
@@ -133,10 +147,15 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
             .where(LhAuditLog.model_id.is_not(None))
             .group_by(LhAuditLog.model_id)
         ).all()
-        pii_total = s.scalar(select(func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0))) or 0
-        tokens_used = s.scalar(select(func.coalesce(func.sum(LhAuditLog.tokens), 0))) or 0
-        cost_used = s.scalar(select(func.coalesce(func.sum(LhAuditLog.cost_usd), 0.0))) or 0.0
+        pii_total, tokens_total, cost_total = s.execute(
+            select(
+                func.coalesce(func.sum(LhAuditLog.pii_redacted_count), 0),
+                func.coalesce(func.sum(LhAuditLog.tokens), 0),
+                func.coalesce(func.sum(LhAuditLog.cost_usd), 0.0),
+            )
+        ).one()
 
+    tokens_used, cost_used = spent_this_month(session_factory)
     model_total = sum(count for _, count, _ in model_rows)
     by_model = [
         {
@@ -152,7 +171,9 @@ def audit_metrics(session_factory: sessionmaker) -> dict[str, Any]:
         "by_decision": {k: int(v) for k, v in by_decision.items()},
         "by_model": by_model,
         "pii_redacted_total": int(pii_total),
-        "tokens_used": int(tokens_used),
-        "cost_usd": round(float(cost_used), 6),
+        "tokens_used": tokens_used,
+        "cost_usd": round(cost_used, 6),
+        "tokens_total": int(tokens_total),
+        "cost_usd_total": round(float(cost_total), 6),
         "tokens_by_model": {model_id: int(tok) for model_id, _, tok in model_rows},
     }

@@ -959,3 +959,22 @@ entries. Each agent reads the latest 2 entries at session startup.
 - Verified: 2027-01-01 yes
 - Next recommended task: T-049, a monthly token budget, a limit per person, logged errors in the web routes, browser
   security headers and search indexes. Whoever audits this should start with `read_verdict` and `assess` in `assess.py`.
+
+## [T-049] A monthly budget, a limit per person and a safer web tier
+- Agent: claude
+- Branch: `feat/T-049-limits-and-headers` (PR #59)
+- What changed: the token budget counts one calendar month (UTC) and the screen also shows the total since day one.
+  One person gets 30 requests a minute and one agent 120. `callPillar` in the web tier starts the trace and logs every
+  failed service call. The browser runs only our own scripts (`middleware.ts`). Word search in Harbour has an index,
+  and CI installs exactly the locked web packages. The reasons are in ADR-013.
+- How to test: `tests/test_budget_ratelimit.py` in Lighthouse and `tests/test_index.py` in Harbour. Restart Harbour and
+  Lighthouse first, because they make the new indexes when they start.
+- Good to know: nobody can reset the token numbers, because they are added up from the audit log. The evals sign in
+  with an `Evals` role that no user has, so only the agent limit applies to them. If Redis is down the rate limits do
+  not apply, but the budget does.
+- Not covered: nobody is warned before the budget runs out, and a change to `TOKEN_BUDGET` leaves no record (T-051).
+  The PDF and evidence downloads were not clicked in a browser with the new headers. Company login, ending stolen
+  sessions and separate database logins are part of T-019.
+- Verified: 2027-01-02 yes
+- Next recommended task: T-050 and T-051, then save the eval results on the real setup and sign off the first reviews.
+  Whoever audits this should start with `admit` in Lighthouse `api.py` and `contentPolicy` in `middleware.ts`.

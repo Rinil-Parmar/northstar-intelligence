@@ -36,7 +36,7 @@ I built it to answer one question: what does it take before a bank can let its s
 - Guardrails against prompt injection, hidden instructions in documents, requests for personal investment advice, and
   private data in answers. An extra AI check catches reworded attacks.
 - An inventory of every model and agent, with its owner, risk tier, tests and reviews.
-- Tokens and cost of every request, with a budget and a rate limit.
+- Tokens and cost of every request, with a monthly budget and a rate limit for each person and each agent.
 - An evidence file for [OSFI guideline E-23](https://www.osfi-bsif.gc.ca/en/guidance/guidance-library/guideline-e-23-model-risk-management-2027), the Canadian
   regulator's rules for model risk. It lists its own gaps first.
 
@@ -98,11 +98,12 @@ We wrote the test documents ourselves and they are short, so real ones will scor
 - Every service checks a signed identity on every call. Roles are enforced on the server, not in the browser.
 - Audit logs are append-only, and each row is sealed to the one before it, so a change shows.
 - Private data is masked before it is stored, searched or sent to a model.
+- The browser runs only our own scripts, and no other site can show ours in a frame.
 - Every pull request runs the tests, the evals that need no model, Semgrep, a secret scan and a check for packages with
   known holes.
 
 **Still missing before real use:** company sign-in with a second factor (today there are four demo users), a separate
-database login per service, backups, monitoring, browser security headers and a token budget that resets each month.
+database login per service, backups and monitoring.
 OpenAI processes the questions outside Canada.
 
 ## Built with

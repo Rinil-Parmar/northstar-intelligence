@@ -10,6 +10,7 @@ import logging
 import uuid
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
@@ -24,11 +25,19 @@ from sqlalchemy.orm import sessionmaker
 from .agent_inventory import list_registered, seed_agents
 from .ai_check import MODEL as AI_CHECK_MODEL
 from .ai_check import UnclearVerdict, classify
-from .audit import agent_ids_seen, audit_metrics, count_audit, list_audit, record_audit, tokens_used
+from .audit import (
+    agent_ids_seen,
+    audit_metrics,
+    count_audit,
+    list_audit,
+    month_of,
+    record_audit,
+    spent_this_month,
+)
 from .changes import AGENT, GUARDRAIL, ChangeError, ControlChanges
 from .config import Settings, get_settings
 from .db import AUDIT_CHAIN, init_db, make_engine, make_session_factory
-from .evidence_routes import add_evidence_routes
+from .evidence_routes import TEST_RUNNER, add_evidence_routes
 from .guardrail_registry import GuardrailRegistry, seed_guardrails
 from .killswitch import KillSwitch
 from .litellm_client import InferenceClient, LiteLLMClient, ModelStreamError
@@ -149,34 +158,33 @@ def create_app(
                 detail={"trace_id": trace_id, "reason": "This agent is stopped. Compliance can restart it."},
             )
 
-        if not within_rate(redis_client, req.agent_id, settings.rate_limit_per_min):
-            logger.warning("rate limit hit: agent=%s limit=%s/min", req.agent_id, settings.rate_limit_per_min)
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "trace_id": trace_id,
-                    "reasons": [
-                        f"Rate limit reached ({settings.rate_limit_per_min} requests a minute for this "
-                        "agent). Try again shortly."
-                    ],
-                },
-            )
+        # The person comes first: what is refused here must not count against the agent, or one busy person could
+        # still use it up for everyone. The test scripts send more than a person does, and no user has their role.
+        who = current_identity()
+        limits = [(f"agent:{req.agent_id}", settings.rate_limit_per_min, "this agent")]
+        if TEST_RUNNER not in who.roles:
+            limits.insert(0, (f"person:{who.email}", settings.rate_limit_per_person, "one person"))
+        for caller, limit, whose in limits:
+            if not within_rate(redis_client, caller, limit):
+                logger.warning("rate limit hit: %s limit=%s/min", caller, limit)
+                reason = f"Rate limit reached ({limit} requests a minute for {whose}). Try again in a minute."
+                raise HTTPException(status_code=429, detail={"trace_id": trace_id, "reasons": [reason]})
 
-        if settings.token_budget and tokens_used(session_factory) >= settings.token_budget:
+        if settings.token_budget and spent_this_month(session_factory)[0] >= settings.token_budget:
             record_audit(
                 session_factory,
                 trace_id=trace_id,
                 agent_id=req.agent_id,
                 policy_decision="budget",
-                detail=f"token budget of {settings.token_budget:,} exhausted",
+                detail=f"monthly token budget of {settings.token_budget:,} exhausted",
             )
             raise HTTPException(
                 status_code=429,
                 detail={
                     "trace_id": trace_id,
                     "reasons": [
-                        "The token budget for this period is exhausted, so new requests are blocked. "
-                        "Raise the budget or wait for the next period."
+                        "The AI budget for this month is used up. It starts again on "
+                        f"{month_of(datetime.now(UTC))[1]:%B} 1."
                     ],
                 },
             )
@@ -420,7 +428,9 @@ def create_app(
         # estimate. Headroom and the live rate limit come from settings.
         m["token_budget"] = settings.token_budget
         m["tokens_remaining"] = max(settings.token_budget - m["tokens_used"], 0)
+        m["budget_resets_on"] = month_of(datetime.now(UTC))[1].date().isoformat()
         m["rate_limit_per_min"] = settings.rate_limit_per_min
+        m["rate_limit_per_person"] = settings.rate_limit_per_person
         return m
 
     @app.get("/v1/guardrails")
