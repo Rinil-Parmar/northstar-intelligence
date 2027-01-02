@@ -20,6 +20,8 @@ behind the big choices are in `docs/adr/`.
    review of every model and agent. The drafts are in `docs/model-reviews.md`.
 2. **T-050** Credit Review: trends worked out by code, questions the AI suggests, and a record of what people change in
    its drafts.
+3. **T-051** Budget changes in the app: the Platform Lead asks with a reason, a Compliance officer approves, and the audit
+   log keeps both names. Plus a warning at 80%. Today only `TOKEN_BUDGET` in `.env` changes it, with no record.
 
 ## Then
 - **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is
