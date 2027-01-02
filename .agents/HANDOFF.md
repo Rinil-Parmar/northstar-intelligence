@@ -976,5 +976,5 @@ entries. Each agent reads the latest 2 entries at session startup.
   The PDF and evidence downloads were not clicked in a browser with the new headers. Company login, ending stolen
   sessions and separate database logins are part of T-019.
 - Verified: 2027-01-02 yes
-- Next recommended task: save the eval results on the real setup and sign off the first reviews, then T-050. Whoever
-  audits this should start with `admit` in Lighthouse `api.py` and `contentPolicy` in `middleware.ts`.
+- Next recommended task: T-050 and T-051, then save the eval results on the real setup and sign off the first reviews.
+  Whoever audits this should start with `admit` in Lighthouse `api.py` and `contentPolicy` in `middleware.ts`.

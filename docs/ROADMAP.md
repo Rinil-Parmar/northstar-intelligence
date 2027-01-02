@@ -16,12 +16,13 @@ behind the big choices are in `docs/adr/`.
   that Compliance can check, and CI with tests, evals, Semgrep, Gitleaks and dependency audits.
 
 ## Next
-1. **Close the gaps the evidence file shows**: run `evals/run_all.py --save` on the real setup and sign off a first
-   review of every model and agent. The drafts are in `docs/model-reviews.md`.
-2. **T-050** Credit Review: trends worked out by code, questions the AI suggests, and a record of what people change in
+1. **T-050** Credit Review: trends worked out by code, questions the AI suggests, and a record of what people change in
    its drafts.
-3. **T-051** Budget changes in the app: the Platform Lead asks with a reason, a Compliance officer approves, and the audit
+2. **T-051** Budget changes in the app: the Platform Lead asks with a reason, a Compliance officer approves, and the audit
    log keeps both names. Plus a warning at 80%. Today only `TOKEN_BUDGET` in `.env` changes it, with no record.
+3. **Close the gaps the evidence file shows**: run `evals/run_all.py --save` on the real setup and sign off a first
+   review of every model and agent. The drafts are in `docs/model-reviews.md`. This comes after T-050, because a change
+   to the AI makes its sign-off outdated.
 
 ## Then
 - **T-019** Deployment: Dockerfiles, database migrations, one cloud environment, company login. Until this is
